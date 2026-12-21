@@ -1027,3 +1027,10 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - **待查（有数字，无结论）**：同一配方两台机器的产物不同：CI 的 `app.asar.unpacked` 266 文件/24,379,206 B vs 本地 190/8,734,721；本地树根多两个前转 DLL；`win7fixups.dll` 差 44 B、主 exe 差 512 B。两棵树都过全部门禁。下一步：同一棵 `work/` 连跑两次 `build dist`，用 `.cache/tree-diff.mjs` 比对两次树，先分离「机器差异」与「流水线不确定性」。
 
 在跑（后台，task bash-muefy6dz）：同一棵 work/ 连跑第二次 `build dist`（日志 `.cache/build-dist-repeat.log`）。第一次的树已快照到 `.cache/tree-a`，跑完会快照 `.cache/tree-b`，然后 `.cache/tree-diff.mjs` 比对两次。**判据**：若两次完全一致 ⇒ CI/本地差异来自机器的依赖图（node_modules 里的 prebuild 变体），不是流水线不确定；若不一致 ⇒ 我们的步骤有非确定性，必须钉住（尤其 `win7fixups.dll` 与 asar.unpacked 的文件集合）。这条是 1at 里那两个可复现性问题的下一步。
+
+## 1au. 节点 06:1x：可复现性实验换了正确的做法（快照目录不可信）
+- `cp -r win-unpacked .cache/tree-a` **只复制了 6071/7256 个文件**（丢掉 `win7fixups.dll`、两个 api-set 前转 DLL、`resources/windows-bash` 里的一批硬链接）⇒ 那个快照作废，已删。
+- 新工具 `package manifest write|compare`（`tools/package/manifest.mjs`）：对一棵打包树生成 (path,size,sha256) 清单，比较两份清单并列出 only-A / only-B / differ。测试 18/18（含「同一棵树与自身 identical」）。
+- 顺带修了 `resolveRepo` 的一个系统性毛病：`resolveRepo(<绝对路径>)` 会把仓库根拼在前面（`D:/repo/C:/Users/…`），表现为「missing manifest」这类假错误。
+- 实验计划（修正版）：这次 `build dist`（`.cache/build-dist-repeat.log`，task bash-muefy6dz）跑完后 `package manifest write` 存成 A；再跑一次存成 B；`package manifest compare A B`。
+  **判据**：A==B ⇒ 流水线是确定的，之前 CI/本地的差异只能来自两台机器的依赖图（哪些 prebuild 被装进来）；A!=B ⇒ 我们的步骤有非确定性，要先钉住再谈发布物一致性。

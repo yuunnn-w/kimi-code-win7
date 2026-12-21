@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+// `make release-upload VERSION=0.1.0` — put the installer on the release, through node's own HTTP.
+//
+// Publishing a patch project means publishing a large binary, and this machine reaches GitHub's upload
+// endpoints inconsistently: the CLI git/HTTP client fails TLS through the local proxy and occasionally
+// direct, and a 148 MB upload that dies at minute eight leaves a release with no asset and no clear
+// error. node's fetch follows HTTP(S)_PROXY, streams the file, and reports the status, so the upload is
+// a step of the build instead of a hand-run command that may or may not have worked.
+import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { fail, log, resolveRepo } from '../lib/fsx.mjs';
+import { DIST_DIR } from '../lib/paths.mjs';
+
+/** newest dist artifact matching this version, whatever upstream version it was built against */
+function newestArtifact(version) {
+  const pattern = new RegExp(`^kimi-code-win7-${version.replace(/\./g, '\\.')}\\+upstream-.*-win-x64\\.exe$`);
+  let files = [];
+  try {
+    files = readdirSync(DIST_DIR).filter((f) => pattern.test(f));
+  } catch {
+    return null;
+  }
+  files.sort((a, b) => statSync(path.join(DIST_DIR, b)).mtimeMs - statSync(path.join(DIST_DIR, a)).mtimeMs);
+  return files.length ? path.join(DIST_DIR, files[0]) : null;
+}
+
+/** owner/name from the origin remote - the release we publish to is the one this checkout pushes to. */
+function repoFromRemote() {
+  const r = spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' });
+  if (r.status !== 0) fail('no origin remote - cannot tell which repository to publish to');
+  const m = /github\.com[:/]([^/]+\/[^/.]+)/.exec(r.stdout.trim());
+  if (!m) fail(`origin is not a GitHub remote: ${r.stdout.trim()}`);
+  return m[1];
+}
+
+function ghToken() {
+  const r = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8' });
+  if (r.status !== 0 || !r.stdout.trim()) fail('gh auth token failed - sign in with `gh auth login` first');
+  return r.stdout.trim();
+}
+
+async function api(token, url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', ...(options.headers ?? {}) },
+  });
+  if (!response.ok) throw new Error(`${url} -> HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  return response;
+}
+
+export async function run(argv) {
+  const version = argv['--version'] ?? argv._?.[0];
+  if (!version) fail('usage: node tools/cli.mjs release upload --version 0.1.0 [--file dist/….exe]');
+  // The artifact name carries our version and upstream's, which is exactly the part a hand-typed
+  // command gets wrong. Find it instead: the newest matching file under dist/.
+  const wanted = argv['--file']
+    ? path.resolve(argv['--file'])
+    : newestArtifact(version);
+  if (!wanted || !statSyncSafe(wanted)) fail(`no artifact for ${version} under dist/ - build the package first, or pass --file`);
+  const name = wanted;
+
+  const repo = repoFromRemote();
+  const tag = `v${version}`;
+  const size = statSync(name).size;
+  const assetName = path.basename(name);
+  const token = ghToken();
+
+  const release = await (await api(token, `https://api.github.com/repos/${repo}/releases/tags/${tag}`)).json();
+  const existing = (release.assets ?? []).find((a) => a.name === assetName);
+  if (existing) {
+    if (existing.size === size && argv['--skip-existing'] !== false && existing.state === 'uploaded') {
+      log(`${assetName}: already on ${tag} (${size} bytes, state=uploaded) - nothing to do`);
+      return { ok: true, uploaded: false, id: existing.id };
+    }
+    await api(token, `https://api.github.com/repos/${repo}/releases/assets/${existing.id}`, { method: 'DELETE' });
+    log(`removed the previous ${assetName} (${existing.size} bytes)`);
+  }
+
+  const url = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`;
+  const body = Readable.toWeb(createReadStream(name));
+  const response = await fetch(url, {
+    method: 'POST',
+    duplex: 'half',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'content-type': 'application/octet-stream',
+      'content-length': String(size),
+    },
+    body,
+  });
+  const text = await response.text();
+  if (!response.ok) fail(`upload failed: HTTP ${response.status}: ${text.slice(0, 300)}`);
+  const asset = JSON.parse(text);
+  const ok = asset.size === size && asset.state === 'uploaded';
+  log(`${ok ? 'uploaded' : 'UPLOADED BUT NOT CONFIRMED'}: ${assetName} ${size} bytes -> ${tag} (asset ${asset.id}, state=${asset.state}, size=${asset.size})`);
+  log(`download: ${asset.browser_download_url}`);
+  if (!ok) fail(`the uploaded asset does not match (${asset.size} of ${size} bytes, state=${asset.state})`);
+  return { ok: true, uploaded: true, id: asset.id, size };
+}
+
+function statSyncSafe(p) {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}

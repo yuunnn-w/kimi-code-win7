@@ -138,6 +138,9 @@ lockfile-save:
 lockfile-use:
 	$(CLI) lockfile --use
 
+release-upload:
+	$(CLI) release upload --version $(VERSION)
+
 release-notes:
 	$(CLI) release prepare $(if $(VERSION),--version $(VERSION))
 
@@ -147,4 +150,4 @@ test:
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck
+.PHONY: help doctor sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload

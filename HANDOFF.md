@@ -536,3 +536,16 @@ win7-runcheck: 2/2 image(s) load and run
 4. `CHANGELOG.md` 0.1.0「验证」小节里的数字仍是旧的（251 PE / 253 二进制 / “解包后程序能启动、退出码 0”），
    要换成上面这组；并在「已知缺失」里保留真机未测的边界。
 5. 真机（判据 2/3）：开机后 `make win7-hostprobe`（现在会留 WER dump 与故障模块）。
+
+## 1p. 节点 2026-12-22 02:2x：发布资产这一步也要变成工具（`release upload`），并且 release 标题已改正
+
+- `gh release edit v0.1.0 --title "v0.1.0 (Kimi Code Desktop 1.8.0-canary.20261221034113-9d2c7ea)" --notes-file dist/release-notes.md`
+  已执行：手工写的「已在 Windows 7 实测」标题被生成值替换（`release prepare` 本来就会打印正确标题，
+  漂移来自手写命令）。正文现在来自以「当前结论」开头的 verdict。
+- 148MB 资产上传两次失败/中断（`gh release upload` exit=1；网络不稳）。因此新增 **`tools/release/upload.mjs`**
+  （`node tools/cli.mjs release upload --version 0.1.0`，Makefile `make release-upload VERSION=0.1.0`）：
+  用 node fetch 流式上传（这台机器上 node 的 HTTP 一直可用，而 git/系统 curl 时好时坏），
+  自动从 `git remote origin` 取仓库、从 `dist/` 找最新匹配版本的产物（不手敲文件名），
+  同名的旧资产先删，上传后**核对 size/state**。正在跑（task `bash-pgrochj5`，日志 `.cache/upload3.log`）。
+- 判据 (4) 还差：资产确认存在 + 用带 `[build-app]` 的提交触发 CI 的完整打包 job（`.github/workflows/ci.yml` 的 `app` job）。
+- 真机 (2)(3)：仍等开机。`make win7-hostprobe` 已具备取证能力（shell/start/launch/events/collect + WER dump）。

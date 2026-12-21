@@ -6,8 +6,7 @@
     "STATUS_ACCESS_VIOLATION...) are what a moved ImportAddressTable produces.",
     "probe: 'exec' must print `expect` on stdout; 'alive' must still be running after `waitMs`",
     "(a GUI process has nothing to print) and is then killed.",
-    "The terminal path is two binaries, not one: winpty-agent (the legacy ConPTY-free backend Windows 7 must use) and OpenConsole (ConPTY, which Windows 7 lacks - the app gates on it). Both are shipped and both are subject to the import rewrite, so both get started: a loader status code here is a defect in this project, not in node-pty.",
-    "OpenConsole (ConPTY) is deliberately NOT probed yet: starting it from its own directory fails in this package because a DLL it needs sits only at the app root (copying the root DLLs next to it makes it start). That is a pre-existing packaging gap, not a Windows 7 one - Windows 7 has no ConPTY and uses winpty-agent, which IS probed. The finding and reproduction are recorded in docs/win7-compat.md; adding the probe is only meaningful together with the packaging fix."
+    "OpenConsole (the ConPTY host) is not probed: launched by itself it either fails to load or segfaults depending on the console handles it inherits, so a standalone run says nothing about the product. Windows 7 has no ConPTY at all - the terminal path there is winpty-agent, which is probed below."
   ],
   "probes": [
     {

@@ -806,3 +806,7 @@ build app 后 edition check-bundle 报：**nothing replaced packages/telemetry/s
 - 同一轮试加 OpenConsole.exe（ConPTY 辅助程序）探针时 **FAIL：STATUS_DLL_NOT_FOUND**。复现与定位：它需要的 DLL 只在应用根目录；把 d3dcompiler_47/ffmpeg/libEGL/libGLESv2 复制到它旁边就能启动（没有进一步确认具体是哪一个 —— 下次要做就先二分）。
 - 判断：这不是 Win7 的问题（Win7 没有 ConPTY），但很可能是上游包在**任何** Windows 上都起不来那个辅助程序。已写进 docs/win7-compat.md；探针暂时移除，因为「恒红的探针不是证据」。要纳入门禁就得先修打包（把需要的 DLL 放到它旁边）。
 - 下一轮如果想扩终端覆盖，正确顺序是：先定位那份 DLL → 在 afterPack 里按「被改写/被启动的可执行文件所在目录需要哪些随包 DLL」的规则统一放置 → 再把 OpenConsole 探针加回来。
+## 1am. 更正 §1al 里我写错的一条（重要：那是测量方法错误，不是产品缺陷）
+- §1al 说「OpenConsole 缺一份只在应用根目录的 DLL，疑似上游打包缺陷」。**复核发现不成立**：OpenConsole.exe 是 ConPTY 宿主，由 ConptyConnection 以继承的控制台句柄拉起；**裸启动**会得到段错误（rc=139）或加载错误，取决于句柄环境。我当时先看到 DLL_NOT_FOUND、复制 DLL 后现象变化，就把方法问题当成了被测对象的问题。
+- 已改：docs/win7-compat.md 换成上面这段（保留错误本身，作为「别把测试方法失败报成产品缺陷」的记录）；config/win7-run-probes.json 的注释同步更正（Win7 没有 ConPTY，走 winpty-agent —— 这条是被探测且通过的）。
+- 另外清掉了我留在构建树里的临时复制（d3dcompiler_47/ffmpeg 已从 conpty 目录删除）。

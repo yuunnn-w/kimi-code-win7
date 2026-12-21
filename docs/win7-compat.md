@@ -174,7 +174,14 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须走 winpty 路径。这些不是导入问题，
 需要真机结论才能定级。
 
-一条在写终端探针时**新发现**的缺陷（与 Win7 无关，未修，已复现）：
+写终端探针时踩到的一个**方法错误**（第一次判断是错的，留在这里作为记录）：
+
+- 我先假设 OpenConsole.exe（node-pty 的 ConPTY 宿主）在包里 STATUS_DLL_NOT_FOUND 是因为它需要一份只在应用根目录的 DLL；
+  把根目录的 d3dcompiler_47/ffmpeg 复制到它旁边后现象变了，我就写成了「上游打包缺陷」。
+- 复核是否成立时发现：**它单独启动本来就没有意义**。OpenConsole 是被 ConPTY 以继承的句柄拉起的宿主进程，
+  裸启动会得到段错误（rc=139）或加载错误，取决于控制台句柄；所以「裸启动失败」不是产品缺陷的证据。
+- 结论：runcheck 不探测它（Win7 上没有 ConPTY，走的是 winpty-agent —— 那条**确实**被探测并通过）。
+  这条记录留着，是因为它示范了同一个陷阱：把「我的测试方法不成立」误报成「被测对象有缺陷」。
 
 - 包里的 node-pty ConPTY 辅助程序
   `resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe`

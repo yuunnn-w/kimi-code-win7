@@ -1106,3 +1106,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 即时效果（本地实测）：干净 `kit build` 后 `compat/out` 只有 `win7fixups.dll`（+ def），不再有 `api-ms-win-core-synch-l1-2-0.dll` / `bcryptprimitives.dll`；`kit-smoke` PASS；`win7 imports --dir compat/out` 0 问题；`make check` 7/7。
 代价（如实记录）：`tests/tools.test.mjs` 里「forwarded export」这条**失去 fixture 而 skip(1)**——它原本依赖那个偶发产物存在。已把 skip 写成有理由的 skip；**后续工作**：把它改成自包含（测试自己写一个 .def 并编译），恢复这条覆盖。
 正在验证（task bash-wvwkr7zh，日志 `.cache/build-dist-advisory.log`）：完整 `build dist` → 写清单 `.cache/manifests/d.json` → 断言那两个名字**不再出现在包里**、且所有门禁保持绿。结果回来前不改任何结论。
+
+**新观察（未解释，记录而非结论）**：把「读前转导出」的测试改成用 Windows 自带的 api-set stub（System32/api-ms-win-core-synch-l1-2-0.dll）做 fixture 后，我们的 `PeFile.exportTable()` 对它返回**空表**（断言 `exports something` 失败）。可能是我们的解析器读不了这类 stub（它们的导出可能由 loader 特殊解析），也可能是这类文件在 System32 里只是占位。**这条不确定，所以测试仍保持「有理由的 skip」**，不改回假通过。下一步若要修：先用 vendor 的真实 6.1 dump 与 dumpbin 对照，再决定是不是解析器缺陷（这关系到 `win7 graph` 对 api-set 的处理路径）。

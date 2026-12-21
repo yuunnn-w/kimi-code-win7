@@ -231,9 +231,13 @@ node-pty/bin/win32-x64-150/node-pty.node            ← 按 Node ABI 版本号�
 
 只在本地：`api-ms-win-core-synch-l1-2-0.dll`、`bcryptprimitives.dll`（根目录与 `resources/windows-bash/usr/bin/` 各一份）、
 `resources/default_app.asar`、`version`。前两者是我们生成的整-DLL 前转件；**它们为什么只在本地出现，这次没查到原因**
-——那次「没找到 import 者」的输出**不算证据**，不写进结论。（我又查了正式的 `reports/win7-imports.json`：它的
-`absentDlls` 只是「Win7 缺少的模块名」清单，不带**哪个二进制**引用了它们的归属信息，所以「谁引用」这个问题仍然开着；
-要答它需要给 `win7 imports` 加按二进制归因的输出，而不是用临时脚本凑。）
+——这个问题现在有了实质答案的一半：**当前树里没有任何镜像引用这两个模块名**。证据是两条正式的：
+`win7 imports` 现在会输出「哪个文件要求哪个 Win7 缺少的模块」（`absentImporters`，我给它加了归因），跑完整棵树
+**没有任何一条归因指向它们**；`reports/win7-shimimports.json`（被改归属的描述符清单）里也**没有**它们。
+所以它们不是当前流水线的产物，而是本地 `win-unpacked` 里残留的旧文件 —— 这也说明一件事：
+`win-unpacked` 会被反复读写，**门禁结论只应对一次全新构建的树成立**（CI 那份就是：它没有这两个文件，且全套门禁绿）。
+另一半（`default_app.asar` / `version` 为什么只在本地）仍未查；不影响发布物，但下次做完整对照时应从一次干净构建开始，
+避免把残留当成差异。
 
 内容不同的 19 项主要是 renderer chunk 的哈希名与其引用（同尺寸）、以及几个 native 二进制的 PE 时间戳。
 

@@ -79,6 +79,7 @@ export async function collectImports(dir, tableArg, options = {}) {
   const skipped = [];
   const missing = new Map();
   const unknownDlls = new Map();
+  const absentImporters = new Map();
   let total = 0;
 
   for (const file of files) {
@@ -116,6 +117,14 @@ export async function collectImports(dir, tableArg, options = {}) {
       }
       if (shipped.has(dll)) continue;
       const knownAbsent = absentSets.has(dll) || absentSets.has(`${dll}.dll`);
+      // Which file asks for a module Windows 7 does not have is the question every future fix starts
+      // from. Without this, the report only says "this name is absent" and a maintainer has to guess
+      // whether it is the app, Electron, or one dependency's prebuild - and those have different fixes.
+      if (isApiSet(dll) || knownAbsent) {
+        const seen = absentImporters.get(dll) ?? [];
+        if (!seen.includes(file)) seen.push(file);
+        absentImporters.set(dll, seen);
+      }
       if (!isApiSet(dll) && !knownAbsent && !shipped.has(dll) && !WIN7_SYSTEM_DLLS.has(dll) && !isCrtSet(dll)) {
         unknownDlls.set(dll, (unknownDlls.get(dll) ?? 0) + 1);
         findings.push({ kind: 'unknown-dll', dll });
@@ -172,6 +181,9 @@ export async function collectImports(dir, tableArg, options = {}) {
     needsKit: [...missing.values()].map((m) => ({ ...m, seenIn: [...m.seenIn] })).sort((a, b) => a.name.localeCompare(b.name)),
     unhandled: [...missing.values()].filter((m) => m.strategy === 'undefined').map((m) => ({ ...m, seenIn: [...m.seenIn] })).sort((a, b) => a.name.localeCompare(b.name)),
     absentDlls: [...absentSets],
+    absentImporters: [...absentImporters.entries()]
+      .map(([dll, files]) => ({ dll, files }))
+      .sort((a, b) => b.files.length - a.files.length || a.dll.localeCompare(b.dll)),
     ucrtImporters: perBinary.filter((b) => b.findings.some((f) => f.kind === 'needs-crt-floor')).map((b) => b.file),
     unknownDlls: [...unknownDlls.entries()].sort((a, b) => b[1] - a[1]),
     skippedNonTargetArch: skipped,
@@ -231,13 +243,18 @@ export async function run(argv) {
     ? new Map(((await readJson(shimFile)).forwards ?? []).map((f) => [f.name, f.host]))
     : null;
   if (kitForwards) log(`kit forward list: ${kitForwards.size} name(s) from reports/win7-shimimports.json`);
-  const merged = { scannedDirs: [], binaries: 0, importsSeen: 0, needsKit: [], unhandled: [], ucrtImporters: [], unknownDlls: [], binariesWithFindings: [], absentDlls: [] };
+  const merged = { scannedDirs: [], binaries: 0, importsSeen: 0, needsKit: [], unhandled: [], ucrtImporters: [], unknownDlls: [], binariesWithFindings: [], absentDlls: [], absentImporters: new Map() };
   for (const dir of dirs) {
     const { report } = await collectImports(dir, table, { allMachines: argv['--all-machines'] === true, kitForwards });
     merged.scannedDirs.push(report.scannedDir);
     merged.binaries += report.binaries;
     merged.importsSeen += report.importsSeen;
     merged.absentDlls = [...new Set([...merged.absentDlls, ...report.absentDlls])];
+    for (const { dll, files } of report.absentImporters ?? []) {
+      const seen = merged.absentImporters.get(dll) ?? new Set();
+      for (const f of files) seen.add(f);
+      merged.absentImporters.set(dll, seen);
+    }
     mergeSymbolSets(merged, report);
   }
 
@@ -261,6 +278,16 @@ export async function run(argv) {
   if (extraForwarders.length) {
     log(`  whole DLLs that Win7 does not have (the kit ships a forwarder instead): ${extraForwarders.length}`);
     for (const f of extraForwarders) log(`    ${f.set}.dll → ${f.names.join(', ')}`);
+  }
+  const attributed = (merged.absentImporters instanceof Map
+    ? [...merged.absentImporters.entries()]
+    : (merged.absentImporters ?? []).map((r) => [r.dll, r.files])
+  ).filter(([, files]) => files.length);
+  if (attributed.length) {
+    log(`  modules Windows 7 lacks, with the files that ask for them (${attributed.length})`);
+    for (const [dll, files] of attributed.slice(0, 12)) {
+      log(`    ${dll} ← ${files.length} file(s): ${files.slice(0, 3).map((f) => f.split('/').pop()).join(', ')}${files.length > 3 ? ' …' : ''}`);
+    }
   }
   if (merged.unknownDlls.length) {
     log(`  DLLs not in the known-Win7 list (verify each): ${merged.unknownDlls.length}`);

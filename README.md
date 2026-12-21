@@ -38,8 +38,8 @@ make kit-smoke                          # run it (forwarding, wait semantics, cl
 make build-dist                         # run the dist recipe from config/build.json
 make gate                               # prove every shipped PE is Win7-clean
 make win7-graph DIR=… ENTRY=KimiCodeCommunity.exe # walk the load chain the Win7 loader will walk
-make win7-runcheck DIR=work/apps/desktop/dist-app/win-unpacked # start what we rewrote: a table that
-                                        # still call the wrong function after a rewrite
+make win7-runcheck DIR=work/apps/desktop/dist-app/win-unpacked # start the images we rewrote:
+                                        # an import table can resolve on paper and still call the wrong function
 make win7-imports DIR=work/node_modules # scan the real native artifacts of the dependency tree
 make win7-relink DIR=work/node_modules/electron/dist  # retarget imports a Win7 loader cannot resolve
 make build-dist                         # kit → build → package → both gates

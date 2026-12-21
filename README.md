@@ -84,7 +84,10 @@ rule actually fired; inventories where any "implemented" claim must carry eviden
 
 Open, by impact: real Windows 7 hardware verification; wiring the remaining commercial surfaces
 (account gate, telemetry, feedback, membership, auto-update — per-surface status in
-`docs/decommercialization.md`); choosing the bundled shell's msys2 floor; code signing.
+`docs/decommercialization.md`); choosing the bundled shell's msys2 floor; product identity — this
+build still shares `productName`, AppUserModelID and the `userData` directory with the official
+desktop, so separating them is a data-location change that needs its own verification; and code
+signing.
 
 Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040
 (Spectre-mitigated libraries); upstream's postinstall falls back to its shipped prebuild, and

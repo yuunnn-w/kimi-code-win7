@@ -59,6 +59,10 @@
   自动更新检查在矩阵与清单里已声明但未接线（`docs/decommercialization.md` 的状态列）。
 - 内置 POSIX shell 的 msys2 版本组合未在 Win7 上选定（`msys-2.0.dll` 的 Win8+ 导入已被重写，
   整套运行库的行为仍需真机确认，见 `docs/adr/0005-*`）。
+- 社区版目前与官方 desktop 共用产品标识：`productName`、AppUserModelID、`userData` 目录都来自上游
+  （`apps/desktop/src/shared/identity.ts`、electron-builder 的 `appId`/`productName`）。
+  也就是同一台机器上两者会共享设置与会话目录。分离标识是一条 `00-edition` 的标识补丁 + `edition.json`
+  里已有的 `identity` 字段接线，v0.1.0 刻意没有做：它会改变用户数据位置，属于需要单独验证的行为变化。
 - 产物未做代码签名（构建主机无证书）。未签名的自有 DLL 是杀软误报的常见来源，正式发布前应签名。
 - 构建主机上的 `node-pty` 重编译在 VS 18 预览版下失败（MSB8040，需要 Spectre 缓解库），
   上游 postinstall 会退回它自带的 prebuild；终端在 Win7 上的行为待验证。

@@ -22,7 +22,7 @@
 | `remote-control` | `packages/remote-control`、`app-core/lib/rcDevices*.ts` | 云端远程控制设备功能关闭（本地会话不受影响） | L0 | 待实现 |
 | `managed-catalog` | `account/{custom-registry,refreshProviderModels}.ts`、`app-core/lib/providerPresets.ts` | **保留**：这是模型目录能力，不是账户能力；BYOK 也用它 | watch | 不改动 |
 | `marketplace` | `apps/kimi-code/src/utils/plugin-marketplace.ts` 等 | **保留**：插件/技能安装是功能，不是订阅 | watch | 不改动 |
-| `commercial-branding` | `shared/identity.ts`、文档链接、`kimi.com` / `code.kimi.com` 端点 | 产品标识、AppUserModelID、数据目录独立化；去掉定价链接 | L0 identity + L3（标识文件如上游无扩展点） | 待实现 |
+| `commercial-branding` | `shared/identity.ts`、文档链接、`kimi.com` / `code.kimi.com` 端点 | 产品标识、AppUserModelID、数据目录独立化；去掉定价链接 | L0 identity + L3（上游没有扩展点，需要标识补丁） | 未接线。**已知影响**：社区版与官方 desktop 共用 `productName`/AppUserModelID/`userData`，同一台机器上会共享设置与会话目录。分开它是下一条 `00-edition` 补丁，属于会改变数据位置的行为变化，需要单独验证 |
 
 ## 实现时的三条纪律
 

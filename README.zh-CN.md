@@ -87,7 +87,9 @@ CI：`ci.yml`（本仓库每次 push/PR 跑一遍完整检查与门禁）；`ups
 2. 其余商业面的接线：账户/OAuth 门禁、遥测 sink、反馈上传、企业成员、自动更新
    （逐项状态在 `docs/decommercialization.md`）。
 3. 内置 POSIX shell 的 msys2 版本下限选定（`docs/adr/0005-bundled-shell-floor.md`）。
-4. 产物代码签名（未签名的自有 DLL 是杀软误报的主要来源）。
+4. 与官方 desktop 共用产品标识与数据目录（`productName`、AppUserModelID、`userData`）：分开它是一条
+   `00-edition` 标识补丁，会改变用户数据位置，需要单独验证。
+5. 产物代码签名（未签名的自有 DLL 是杀软误报的主要来源）。
 
 ## 文档
 

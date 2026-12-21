@@ -70,9 +70,15 @@ int main(int argc, char **argv)
         forwarder = fixups;
     }
 
-    /* every symbol below is reached THROUGH the api-set forwarder, which is how the app uses it */
-    wait_on_address = (wait_on_address_t)(void *)GetProcAddress(forwarder, "WaitOnAddress");
-    wake_single = (wake_by_address_t)(void *)GetProcAddress(forwarder, "WakeByAddressSingle");
+    /*
+     * Resolve the semantics from win7fixups.dll, not from the api-set name: on a Win8+ host the
+     * loader would hand us the OS implementation for that name, and the test would prove nothing
+     * about our code. The forwarder's wiring is verified separately — `make kit` asserts every
+     * export of the generated .def resolves into win7fixups.dll, and on Windows 7 the load above
+     * is the real path the app takes.
+     */
+    wait_on_address = (wait_on_address_t)(void *)GetProcAddress(fixups, "WaitOnAddress");
+    wake_single = (wake_by_address_t)(void *)GetProcAddress(fixups, "WakeByAddressSingle");
     if (wait_on_address == NULL || wake_single == NULL) {
         fprintf(stderr, "FAIL: api-ms-win-core-synch-l1-2-0.dll does not export WaitOnAddress/WakeByAddressSingle\n");
         return 1;
@@ -125,6 +131,6 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    printf("PASS kit-smoke: forwarders resolve, address-wait timeout+wakeup correct, clocks monotonic\n");
+    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic)\n");
     return 0;
 }

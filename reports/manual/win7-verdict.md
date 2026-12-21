@@ -21,8 +21,8 @@
    `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
 3. 发布物本身在构建主机上被装过、跑过（仍**不是 Win7 结论**）：取回挂在 v0.1.0 的那份（下载文件的 sha256 ==
    GitHub 报告的 asset digest `3a4400e0…`），`package install-check --installer <那份>`：静默安装 →
-   对**装出来的树**跑 `package check` 655 条（全绿）→ `win7 runcheck` 4/4（`RUNCHECK_OK`、主进程 alive 并写
-   `[launch]` 日志、`winpty-agent 0.4.4-dev`、`PTY_OK`）→ 卸载 exit 0。之后 `release upload` 报告
+   对**装出来的树**跑 `package check` 655 条（全绿）→ `win7 runcheck` 5/5（`RUNCHECK_OK`、主进程 alive 并写
+   `[launch]` 日志、`winpty-agent`、`PTY_OK`、`NATIVE_OK 3/8`＝本平台全部 `.node` addon 在发布运行时里加载成功）→ 卸载 exit 0。之后 `release upload` 报告
    「local == published」（size/state/digest 一致）：本机留存的与挂出来的就是同一份字节。
    **待查的复现性差异（不是产品缺陷，但不能不写）**：同一配方在两台机器上的产物不同 ——
    CI 那份 `resources/app.asar.unpacked` 是 266 个文件 / 24,379,206 字节，本地那份 190 个 / 8,734,721；

@@ -7,7 +7,8 @@
     "probe: 'exec' must print `expect` on stdout; 'alive' must still be running after `waitMs`",
     "(a GUI process has nothing to print) and is then killed.",
     "OpenConsole (the ConPTY host) is not probed: launched by itself it either fails to load or segfaults depending on the console handles it inherits, so a standalone run says nothing about the product. Windows 7 has no ConPTY at all - the terminal path there is winpty-agent, which is probed below.",
-    "A probe may set env (ELECTRON_RUN_AS_NODE=1 runs the packaged Electron as node: that is how the .node addons can be loaded and used, not just inspected)."
+    "A probe may set env (ELECTRON_RUN_AS_NODE=1 runs the packaged Electron as node: that is how the .node addons can be loaded and used, not just inspected).",
+    "A probe may also be a script run by the packaged executable with ELECTRON_RUN_AS_NODE=1: that is how native addons get loaded the way the app loads them, and how 'every runtime component works' becomes a check instead of a claim."
   ],
   "probes": [
     {
@@ -45,6 +46,19 @@
       ],
       "expect": "PTY_OK",
       "why": "loads the shipped node-pty addon inside the shipped runtime and runs a real pty: this is the terminal capability, not a --version banner. On Windows 7 this exercises the winpty path (ConPTY does not exist there); on the build host it exercises whichever backend that OS picks. Resolved from process.execPath so the probe still runs from a neutral cwd."
+    },
+    {
+      "image": "KimiCodeCommunity.exe",
+      "probe": "exec",
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1"
+      },
+      "args": [
+        "-e",
+        "const fs=require('fs'),path=require('path');const root=path.join(path.dirname(process.execPath),'resources/app.asar.unpacked/node_modules');let all=[];(function w(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,e.name);if(e.isDirectory())w(f);else if(f.endsWith('.node'))all.push(f);}})(root);const mine=all.filter((f)=>{const r=path.relative(root,f).split(path.sep).join('/');return /(^|\\/)win32-x64(\\/|$)/.test(r)||/build\\/Release\\//.test(r);});const bad=[];for(const f of mine){try{require(f)}catch(e){bad.push(path.basename(f)+': '+String(e.message).split('\\n')[0])}}console.log(bad.length ? ('NATIVE_FAIL '+bad.join(' | ')) : ('NATIVE_OK '+mine.length+'/'+all.length));process.exit(bad.length?3:0);"
+      ],
+      "expect": "NATIVE_OK",
+      "why": "loads every native addon the packaged app would load on this platform, inside the shipped runtime: node-pty, the screenshot helper, and anything a dependency adds later. require() is the assertion - a wrong ABI, a missing Visual C runtime, or an import table this project rewrote badly each fail here and name the module. Resolved from process.execPath, so a neutral cwd is still a fair test."
     }
   ]
 }

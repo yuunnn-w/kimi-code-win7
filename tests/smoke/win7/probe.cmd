@@ -135,6 +135,15 @@ set ELECTRON_RUN_AS_NODE=
 echo terminal probe exit=%EC% (0 = a pty really ran)
 echo -- the winpty backend Windows 7 has to fall back to --
 "%INSTALLDIR%\resources\app.asar.unpacked\node_modules\node-pty\prebuilds\win32-x64\winpty-agent.exe" --version 2>&1
+echo == [terminal] every native addon the app would load, inside the shipped runtime ==
+REM require() is the assertion: a wrong ABI, a missing Visual C runtime, or an import table this
+REM project rewrote badly each fail here and name the module. Native_OK <mine>/<total> means all the
+REM addons for this platform loaded; the others are for other platforms and are skipped on purpose.
+set ELECTRON_RUN_AS_NODE=1
+"%INSTALLDIR%\KimiCodeCommunity.exe" -e "const fs=require('fs'),path=require('path');const root=path.join(path.dirname(process.execPath),'resources/app.asar.unpacked/node_modules');let all=[];(function w(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,e.name);if(e.isDirectory())w(f);else if(f.endsWith('.node'))all.push(f);}})(root);const mine=all.filter(function(f){const r=path.relative(root,f).split(path.sep).join('/');return /(^|\/)win32-x64(\/|$)/.test(r)||/build\/Release\//.test(r);});const bad=[];for(const f of mine){try{require(f)}catch(e){bad.push(path.basename(f)+': '+String(e.message).split('\n')[0])}}console.log(bad.length?('NATIVE_FAIL '+bad.join(' ; ')):('NATIVE_OK '+mine.length+'/'+all.length));process.exit(bad.length?3:0);"
+set EC2=%ERRORLEVEL%
+set ELECTRON_RUN_AS_NODE=
+echo native addon probe exit=%EC2% (0 = every win32-x64 addon loaded)
 exit /b 0
 
 :collect

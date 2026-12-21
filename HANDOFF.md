@@ -1048,3 +1048,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 因此之前 CI 包比本地多 76 个 unpacked 文件（+15.6MB）不是配方问题，只能是两台机器的依赖图不同。**已让 CI 发布 `reports/package-manifest.json`**（fingerprint 步骤 + 放进 win7-installer artifact），下一条绿的 run 就能做文件级对照。
 - install-check 改成失败时**保留**装出来的树（`--keep` 可强制保留）：门禁红的时候，删掉证据就等于把一次可诊断的失败变成要重跑 40 分钟。
 - 全部记录在 `reports/manual/win7-verdict.md` 的「复现性实测」小节（含命令，可复现）。
+
+## 1ax. 节点 07:1x：runcheck 增加「加载全部原生插件」探针（5/5），真机侧同名步骤已 dry-run
+- 新探针：用包内 exe 以 `ELECTRON_RUN_AS_NODE=1` 逐个 `require` 本平台会用的 `.node`（其它平台的 prebuild 明确跳过）。构建主机实测 `NATIVE_OK 3/8`（8 个 .node，本平台 3 个全加载）⇒ `win7-runcheck: 5/5`。
+- 为什么值得加：ABI 不匹配、缺 VC 运行库、或导入表被改坏，都会在这里失败并**指名模块**；这正是「全部运行时组件都能实际工作」的可执行版本，而不是一句断言。
+- 真机侧把它并入 `probe.cmd terminal` 步骤（批处理形式已在构建主机 dry-run：`NATIVE_OK 3/8`、exit 0；probe.cmd 仍是纯 CRLF）。
+- 文档：`docs/win7-compat.md` 终端小节与 verdict 的 5/5 描述同步。

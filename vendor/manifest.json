@@ -15,12 +15,12 @@
       "license": "MIT",
       "extract": {
         "targets": [
-          "objs/x64/YY_Thunks_for_Win7.obj",
-          "YY.Depends.Analyzer.exe",
-          "Config/x64/6.1.7600.txt"
+          "objs/x64/",
+          "Config/x64/",
+          "YY.Depends.Analyzer.exe"
         ]
       },
-      "notes": "kept out of git (58 MB): the .obj/.exe plus the per-version export tables under Config/, which tools use to verify config/win7-missing.json",
+      "notes": "kept out of git: the .obj set and per-version export tables under Config/x64 (tools/win7/symbols.mjs reads that directory), plus YY.Depends.Analyzer.exe which tools/win7/depends.mjs runs. The manifest pins directory prefixes so a layout change fails here instead of in the next gate.",
       "sha256": "36b6cf1f8f9ac0d05863140d20d8ca70a796775e520fed2842667b517a867f52"
     },
     {

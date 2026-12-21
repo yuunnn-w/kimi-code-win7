@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // `make doctor` — what this repo needs, and what is missing. Deliberately read-only.
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { exists, log } from './lib/fsx.mjs';
 import { ASSETS_DIR, UPSTREAM_CACHE, VENDOR_DIR, WORK_DIR } from './lib/paths.mjs';
+import { findAnalyzer } from './win7/depends.mjs';
+import { exportsDir } from './win7/symbols.mjs';
 
 function probe(command, args = ['--version']) {
-  const r = spawnSync(command, args, { encoding: 'utf8' });
+  // Windows resolves `pnpm`/`npm` through a .cmd shim, which spawnSync will not find without a
+  // shell; the build runner uses the same rule.
+  const r = spawnSync(command, args, { encoding: 'utf8', shell: process.platform === 'win32' });
   if (r.error) return { ok: false, detail: 'not on PATH' };
   return { ok: r.status === 0, detail: (r.stdout || r.stderr || '').trim().split('\n')[0] };
 }
@@ -29,8 +34,10 @@ export async function run() {
   add('pnpm 10.33 (only to build the app)', pnpm.ok, pnpm.ok ? pnpm.detail : 'install with `corepack enable && corepack prepare pnpm@10.33.0`', false);
   const mingw = probe('x86_64-w64-mingw32-gcc').ok || probe('gcc').ok;
   add('C compiler (only for the compat kit)', mingw, mingw ? 'MinGW-w64 or gcc found' : 'install MinGW-w64, or run inside a Developer Command Prompt for MSVC', false);
-  const analyzer = probe(path.join(ASSETS_DIR, 'win7', 'YY.Depends.Analyzer.exe'));
-  add('YY.Depends.Analyzer', analyzer.ok, analyzer.ok ? analyzer.detail : 'run `make vendor` to fetch the compat binaries', false);
+  // Ask the tools that use these files where they look, instead of restating a path here: doctor
+  // reporting a tool as missing while the gate runs it is how `make vendor` gets run twice.
+  const analyzer = findAnalyzer();
+  add('YY.Depends.Analyzer', Boolean(analyzer), analyzer ?? 'run `make vendor` (paths are pinned in vendor/manifest.json)', false);
 
   const cache = await exists(UPSTREAM_CACHE);
   add('upstream cache (.cache/upstream.git)', cache, cache ? 'present' : 'run `make sync`', true);
@@ -38,8 +45,9 @@ export async function run() {
   add('work tree', work, work ? 'present — disposable, rebuild with `make work`' : 'run `make work`', false);
   const vc = await exists(path.join(ASSETS_DIR, 'vc-ltl'));
   add('VC-LTL5 import libs', vc, vc ? 'present' : 'run `make vendor` (see assets/README.md)', false);
-  const yy = await exists(path.join(ASSETS_DIR, 'yy-thunks'));
-  add('YY-Thunks objects', yy, yy ? 'present' : 'run `make vendor` (see assets/README.md)', false);
+  const tables = exportsDir();
+  const yy = existsSync(path.join(tables, '6.1.7600.txt'));
+  add('YY-Thunks objects and Windows 7 export tables', yy, yy ? tables : 'run `make vendor` (see vendor/README.md)', false);
   const vendor = await exists(VENDOR_DIR);
   add('vendor manifest', vendor, vendor ? 'see vendor/README.md' : 'missing', false);
 

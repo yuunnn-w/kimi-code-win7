@@ -16,7 +16,7 @@ const ANALYZER_CANDIDATES = [
   path.join(ASSETS_DIR, 'win7', 'YY.Depends.Analyzer.exe'),
 ].filter(Boolean);
 
-function findAnalyzer() {
+export function findAnalyzer() {
   return ANALYZER_CANDIDATES.find((c) => fs.existsSync(c)) ?? null;
 }
 

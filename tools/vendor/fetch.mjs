@@ -7,6 +7,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readdir } from 'node:fs/promises';
 import { exists, fail, log, readJson, sha256File } from '../lib/fsx.mjs';
+import { zipExtract } from '../lib/zip.mjs';
 import { CONFIG, VENDOR_DIR } from '../lib/paths.mjs';
 
 function download(url, target) {
@@ -15,14 +16,8 @@ function download(url, target) {
   if (r.status !== 0) fail(`download failed: ${url}`);
 }
 
-function unpack(archive, into) {
-  if (!/\.(zip|7z)$/i.test(archive)) return false;
-  const tries = archive.endsWith('.zip')
-    ? [['powershell', ['-NoProfile', '-Command', `Expand-Archive -Force -LiteralPath '${archive}' -DestinationPath '${into}'`]]]
-    : [];
-  tries.push(['7z', ['x', `-o${into}`, archive]]);
-  tries.push(['7za', ['x', `-o${into}`, archive]]);
-  for (const [cmd, args] of tries) {
+function unpackSevenZip(archive, into) {
+  for (const [cmd, args] of [['7z', ['x', `-o${into}`, archive]], ['7za', ['x', `-o${into}`, archive]]]) {
     const r = spawnSync(cmd, args, { stdio: 'inherit', shell: false });
     if (!r.error && r.status === 0) return true;
   }
@@ -82,15 +77,32 @@ export async function run(argv) {
     }
     if (artifact.extract) {
       await mkdir(targetDir, { recursive: true });
-      if (!unpack(archive, targetDir)) {
-        log(`could not unpack ${archive} — install 7-Zip or copy ${wanted.join(', ')} into ${targetDir} by hand (see assets/README.md)`);
-        continue;
+      const missing = [];
+      if (/\.zip$/i.test(archive)) {
+        // Our own reader: it extracts exactly the pinned paths and can list what the package does
+        // contain, which is the difference between "the layout changed" and a silent no-op.
+        const result = zipExtract(archive, targetDir, wanted);
+        missing.push(...result.missing);
+        if (missing.length) {
+          const needle = path.basename(missing[0]).toLowerCase();
+          const near = result.names.filter((n) => n.toLowerCase().includes(needle)).slice(0, 12);
+          log(`${artifact.name}: the archive has ${result.names.length} entries and none matches ${missing.join(', ')}`);
+          log(`entries that look close: ${near.length ? near.join(', ') : '(none)'}`);
+          fail(`${artifact.name}: pinned paths are stale — update extract.targets in ${path.relative(process.cwd(), CONFIG.vendorManifest)} or pin the version deliberately.`);
+        }
+        for (const name of wanted) log(`found ${name}`);
+      } else if (!unpackSevenZip(archive, targetDir)) {
+        fail(`could not unpack ${path.basename(archive)} — no 7-Zip on this machine, and the pinned entries (${wanted.join(', ')}) are not in ${targetDir}.`);
+      } else {
+        for (const name of wanted) if (!(await findTarget(name))) missing.push(name);
+        if (missing.length) fail(`${artifact.name}: the archive was unpacked but ${missing.join(', ')} is not there — the package layout changed.`);
+        for (const name of wanted) log(`found ${name}`);
       }
-      for (const name of wanted) {
-        const found = await findTarget(name);
-        log(found ? `found ${path.relative(process.cwd(), found)}` : `MISSING after unpack: ${name} (update the manifest entry — the package layout changed)`);
+      if (argv['--no-clean'] === true || argv['--clean'] === 'false') {
+        log(`kept ${path.basename(archive)} in vendor/downloads/ — the next run re-verifies it offline`);
+      } else {
+        await rm(archive, { force: true });
       }
-      if (argv['--clean'] !== false) await rm(archive, { force: true });
     }
     records[artifact.name] = { sha256: sha, fetched: artifact.url };
     log(`ok ${artifact.name}`);

@@ -76,6 +76,22 @@ Makefile 的一处真实缺陷也已修：`make` 之前报 `recipe commences bef
 `sync: export https_proxy = $(PROXY)` 这种 per-target export 在本机的 GNU make 上不被接受；改成全局 `ifneq` 条件导出。
 
 ---
+## 1b. 2026-12-22 00:30 节点：包链路已经完全干净（判据 1 达成）
+
+一次完整重建（，含 afterPack 三步）的结果：
+
+- 、（sha256 已固定进 ）——
+  在 afterPack 里做，因为上游  会按 lock 重建运行时；已作为  进 series。
+- 
+- 门禁全绿： 需要 kit 0 / 未覆盖 0；（YY.Depends.Analyzer /Target:6.1.7600）255 二进制 **0 failing**；
+   对  与  两条链 **0 unresolved**；
+  。
+- series 现在 8 条， 0 错， = 5 exact / 3 3way / 0 conflict（3 条 3way 是共享插入点的正常结果）。
+- 产物：（00:2x 构建）。
+  **待办**：把这个替换成 Release v0.1.0 的资产（当前挂的是 23:10 的旧构建）。
+- 遗留： 对 2 个镜像仍然拒绝改写（空间/节表限制），需要看清是哪两个以及是否影响功能——
+  注意链路上报 0 unresolved，说明被拒的镜像不在两条入口链上，或者它们的导入已被其它机制满足。
+
 ## 2. 未完成项（按顺序，含精确落点）
 
 1. ~~让包内的 shell 运行时补齐缺失模块~~ —— **已完成**，见 §1b。

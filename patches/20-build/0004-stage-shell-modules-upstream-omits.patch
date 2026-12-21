@@ -1,7 +1,7 @@
 From 46fa4de123e357b554bf46bab3999afe26315f18 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 00:16:50 +0800
-Subject: [PATCH 8/8] 20-build/0004: stage the shell modules upstream's package
+Subject: [PATCH 8/9] 20-build/0004: stage the shell modules upstream's package
  set never bundled
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

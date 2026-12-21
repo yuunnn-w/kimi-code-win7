@@ -10,7 +10,7 @@
 // So: run the binaries we touched, on the build host, in the package directory. `exec` probes must
 // print what they are expected to print; `alive` probes must still be running after their timeout
 // (a GUI process has nothing to print). Either way, exiting with a loader status code fails.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -29,6 +29,24 @@ const LOADER_CODES = {
 
 const asUint32 = (value) => (value < 0 ? value + 0x100000000 : value);
 const loaderName = (status) => LOADER_CODES[asUint32(status)] ?? null;
+
+/**
+ * Stop the whole tree, not just the process we started: a desktop binary leaves renderers and a crash
+ * handler behind, and those keep the package's DLLs open - enough to make the next packaging step
+ * crawl, and enough to make a later probe measure a half-replaced file.
+ */
+function killTree(child) {
+  if (!child?.pid) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
 
 async function probe(image, spec, dir, timeoutMs) {
   const bin = path.join(dir, image);
@@ -60,7 +78,7 @@ async function probe(image, spec, dir, timeoutMs) {
     });
   });
   if (result.kind === 'timeout') {
-    child.kill();
+    killTree(child);
     return { image, probe: spec.probe, ok: spec.probe === 'alive', detail: `alive after ${timeoutMs - 1}ms (killed)`, output: out.trim().slice(0, 200) };
   }
   if (result.kind === 'spawn-failed') return { image, probe: spec.probe, ok: false, detail: result.message };

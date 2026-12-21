@@ -10,3 +10,4 @@
 00-edition/0003-separate-product-identity.patch
 20-build/0003-move-imports-onto-the-compat-kit.patch
 20-build/0004-stage-shell-modules-upstream-omits.patch
+20-build/0005-build-the-package-from-a-verified-electron-copy.patch

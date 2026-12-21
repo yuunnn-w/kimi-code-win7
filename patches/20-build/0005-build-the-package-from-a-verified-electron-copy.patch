@@ -1,0 +1,55 @@
+From 3e42ad0692c8504af50fd727bd71e62bbb4228b9 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 01:40:56 +0800
+Subject: [PATCH 9/9] 20-build/0005: build the package from a verified Electron
+ copy on disk
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+GitHub's release-asset host is intermittently unreachable from this build machine (a proxy that
+passes github.com still fails the asset download, and electron-builder then waits at "unpacking
+default Electron distribution" with no CPU, no child process and no connection - three builds were
+lost to that). The pinned Electron is already on disk, downloaded and verified by the ordinary
+`electron` install step, so allow pointing the build at it:
+
+  KIMI_WIN7_ELECTRON_DIST=<unpacked electron dist> npm run dist:prebuilt-renderer
+
+electron-builder validates the copy's `version` against the pinned dependency, so this changes
+where the bytes come from and not which bytes ship.
+
+Upstream: not-required
+Topic: 20-build
+Risk: low
+Anchors: apps/desktop/electron-builder.config.cjs#electronDist
+Verified: 2026-12-22 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 2bdd554..e8c690b 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -24,6 +24,13 @@ const edition = require('../../companion/edition/edition.json');
+ const idn = win7 ? edition.identity : null;
+ const win7KitDir = process.env.KIMI_WIN7_KIT_DIR;
+ if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_KIT_DIR (run `make kit`)');
++// kimi-code-win7: the Electron distribution is normally downloaded from GitHub's release-asset host,
++// which is not always reachable from a build machine (a proxy may pass github.com and still fail the
++// asset host). Point this at an unpacked copy of the same version — e.g. the one `npm install`
++// already verified into its cache — and the build uses those bytes instead. electron-builder checks
++// the copy's `version` against the pinned dependency, so this changes where the bytes come from and
++// never which bytes end up in the installer.
++const electronDist = process.env.KIMI_WIN7_ELECTRON_DIST ? path.resolve(process.env.KIMI_WIN7_ELECTRON_DIST) : null;
+ 
+ // kimi-code-win7: a patch project's build is identified by a pair of versions, so the artifact name
+ // carries ours and upstream's. Without both env vars set (a plain upstream build) the name is
+@@ -192,6 +199,8 @@ module.exports = {
+     output: 'dist-app',
+   },
+ 
++  ...(electronDist ? { electronDist } : {}),
++
+   npmRebuild: false,
+   asar: true,
+   electronFuses: {

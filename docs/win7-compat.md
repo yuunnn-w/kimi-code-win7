@@ -136,6 +136,11 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
   因此 `windows-bash deps` 取 msys2 索引与包改用 node `fetch`，并把最近一次取到的索引缓存到 `vendor/downloads/msys2-index.html`
   （索引只在镜像发新版时变；包仍下载后校验 sha256，并把版本钉进 `vendor/manifest.json`，缓存不会掩盖变化）。
   复现打包流程时：`env -u http_proxy -u https_proxy ...`（带着代理跑会在 electron-builder 下载 Electron 时断掉）。
+- electron-builder 下载 Electron 走的是 GitHub 的 release-asset 主机，这台机器上它不通（带代理也不通）：表现是停在
+  「unpacking default Electron distribution」且无 CPU、无子进程、无连接。已加逃生口：
+  `KIMI_WIN7_ELECTRON_DIST=<解包好的 electron dist>` 让打包直接用磁盘上的那份（`20-build/0005`）。electron-builder 会校验
+  它的 `version` 与钉住的依赖一致 —— 改的是字节的来源，不是字节本身。本机可用的一份来自 `npm install electron` 的缓存：
+  `tar -xf %LOCALAPPDATA%/electron/Cache/<hash>/electron-v<version>-win32-x64.zip -C .cache/electron-dist`。
 
 ## 尚未验证的部分（必须真机做）
 

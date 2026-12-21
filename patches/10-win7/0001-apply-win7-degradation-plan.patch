@@ -1,7 +1,7 @@
 From 195ae4e4b7d15a2d8a5b0ebd8ca9f17dc7d20517 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:26:11 +0800
-Subject: [PATCH 3/8] 10-win7/0001: apply the Windows 7 degradation plan in the
+Subject: [PATCH 3/9] 10-win7/0001: apply the Windows 7 degradation plan in the
  main process
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>

@@ -751,3 +751,4 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 - 已修：app job 在 win7 depends 前加 node tools/cli.mjs vendor fetch（sha256 钉在 vendor/manifest.json，几 MB）。
 - 也修了我自己的证据规则错误：artifact 路径写成 .ci-build-dist.log（点开头），Actions 的 glob 不匹配点文件，而 if-no-files-found: ignore 把这件事藏住了 ⇒ 需要日志的那次没有日志。改成 ci-build-dist.log，并把缺失改成 error。
 - 已触发 run 50877660372（含 0006 + vendor fetch + 发布资产步骤）。期望：series 与 app 全绿，并且资产由 CI 上传（release upload 会核对 size/state）。
+- 我把 transcript 步骤插到了文件里第一个 upload-artifact 前，那是 series job ⇒ series 因缺日志失败、app 被 skip。已移到 app job 的打包步骤之后（if-no-files-found: error 让这种错立刻可见，正是它抓出来的）。新 run 50877913230 已触发。

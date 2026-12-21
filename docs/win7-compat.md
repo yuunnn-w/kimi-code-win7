@@ -139,10 +139,24 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 
 ## 尚未验证的部分（必须真机做）
 
-**Electron 45（Chromium 14x）能否在只带上述兼容层的 Win7 上运行**，是本方案唯一的大不确定项，
-必须在真实 Win7 上测。判定与后备路径写在 `docs/adr/0004-electron-floor-ladder.md`。
-注意：YY-Thunks 是**链接期**方案，改不了预编译 Electron DLL 的导入表，所以「重链接」只对我们
-自己编译的产物有效；对上游预编译 PE，前转 DLL 是唯一可行手段。
+到这里为止，两件事的**性质不同**，不要合并成一句「Win7 上跑不起来」：
+
+1. **内置 POSIX shell**：缺口已经在二进制层闭合 —— `win7 relink` 换掉同模块内的可替名字，
+   `win7 shimimports` 把需要 Win8+ 原语的两条描述符改归属到 `win7fixups.dll`，其余名字由 `make kit`
+   生成的转发导出补足（每个转发目标都对照真实 6.1 导出表校验）。构建主机上：打包链路 0 unresolved，
+   `bash.exe` 报出 5.3.15 并执行文件/管道/sleep 通过。**这还只在构建主机（Win11）上成立。**
+   真机上必须跑 `make win7-hostprobe` 的 `shell` 步骤（期望 `SHELL_OK`）与 `start`/`launch`，
+   因为 Win7 的加载器对前转件、对镜像基址、对等待原语的行为都可能不同。
+
+2. **应用本体（Electron 45 / Chromium 14x）**：仍未判定。2026-12-21 那次真机 `0xC0000005` 不能算它的证据 ——
+   那个包用的是会把 ImportAddressTable 搬走的导入改写策略，而我们已经在构建主机上证明「逐字节一致的导入目录
+   换个地址」就足以让一个镜像拒绝加载。判定顺序因此是：先用当前策略重新打包，在构建主机上跑
+   `win7 runcheck`（GUI 用 `alive` 探针）——它在任何 Windows 上都能暴露我们自己的补丁造成的问题；
+   通过之后再到真机。只有真机上仍然崩，ADR-0004 的第 3 档（换运行时）才有被考虑的理由。
+
+另外两条与运行有关的先验风险（清单见 `config/win7-surface.json`）：GPU/ANGLE 与 DWM 合成功能在
+Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须走 winpty 路径。这些不是导入问题，
+需要真机结论才能定级。
 
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 

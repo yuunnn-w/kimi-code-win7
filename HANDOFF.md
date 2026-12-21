@@ -549,3 +549,5 @@ win7-runcheck: 2/2 image(s) load and run
   同名的旧资产先删，上传后**核对 size/state**。正在跑（task `bash-pgrochj5`，日志 `.cache/upload3.log`）。
 - 判据 (4) 还差：资产确认存在 + 用带 `[build-app]` 的提交触发 CI 的完整打包 job（`.github/workflows/ci.yml` 的 `app` job）。
 - 真机 (2)(3)：仍等开机。`make win7-hostprobe` 已具备取证能力（shell/start/launch/events/collect + WER dump）。
+
+- CI 完整打包 job 已触发：run `50866393417`（提交信息含 `[build-app]`）。查看：`gh run watch 50866393417` / `gh run view 50866393417 --json jobs`。资产上传 task `bash-pgrochj5` 仍在跑（`.cache/upload3.log`），完成后核对 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0 --jq ".assets"`。

@@ -3,6 +3,7 @@
 // the PE reader are the parts that must not silently break — this file covers them without needing
 // a network or an upstream checkout.
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import test from 'node:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -10,6 +11,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { expandSteps } from '../tools/build/run.mjs';
 import { zipExtract } from '../tools/lib/zip.mjs';
+import { findAsar, readAsarFile, readAsarIndex } from '../tools/lib/asar.mjs';
 import { lintPatch, parsePatch, TOPICS } from '../tools/lib/patchset.mjs';
 import { PeFile } from '../tools/lib/pe.mjs';
 import { verifyImplementations } from '../tools/kit/build.mjs';
@@ -399,3 +401,69 @@ function zipFixture(entries) {
   writeFileSync(file, zip);
   return file;
 }
+
+
+test('the asar reader finds the index and the block area the way electron-builder writes them', () => {
+  // This parser is what `package check` trusts when it says the shipped installer contains the UI.
+  // The header layout is copied from a real archive: [4][outer][inner][jsonLen][json, padded][blocks].
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'kimi-asar-'));
+  try {
+    const files = [
+      { name: 'package.json', text: '{"name":"kimi-code-app","main":"out/main.cjs"}' },
+      { name: 'out/main.cjs', text: 'require("./chunk-1.cjs");\n' },
+      { name: 'out/chunk-1.cjs', text: 'x'.repeat(4096) + 'THIN' },
+    ];
+    const blocks = [];
+    const header = { files: {} };
+    for (const f of files) {
+      const buf = Buffer.from(f.text, 'utf8');
+      let node = header.files;
+      const parts = f.name.split('/');
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        node[parts[i]] ??= { files: {} };
+        node = node[parts[i]].files;
+      }
+      node[parts.at(-1)] = {
+        size: buf.length,
+        offset: String(blocks.reduce((n, b) => n + b.length, 0)),
+        integrity: { algorithm: 'SHA256', hash: crypto.createHash('sha256').update(buf).digest('hex') },
+      };
+      blocks.push(buf);
+    }
+    header.files['side-by-side.win7fixups.marker'] = { size: 0, unpacked: true };
+    // A third-party package that happens to have its own out/ directory must not be swept in by the
+    // application's `archive:out/` prefix - otherwise someone else's code decides whether our gate passes.
+    header.files.node_modules = { files: { dep: { files: { out: { files: { 'x.cjs': { size: 1, offset: '0' } } } } } } };
+
+    const json = Buffer.from(JSON.stringify(header), 'utf8');
+    const align = (n) => (n + 3) & ~3;
+    const inner = 4 + align(json.length);
+    const outer = 4 + inner;
+    const head = Buffer.alloc(16);
+    head.writeUInt32LE(4, 0);
+    head.writeUInt32LE(outer, 4);
+    head.writeUInt32LE(inner, 8);
+    head.writeUInt32LE(json.length, 12);
+    const padding = Buffer.alloc(align(json.length) - json.length);
+    const archive = path.join(dir, 'app.asar');
+    writeFileSync(archive, Buffer.concat([head, json, padding, ...blocks]));
+
+    const index = readAsarIndex(archive);
+    assert.equal(index.files.size, 5, 'nested entries are flattened with / separators (4 ours + the decoy)');
+    assert.equal(index.blocksOffset, 16 + align(json.length), 'the block area starts after the padded header');
+    assert.deepEqual(findAsar(index, 'main.cjs'), ['out/main.cjs'], 'a bare name finds it by suffix');
+    assert.deepEqual(findAsar(index, 'out/'), ['out/main.cjs', 'out/chunk-1.cjs'], 'a prefix lists the application directory, anchored at the archive root');
+    for (const f of files) {
+      const buf = readAsarFile(archive, index, f.name);
+      assert.equal(buf.length, index.files.get(f.name).size);
+      assert.equal(crypto.createHash('sha256').update(buf).digest('hex'), index.files.get(f.name).sha256, `${f.name} bytes match the recorded hash`);
+    }
+    assert.equal(index.files.get('side-by-side.win7fixups.marker').offset, null, 'unpacked entries have no block range');
+
+    const notAsar = path.join(dir, 'nope.asar');
+    writeFileSync(notAsar, Buffer.from('MZ...not an archive'));
+    assert.throws(() => readAsarIndex(notAsar), /not an asar archive/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

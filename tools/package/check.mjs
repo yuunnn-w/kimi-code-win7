@@ -114,9 +114,9 @@ function splitWhere(where) {
 /** Entries under an archive prefix, as {name, text}. */
 function archiveSources(archive, index, prefix, extensions = []) {
   if (!index) return [];
-  const needle = prefix.replace(/\\/g, '/').replace(/\/$/, '');
-  return [...index.files.keys()]
-    .filter((p) => (p === needle || p.startsWith(`${needle}/`)) && (!extensions.length || extensions.some((e) => p.endsWith(e))))
+  const hits = findAsar(index, prefix.endsWith('/') ? prefix : `${prefix}/`);
+  return hits
+    .filter((p) => !extensions.length || extensions.some((e) => p.toLowerCase().endsWith(e)))
     .map((name) => ({ name, text: safeText(readAsarFile(archive, index, name, MAX_SCAN_BYTES)) }));
 }
 

@@ -69,11 +69,15 @@ export function readAsarFile(archivePath, index, entryPath, maxBytes = 1 << 20) 
   }
 }
 
-/** Path lookups that ignore separators and case, the way a human reads an archive listing. */
+/** Path lookups that ignore separators and case, the way a human reads an archive listing.
+ *  A needle ending in `/` is a directory **relative to the archive root** — anchoring it matters:
+ *  `out/` should mean the application's own chunks, not every third-party path that contains
+ *  `/out/`, which would let a package's own code decide whether our gate passes. */
 export function findAsar(index, needle) {
   const want = needle.replace(/\\/g, '/').toLowerCase();
   return [...index.files.keys()].filter((p) => {
     const key = p.replace(/\\/g, '/').toLowerCase();
+    if (want.endsWith('/')) return key.startsWith(want);
     return key === want || key.endsWith(`/${want}`);
   });
 }

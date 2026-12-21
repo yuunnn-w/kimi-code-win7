@@ -204,6 +204,18 @@
         "cmd": [
           "node",
           "tools/cli.mjs",
+          "win7",
+          "runcheck",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ],
+        "note": "the static gates cannot see a moved ImportAddressTable; this starts what we rewrote"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
           "edition",
           "check-bundle"
         ]
@@ -287,6 +299,18 @@
           "--entry",
           "resources/windows-bash/usr/bin/bash.exe"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "win7",
+          "runcheck",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ],
+        "note": "the static gates cannot see a moved ImportAddressTable; this starts what we rewrote"
       },
       {
         "cwd": ".",

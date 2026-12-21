@@ -26,6 +26,7 @@ export const CONFIG = {
   win7Missing: resolveRepo('config', 'win7-missing.json'),
   auditEditionSurface: resolveRepo('config', 'edition-surface.json'),
   auditWin7Surface: resolveRepo('config', 'win7-surface.json'),
+  win7RunProbes: resolveRepo('config', 'win7-run-probes.json'),
   vendorManifest: resolveRepo('vendor', 'manifest.json'),
   reports: {
     sync: path.join(REPORTS_DIR, 'sync.json'),
@@ -33,6 +34,7 @@ export const CONFIG = {
     editionSurface: path.join(REPORTS_DIR, 'edition-surface.json'),
     win7Surface: path.join(REPORTS_DIR, 'win7-surface.json'),
     win7Symbols: path.join(REPORTS_DIR, 'win7-symbols.json'),
+    win7ShimReport: path.join(REPORTS_DIR, 'win7-shimimports.json'),
     baselineEditionSurface: path.join(REPORTS_DIR, 'baseline', 'edition-surface.json'),
     baselineWin7Surface: path.join(REPORTS_DIR, 'baseline', 'win7-surface.json'),
   },

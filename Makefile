@@ -123,6 +123,12 @@ win7-graph:
 win7-relink:
 	$(CLI) win7 relink --dir $(DIR)
 
+win7-shimimports:
+	$(CLI) win7 shimimports --dir $(DIR)
+
+win7-runcheck:
+	$(CLI) win7 runcheck --dir $(DIR)
+
 vendor:
 	$(CLI) vendor fetch
 
@@ -141,4 +147,4 @@ test:
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean
+.PHONY: help doctor sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck

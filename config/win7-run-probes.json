@@ -1,0 +1,24 @@
+{
+  "$comment": [
+    "Images `make win7 runcheck` starts, in the package directory, after the static gates pass.",
+    "This is the only check that can see an import rewrite that is well-formed and broke the program:",
+    "the loader status codes it looks for (STATUS_DLL_NOT_FOUND, STATUS_ENTRYPOINT_NOT_FOUND,",
+    "STATUS_ACCESS_VIOLATION...) are what a moved ImportAddressTable produces.",
+    "probe: 'exec' must print `expect` on stdout; 'alive' must still be running after `waitMs`",
+    "(a GUI process has nothing to print) and is then killed."
+  ],
+  "probes": [
+    {
+      "image": "resources/windows-bash/usr/bin/bash.exe",
+      "probe": "exec",
+      "args": ["-c", "echo RUNCHECK_OK; bash --version"],
+      "expect": "RUNCHECK_OK"
+    },
+    {
+      "image": "KimiCodeCommunity.exe",
+      "probe": "alive",
+      "args": [],
+      "waitMs": 12000
+    }
+  ]
+}

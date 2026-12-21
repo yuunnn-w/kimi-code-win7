@@ -169,15 +169,21 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 ## 发布门禁
 
 1. `make kit` → 兼容层自身必须通过 `win7 imports`（0 缺失符号、0 UCRT 导入），且每个前转件
-   的转发目标都必须在 `win7fixups.dll` 的导出表里。
+   的转发目标都必须在 `win7fixups.dll` 的导出表里。由 `shimimports` 生成的转发导出还要**逐个对照真实的
+   6.1 导出表**（`checkForwardTargets`）：描述符改归属之后，扫描器会把「来自随包模块的导入」当作构造上已经
+   满足，一个我们没见过的缺口正好藏在这里 —— 那时 kit 会转发到 OS 根本没有的名字，镜像要到加载才失败。
 2. `make win7-graph --root <解包目录> --entry <exe>` 是**主门禁**：沿加载链逐条解析导入，系统模块查真实的 6.1 导出表，
    随包模块查该模块自己的导出表；读不回导入目录算失败；已知未修的缺口必须在
    `config/win7-known-open.json` 里带理由列出（`KNOWN OPEN` 会被打印，不计为失败也不被抹掉）。
-3. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）只作为第二意见：`/IgnoreReady` 会跳过「YY-Thunks 有桩」的 API，
+3. `make win7-runcheck DIR=<解包目录>`：静态门禁看不出「表被搬走了」这种情况 —— 实测过：逐字节一致的导入
+   目录换到别的地址、只改 data directory，镜像就拒绝加载。runcheck 把被改写过的镜像**真的启动**：shell 用
+   `exec` 探针（必须打印期望内容），GUI 程序用 `alive` 探针（必须活到超时）；退出码是加载器状态码
+   （0xC0000135 / 0xC0000139 / 0xC000013A / 0xC0000005 …）即失败。探针清单在 `config/win7-run-probes.json`。
+4. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）只作为第二意见：`/IgnoreReady` 会跳过「YY-Thunks 有桩」的 API，
    正是我们自己负责提供的那些。不加该参数时它与 graph 一致（`Yes` 只表示有桩，不表示 Win7 支持）。
    （分析器与导出转储由 `make vendor` 取回，已固定 sha256）。
-3. `make win7-symbols`：API 表与真实导出转储不矛盾。
-4. 真机 Win7 SP1 x64 smoke：启动、BYOK 发消息、编辑文件、跑 shell 命令、打开终端、截图、
+5. `make win7-symbols`：API 表与真实导出转储不矛盾。
+6. 真机 Win7 SP1 x64 smoke：启动、BYOK 发消息、编辑文件、跑 shell 命令、打开终端、截图、
    退出后无 SxS 错误；矩阵见 `tests/smoke/win7/checklist.md`。
 
 真机不是手工流程：`node tools/cli.mjs win7 hostprobe`（`make win7-hostprobe`）通过 SSH 驱动

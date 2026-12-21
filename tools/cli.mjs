@@ -44,7 +44,7 @@ const COMMANDS = {
       symbols: { file: 'win7/symbols.mjs', summary: 'verify the API table against real Windows export dumps' },
       subsystem: { file: 'win7/subsystem.mjs', summary: 'scan or lower the PE subsystem floor (Win7 refuses 10.0 images)' },
       relink: { file: 'win7/relink.mjs', summary: 'retarget unresolvable imports in prebuilt PEs (in-place)' },
-      shimimports: { file: 'win7/shimimports.mjs', summary: 'relocate imports Win7 cannot resolve onto the kit module' },
+      shimimports: { file: 'win7/shimimports.mjs', summary: 're-attribute unresolvable import descriptors onto the kit module' },
       inspect: { file: 'win7/inspect.mjs', summary: 'print what a PE asks of the OS (subsystem floor, guard flags)' },
       graph: { file: 'win7/graph.mjs', summary: 'follow the load chain; report the import that cannot be satisfied' },
       hostprobe: { file: 'win7/hostprobe.mjs', summary: 'drive the real Windows 7 machine over SSH and record the result' },

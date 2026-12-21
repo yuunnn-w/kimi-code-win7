@@ -46,6 +46,7 @@ const COMMANDS = {
       relink: { file: 'win7/relink.mjs', summary: 'retarget unresolvable imports in prebuilt PEs (in-place)' },
       shimimports: { file: 'win7/shimimports.mjs', summary: 'relocate imports Win7 cannot resolve onto the kit module' },
       inspect: { file: 'win7/inspect.mjs', summary: 'print what a PE asks of the OS (subsystem floor, guard flags)' },
+      graph: { file: 'win7/graph.mjs', summary: 'follow the load chain; report the import that cannot be satisfied' },
       hostprobe: { file: 'win7/hostprobe.mjs', summary: 'drive the real Windows 7 machine over SSH and record the result' },
     },
   },
@@ -63,9 +64,9 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=');
-      if (eq > -1) out[arg.slice(0, eq)] = arg.slice(eq + 1);
-      else if (argv[i + 1] && !argv[i + 1].startsWith('--')) out[arg] = argv[++i];
-      else out[arg] = true;
+      if (eq > -1) { const k = arg.slice(0, eq), v = arg.slice(eq + 1); out[k] = k in out ? [].concat(out[k], v) : v; }
+      else if (argv[i + 1] && !argv[i + 1].startsWith('--')) { const v = argv[++i]; out[arg] = arg in out ? [].concat(out[arg], v) : v; }
+      else { if (arg in out) { out[arg] = Array.isArray(out[arg]) ? [...out[arg], true] : [out[arg], true]; } else out[arg] = true; }
     } else {
       out._.push(arg);
     }

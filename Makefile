@@ -103,6 +103,9 @@ win7-imports:
 win7-symbols:
 	$(CLI) win7 symbols
 
+win7-graph:
+	$(CLI) win7 graph --root $(DIR) --entry $(ENTRY)
+
 win7-relink:
 	$(CLI) win7 relink --dir $(DIR)
 

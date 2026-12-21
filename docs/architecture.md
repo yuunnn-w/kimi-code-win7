@@ -1,0 +1,76 @@
+# 架构：一个补丁项目应该怎么分层
+
+上游是 <https://github.com/MoonshotAI/kimi-code>。本仓库不 fork 上游、不提交上游代码，
+只描述「上游 + 我们 = 可用的 Windows 7 社区版」。设计目标只有一个：**上游每天出 canary，
+这套改动在半年后仍然能落下来。**
+
+## 目录契约
+
+```
+upstream.json      唯一的上游 pin（repository + ref + commit），工具读写
+patches/           唯一允许改动上游源码的地方（series 顺序 + 元数据契约）
+overlay/           我们新增的文件；目录结构与工作树一一对应，只新增不覆盖
+  companion/**     项目自有代码，落到工作树的 companion/ 命名空间
+tools/             维护者 CLI（纯 Node ESM，零依赖）：
+                     upstream/{sync,bump} work/patch/* overlay/check edition/check-stubs
+                     audit/surface win7/{imports,depends,symbols} kit/{build,install,smoke}
+                     build/run vendor/fetch ci/upstream-gate release/prepare doctor check
+config/            工具读取的声明式清单（审计信号、Win7 API 表、构建配方）
+compat/            内置 Win7 兼容层的 C 源码与构建脚本（产物在 compat/out，不提交）
+assets/            提交进仓库的第三方小体积兼容工件（MIT，可再分发）
+vendor/            下载得到的较大工件 + manifest.json（sha256 固定）
+reports/           工具生成的清单与漂移报告；baseline/ 是提交的对比基线
+docs/              设计、策略、runbook、ADR
+tests/             工具自身的测试（node --test）+ 真机冒烟清单（tests/smoke/win7/）
+work/ .cache/ dist/  生成物，全部 gitignore；work/ 是一次性的
+Makefile           稳定动词；所有实现都在 tools/
+```
+
+## 五层机制，从最稳到最脆
+
+| 层 | 机制 | 位置 | 什么时候用 |
+| --- | --- | --- | --- |
+| L0 | 声明式特性矩阵（`__KIMI_EDITION__` define） | `overlay/companion/edition/edition.json` | 隐藏/替换一个界面入口 |
+| L1 | 构建期整模块替换（别名） | `overlay/companion/build/{index.mjs,aliases.json,stubs/}` | 上游一个模块整体属于商业功能 |
+| L2 | 叠加文件 | `overlay/**` | 我们自己的代码、配置、脚本 |
+| L3 | 行级补丁 | `patches/` | 上游的注册点/配置点（workspace、build config、打包） |
+| L4 | 二进制与依赖层 | `compat/`（前转件+实现）、`tools/win7/relink.mjs`（导入表重写）、`vendor/`、workspace `overrides` | 预编译 PE、native addon、第三方库 |
+
+排序就是优先级：**能用 L0/L1 就不用 L3**。L3 每条都有存在成本（漂移、审阅、回归），
+而 L1 的一条别名规则在上游重写模块内部之后仍然有效。
+
+## 数据流
+
+```
+upstream.json ──▶ .cache/upstream.git ──▶ work/（pin）
+                                             │
+                       overlay/ ────────────▶├─▶ commit "companion: add overlay packages"
+                       patches/series ──────▶└─▶ git am --3way，一条补丁一个 commit
+                                             │
+config/build.json ──▶ tools/build/run.mjs ──▶ 上游自己的 pnpm/vite/tsdown/electron-builder
+compat/ ───────────────────────────────────▶ compat/out/*.dll ─▶ 打包时 extraFiles 到 exe 同目录
+reports/ ◀── tools/audit + tools/win7（清单与门禁）
+```
+
+## 必须保持成立的不变量
+
+由工具强制执行，不靠口头约定：
+
+1. **overlay 只新增**：`overlay/` 里的任何路径若在 pin 处已存在，`make overlay-check` 失败——它应该变成补丁。
+2. **补丁不创建 companion/ 下的文件**：新增属于 L2，`patch lint` 拦截。
+3. **依赖方向**：`companion/**` 可以 import 上游；上游只有 `apps/desktop`（外壳）通过补丁引用 companion；
+   上游的库包（`packages/*`）永远不 import companion——商业面是通过别名替换的，不是通过改它们。
+4. **别名必须保持导出面一致**：`make stub-check` 比对上游模块与 stub 的导出名（app-core 用 barrel 再导出，
+   少一个名字会在离根因很远的地方报错）。
+5. **别名目标必须存在**：`overlay-check` 会校验 `aliases.json` 每条规则的 target 文件真的由 overlay 提供。
+6. **每条补丁必须带元数据**：`Upstream:` / `Topic:` / `Verified:`，没有元数据的补丁不允许进入 series。
+7. **Win7 表 ↔ C 源码 ↔ 文档三方一致**：`config/win7-missing.json` 声明由 `compat/` 实现的符号，
+   `kit build` 会检查它真的在 `compat/src/win7fixups.c` 里；产物导入表再被 `win7 imports` 自检一次。
+
+## 明确不要做的事
+
+- 不 fork 上游、不把上游代码提交进本仓库（MIT 允许，但会把 diff 变成 merge）。
+- 不在 `work/` 里长期编辑，也不手改 `patches/*.patch`：补丁是产物（`make reroll` 回写）。
+- 不在上游源码里加 `if (win7)`：平台判断集中在 `companion/win7`，落点用能力而不是版本号散开。
+- 不写「请安装 X 以获得完整功能」：缺什么原语就自己补（`compat/`）或走内部门控降级（`plan.json`）。
+- 不把补丁当长期归宿：通用修复应推上游（`Upstream: pending#…` → `merged#…` → 删除补丁）。

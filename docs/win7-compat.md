@@ -1,0 +1,137 @@
+# Windows 7 支持
+
+目标形态：**一个 x64 安装包，在干净（未装任何运行库、未装任何第三方兼容层）的 Windows 7 SP1 x64 上直接可用**。
+不出现「请安装 VxKex / VC++ 运行库 / .NET 更新」这类提示：缺少的原语由内置兼容层补齐，
+补不了的能力在内部走降级路径（`overlay/companion/win7/plan.json`），用户看不到功能缺失的说法。
+
+## 为什么不能用现成的兼容层
+
+VxKex NEXT 的思路（用 API 扩展让新程序跑在旧系统上）是对的，但它的**机制**不适合随产品分发：
+IFEO `Debugger` 注入 + 全局 loader hook + 系统目录里的 `api-ms-win-*.dll`。这类改动会被杀毒软件
+判成可疑程序（用户已经观察到 VxKex 本体常被误报），而且要求写系统位置。所以我们**借用思路、
+自己实现机制**（见 `docs/adr/0003-own-compat-kit.md`）。
+
+## 兼容层怎么工作
+
+```
+应用目录（安装目录）
+├── <app>.exe                      上游 Electron 主程序
+├── win7fixups.dll                 我们实现缺失 API（compat/src/win7fixups.c）
+└── api-ms-win-core-*.dll          api-set 前转 DLL，把符号转发进 win7fixups.dll
+```
+
+原理是 Windows 加载器自己的行为，不需要注册、注入或 hook：
+
+1. Win7 通过 `apisetschema.dll` 解析 `api-ms-win-*` 名字；Win8 之后新增的 api-set 它不认识；
+2. 名字解析不到时，加载器退回普通 DLL 搜索顺序；
+3. 搜索顺序的第一站是**可执行文件所在目录**，于是找到我们放的那个小 DLL；
+4. 小 DLL 的导出表只含转发行（`WaitOnAddress=win7fixups.WaitOnAddress`），没有代码。
+
+每个 Electron 子进程（GPU / renderer / utility）的可执行文件也在同一目录，所以它们自动获得同样的解析。
+这正是「内置」的含义：兼容性是安装包的一部分，不是系统的一部分。
+
+## 第三层机制：导入表重写（`make win7-relink`）
+
+前转件只对「从 api-set 或从整个不存在的 DLL 导入」有效。如果二进制**直接从 kernel32/user32 请求一个
+Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放什么都没用。对预编译产物有两条路：
+用 YY-Thunks 重新链接（只有我们自己编译的文件可以），或者改写导入表本身。
+
+`tools/win7/relink.mjs` 走后者，而且只做安全的原地替换：
+
+- 目标由 `config/win7-missing.json` 里 `strategy: "fallback"` + `forwardTo` 给出（不是散在脚本里的规则）；
+- 替换名必须**同 DLL 导出、长度不大于原名、x64 调用约定下参数兼容**；
+- 写完后重新解析该 PE 校验导入表未被破坏，文件大小不变；
+- 在 electron-builder 的 `afterPack` 里执行（`20-build/0001`），所以安装包里的文件已经是修好的，
+  不是装完之后再补救。
+
+实测对打包目录（251 个 PE）扫描后的结果：需要处理的只有两处 ——
+`kernel32!GetSystemTimePreciseAsFileTime` 与 `user32!SetProcessDpiAwarenessContext`，
+命中 4 个文件：`Kimi Code.exe`、`resources/screenshot-window-list/screenshot-window-list.exe`、
+`resources/windows-bash/usr/bin/msys-2.0.dll`（内置 shell 运行时！）、以及 node-pty 的 conpty.node。
+其中 msys-2.0.dll 那条属于「上游内置 shell 自身的 Win7 问题」，见 `docs/adr/0005-*`：
+导入表重写让它能加载，但整套 msys2 运行库是否还有别的 Win7 行为问题，必须真机确认。
+
+## 两层缺口，两个工具
+
+沿用参考文档（仓库外的 `../Rust-Win7-兼容性指南.md`，本项目的起点）的分层判断：
+
+| 缺口 | 谁受影响 | 我们的做法 |
+| --- | --- | --- |
+| CRT（UCRT / VCRUNTIME140） | 我们自己编译的 native addon 与兼容层 DLL | MinGW `-static` 或 MSVC + VC-LTL5（`assets/vc-ltl`），使导入表里不出现 `api-ms-win-crt-*` |
+| Win32 API（Win8+/Win10+） | Electron 自身的 PE、以及我们的 native 产物 | `compat/` 的前转 DLL + `win7fixups.dll`；需要新符号时加一行表 + 一个实现 |
+
+## 不靠记忆：对照真实的 Windows 导出表
+
+`make vendor` 取回 YY-Thunks 包里的历史导出转储（`vendor/yy-thunks/Config/x64/{6.0,6.1,6.2,6.3,10.0}.txt`，
+不提交）。`make win7-symbols` 用它校验 `config/win7-missing.json`：
+
+- 声明「Win7 有」的行必须真的在 6.1 表里；
+- 声明「某版本新增」的行要在旧表里缺席、在新表里出现；
+- 反过来，表里写了但 6.1 实际有的行会被判为过期。
+
+这条已经抓到两处真实错误（都来自我们参考的那份指南）：
+`PdhAddEnglishCounterW` **在 Vista/Win7 就有**（不是 Win8），`DwmGetWindowAttribute` 也在 6.1 存在
+（缺的只是 Win8 才有的 attribute 取值，那种要在代码里门控而不是塞进兼容层）；同时把
+`QueryInterruptTimePrecise`、`CompareObjectHandles` 修正为 Win10 才有，`ProcessPrng` 为 Win8。
+这就是把「记忆」换成「数据」的意义：错误会被机器发现，而不是等人发现。
+
+## 已验证的部分（本机，2026-12-21）
+
+- `tools/lib/pe.mjs` 能解析 PE32+ 导入表；对 `C:/Program Files/nodejs/node.exe` 的输出准确：
+  从 `api-ms-win-core-synch-l1-2-0.dll` 请求 `WaitOnAddress`、`WakeByAddressSingle`、`WakeByAddressAll`，
+  从 `kernel32.dll` 请求 `GetSystemTimePreciseAsFileTime` —— 正是指南里预言的 Win7 拒绝点。
+- `make kit` 用 MinGW-w64 编译出 `win7fixups.dll`，并**按扫描结果**生成
+  `api-ms-win-core-synch-l1-2-0.dll` 前转件；对产物再跑 `win7 imports` 自检：0 个缺失符号、0 个 UCRT 导入。
+- `work/packages/pi-tui/native/win32/prebuilds/*.node` 本身已经是 Win7-clean（`-nostdlib`，只用 kernel32/user32）。
+- 打包后的完整检查：`win7 imports` 对安装包解包目录（251 个 PE、20616 条导入）只报出上述两处，
+  且两处都已有对应机制处理；`win7 depends`（`YY.Depends.Analyzer /Target:6.1.7600`）对
+  253 个二进制报告 **0 failing**。这说明「静态导入表」层面这套包是 Win7-clean 的；
+  它不能证明运行时行为（delay-load、LoadLibrary、GPU 驱动、DWM 行为），那仍然只能真机验证。
+- 扫描**已安装依赖**的 native 产物（`make win7-imports DIR=work/node_modules`）发现
+  `@electron-internal/extract-zip` 的 win32-x64 addon 从 `bcryptprimitives.dll` 导入 `ProcessPrng`：
+  Win7 连这个 DLL 都不存在，因此兼容层除了 api-set 前转件，还要提供一个同名的
+  `bcryptprimitives.dll`（`config/win7-missing.json` 的 `dllsNotOnWin7`）。这条不是猜的，是扫描出来的。
+- 上游真实缺陷被抓到：`apps/desktop/native/screenshot-window-list/windows/main.cpp` 调用
+  `SetProcessDpiAwarenessContext`（Win10 1703+），Win7 上会导致该辅助 exe 启动失败 → 由兼容层提供回退
+  （映射到 `SetProcessDPIAware`）。
+
+### 构建主机的坑（与目标系统无关，但会挡住复现）
+
+- 本机 VS 是 `Microsoft Visual Studio8`（预览版），node-gyp 编译 `node-pty` 时报
+  `MSB8040: 需要缓解了 Spectre 漏洞的库`。上游的 postinstall 会退回 node-pty 自带的 win32-x64 prebuild，
+  所以流程不中断；但要**重链接** node-pty（让它带上我们的兼容处理）就必须装 Spectre 库或强制
+  `GYP_MSVS_VERSION=2022`（已写进 `config/build.json`）。
+- pnpm 10 默认不执行依赖的安装脚本。`20-build/0002` 把允许构建的依赖集合显式写进 workspace 配置，
+  否则 Electron 二进制 / esbuild / native addon 会静默缺失，故障在打包或首启动时才出现。
+
+## 尚未验证的部分（必须真机做）
+
+**Electron 45（Chromium 14x）能否在只带上述兼容层的 Win7 上运行**，是本方案唯一的大不确定项，
+必须在真实 Win7 上测。判定与后备路径写在 `docs/adr/0004-electron-floor-ladder.md`。
+注意：YY-Thunks 是**链接期**方案，改不了预编译 Electron DLL 的导入表，所以「重链接」只对我们
+自己编译的产物有效；对上游预编译 PE，前转 DLL 是唯一可行手段。
+
+## 其它真实风险（清单见 `config/win7-surface.json`）
+
+- **内置 POSIX shell**：上游用 `apps/desktop/build/windows-bash-packages.lock.json` 钉住一整套 msys2 包
+  （`msys2-runtime` 5.x）。msys2 运行库自身有 OS 下限，必须实测后换一个 Win7 可用的版本组合，
+  并把 lock 文件的变化做成 `20-build` 补丁（见 `docs/adr/0005-bundled-shell-floor.md`）。
+- **终端**：ConPTY 是 Win10 1809+；Win7 上走传统管道路径（`plan.json` 的 `terminal.conpty=legacy`），
+  `win7fixups.dll` 让 `CreatePseudoConsole` 明确返回 `ERROR_NOT_SUPPORTED`，调用方因此选择降级而不是崩溃。
+- **GPU/合成**：Win7 的 DWM/ANGLE 组合与驱动黑名单很常见，默认加 `--disable-gpu-compositing`、
+  `--disable-direct-composition`；`@xterm/addon-webgl`、`@rive-app/canvas` 需要 canvas 后备路径。
+- **DPI**：只有系统级 DPI；`GetDpiForWindow` 由 `GetDeviceCaps` 提供近似值，代码不得假设 per-monitor v2。
+- **长路径**：上游测试语料里有超过 260 字符的路径（检出时会报 `Filename too long`，工具已开
+  `core.longpaths`）。Win7 没有长路径支持，**安装目录与用户数据目录的深度必须保持可控**，
+  这条要在 smoke 测试里检查会话文件路径长度。
+- **OS 版本探测**：只用 `RtlGetVersion`（`win7fixups.dll` 里重导出为 `KimiCompatGetVersion`），
+  不用会被 shim 影响的 `GetVersionEx`。
+
+## 发布门禁
+
+1. `make kit` → 兼容层自身必须通过 `win7 imports`（0 缺失符号、0 UCRT 导入）。
+2. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）对安装包内**每个** PE 输出空报告
+   （分析器与导出转储由 `make vendor` 取回，已固定 sha256）。
+3. `make win7-symbols`：API 表与真实导出转储不矛盾。
+3. 真机 Win7 SP1 x64 smoke：启动、登录（BYOK）、发消息、编辑文件、跑 shell 命令、打开终端、
+   截图、退出后无 SxS 错误。矩阵写在 `tests/smoke/win7/`。

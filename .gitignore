@@ -1,0 +1,32 @@
+# Generated trees and downloads — everything here is reproducible from upstream.json +
+# overlay/ + patches/ + config/, so none of it is committed.
+/.cache/
+/work/
+/dist/
+/vendor/*
+!/vendor/manifest.json
+!/vendor/README.md
+!/vendor/lockfile/
+/compat/out/
+
+# regenerated inventories; only reports/baseline/ and reports/manual/ are committed
+/reports/*.json
+!/reports/baseline/*.json
+/reports/analyzer/
+
+# Node / pnpm (this repo has no runtime deps; these appear when a maintainer hacks on tools)
+/node_modules/
+*.tsbuildinfo
+
+# Local, never shared
+.env
+.env.local
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Editor scratch for patch work
+*.orig
+*.rej

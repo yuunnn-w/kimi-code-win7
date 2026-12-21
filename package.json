@@ -1,0 +1,38 @@
+{
+  "name": "kimi-code-win7",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Patch project for Kimi Code Desktop: community edition (no commercial surfaces) with built-in Windows 7 support.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "doctor": "node tools/cli.mjs doctor",
+    "sync": "node tools/cli.mjs upstream sync",
+    "work": "node tools/cli.mjs work prepare",
+    "check": "node tools/cli.mjs check",
+    "lint:patches": "node tools/cli.mjs patch lint",
+    "verify:patches": "node tools/cli.mjs patch verify",
+    "reroll": "node tools/cli.mjs patch reroll",
+    "audit": "node tools/cli.mjs audit all",
+    "bump": "node tools/cli.mjs upstream bump",
+    "build": "node tools/cli.mjs build app",
+    "dist": "node tools/cli.mjs build dist",
+    "gate:win7": "node tools/cli.mjs win7 depends",
+    "test": "node --test tests/",
+    "release:notes": "node tools/cli.mjs release prepare",
+    "win7:symbols": "node tools/cli.mjs win7 symbols",
+    "kit:smoke": "node tools/cli.mjs kit smoke"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuunnn-w/kimi-code-win7.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yuunnn-w/kimi-code-win7/issues"
+  },
+  "homepage": "https://github.com/yuunnn-w/kimi-code-win7#readme"
+}

@@ -1,0 +1,87 @@
+# kimi-code-win7
+
+[中文](README.zh-CN.md)
+
+A **patch project** for [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code): it turns
+upstream's Kimi Code Desktop into a **community edition** (no commercial surfaces — account, plans,
+quota, upgrade prompts, feedback upload, product telemetry, auto-update) that runs on
+**Windows 7 SP1 x64** with the compatibility layer **inside the installer**. The user installs one
+thing; the app never asks for VxKex, a VC++ runtime, or "install X to get full functionality".
+
+Upstream source is never committed here. What lives here is: one pin, one patch series, one overlay
+of our own files, and the tooling that keeps all three honest as upstream moves daily.
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
+License: **MITNC-1.0 (MIT + NO CLAUDE)** — MIT-style terms for everyone except
+Anthropic, PBC, its affiliates, personnel acting for it, and its crawlers, training and
+evaluation pipelines. It is deliberately a source-available license, not an OSI open-source one.
+
+Scope matters for a patch project: this license covers only what lives here — `patches/`,
+`overlay/`, `compat/`, `tools/`, `config/`, docs. Upstream
+[MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code) keeps its own MIT license and is
+never committed here; a built app contains both, and the reservation reaches only our additions.
+
+Pinned upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`.
+
+## Quick start
+
+Requires: git, Node ≥ 22.13 (the tools have no dependencies); building the app needs pnpm 10.33;
+compiling the compat kit needs MinGW-w64 or MSVC.
+
+```sh
+make sync PROXY=http://127.0.0.1:7890   # fetch the pin in upstream.json
+make work                               # throwaway tree: pin + overlay + patches
+make check                              # patch contract / overlay rules / series applies / inventories unchanged
+make kit                                # build the built-in Win7 compat layer
+make kit-smoke                          # run it (forwarding, wait semantics, clocks)
+make build-dist                         # run the dist recipe from config/build.json
+make gate                               # prove every shipped PE is Win7-clean
+make win7-imports DIR=work/node_modules # scan the real native artifacts of the dependency tree
+make win7-relink DIR=work/node_modules/electron/dist  # retarget imports a Win7 loader cannot resolve
+make build-dist                         # kit → build → package → both gates
+make release-notes VERSION=0.1.0        # release body carrying both version numbers
+make bump-next                          # try the newest upstream tag without moving the pin
+```
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `upstream.json` | the pin (repository / tag / commit) — the only input the tools read |
+| `patches/` | the only place upstream source is edited; ordered series + metadata contract |
+| `overlay/` | files we **add**, mirrored 1:1 into the work tree (`companion/` namespace) |
+| `config/` | declarative lists: audit signals, the Win7 API table, build recipes |
+| `compat/` | our own Windows 7 fixups + api-set forwarders, generated from real import tables |
+| `tools/` | maintainer CLIs, dependency-free Node ESM |
+| `docs/` | architecture, patch policy, sync runbook, decommercialization, Win7 design, ADRs |
+
+Five mechanisms, strongest first — that ordering is the design: feature matrix → whole-module
+replacement (build aliases + stubs) → overlay files → line-level patches → binary/dependency layer.
+
+CI: `ci.yml` runs on our own pushes/PRs; `upstream-sync.yml` runs only when upstream publishes a
+newer release, and skips when the previous run failed and this repo has no new commits since
+(`tools/ci/upstream-gate.mjs`).
+
+## Status
+
+Verified on this machine: the whole tool chain (`sync → work → series → reroll → verify → audit → kit →
+gate`); drift classification (`4/4 exact` at two pins, `0 conflicts` against a tag months older);
+the PE import reader against `node.exe` (it reports exactly the classic Win7 blockers); the compat kit
+builds, self-checks clean, and passes a runtime smoke test; the alias mechanism replaces two
+commercial modules with surface-identical stubs; a real Windows x64 installer was produced end to end (`make build dist`), with the compat kit inside
+the package and the import rewriting done in `afterPack`; both gates (`win7 imports` over 251 PEs,
+`win7 depends` over 253 binaries) come back clean. The patched upstream workspace installs with pnpm
+(the `companion/*` packages are real workspace members); scanning the installed dependency tree found
+a genuine gap (`bcryptprimitives.dll`, absent on Win7 entirely) which the kit now generates a
+forwarder for.
+
+Not done yet: real Windows 7 hardware verification (Electron 45 is the open question — see
+`docs/adr/0004-electron-floor-ladder.md`), removing the OAuth sign-in gate, the telemetry sink,
+feedback upload and membership surfaces, and choosing a Win7-capable bundled shell runtime.
+Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040 (Spectre-mitigated
+libraries); upstream's postinstall falls back to its shipped prebuild, and terminal behaviour on real
+Windows 7 still needs its own verification.
+
+See `docs/architecture.md` for how it fits together and `patches/README.md` for what a patch must
+look like. Contributing notes are in `CONTRIBUTING.md`.

@@ -1,0 +1,16 @@
+{
+  "$schema": "./docs/schema/upstream.schema.json",
+  "repository": "https://github.com/MoonshotAI/kimi-code",
+  "license": "MIT",
+  "tracking": {
+    "channel": "desktop-canary",
+    "refPattern": "refs/tags/kimi-code-desktop@*",
+    "pin": "kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea",
+    "commit": "9d2c7eaff94cf2a22d519b87e862a2412cb59c0e"
+  },
+  "checkout": {
+    "cache": ".cache/upstream.git",
+    "worktree": "work"
+  },
+  "notes": "Never edit files under work/ by hand: it is rebuilt from the pin above plus overlay/ and patches/."
+}

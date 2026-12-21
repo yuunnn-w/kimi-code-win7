@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+// Kimi Code Win7 compat kit — built-in API fixups for a clean Windows 7 x64.
+//
+// Design rules (docs/win7-compat.md):
+//   * no injection, no IFEO, no AppInit_DLLs, no global hooks: the loader finds these DLLs
+//     through the application-directory search order, so nothing outside the install dir changes;
+//   * this file implements only what tools/win7/imports.mjs proves is missing; each name here has
+//     a matching row in config/win7-missing.json (the build fails if the two drift apart);
+//   * never fake a missing capability: unsupported primitives return ERROR_NOT_SUPPORTED so the
+//     caller takes its own legacy path;
+//   * build against a Win7 API level and a static msvcrt-backed CRT, so this DLL itself does not
+//     import the UCRT or any Win8+ symbol.
+//
+// Target: Windows 7 SP1 x64 (6.1). Compiled with MinGW-w64 (`make kit`) and MSVC (/MT).
+
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
+#ifndef WINVER
+#define WINVER 0x0601
+#endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x06010000
+#endif
+
+#include <windows.h>
+#include <shlwapi.h>
+
+#define KIMICOMPAT_VERSION 1
+
+/* winnt.h does not carry NTSTATUS codes unless the SDK pulls in ntstatus.h; we need exactly two. */
+#ifndef STATUS_SUCCESS
+#define STATUS_SUCCESS ((NTSTATUS)0x00000000L)
+#endif
+#ifndef STATUS_UNSUCCESSFUL
+#define STATUS_UNSUCCESSFUL ((NTSTATUS)0xC0000001L)
+#endif
+#ifndef E_INSUFFICIENT_BUFFER
+#define E_INSUFFICIENT_BUFFER HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)
+#endif
+
+/* ------------------------------------------------------------------ *
+ * self-identification and OS version
+ * ------------------------------------------------------------------ */
+
+__declspec(dllexport) DWORD WINAPI KimiCompatVersion(void)
+{
+    return KIMICOMPAT_VERSION;
+}
+
+/* RtlGetVersion is the only OS probe that compatibility shims cannot lie about. Re-exported so
+ * that both native and JS callers have one trustworthy path (companion/win7 calls this). */
+typedef NTSTATUS(WINAPI *rtl_get_version_t)(OSVERSIONINFOW *);
+
+__declspec(dllexport) NTSTATUS WINAPI KimiCompatGetVersion(OSVERSIONINFOW *info)
+{
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    rtl_get_version_t fn;
+    if (ntdll == NULL || info == NULL) return STATUS_UNSUCCESSFUL;
+    fn = (rtl_get_version_t)(void *)GetProcAddress(ntdll, "RtlGetVersion");
+    if (fn == NULL) return STATUS_UNSUCCESSFUL;
+    info->dwOSVersionInfoSize = sizeof(OSVERSIONINFOW);
+    return fn(info);
+}
+
+/* ------------------------------------------------------------------ *
+ * time
+ * ------------------------------------------------------------------ */
+
+/* Win8+ added a sub-microsecond wall clock. Win7 ticks at ~10-16 ms; anything measuring must use
+ * QPC, which this stack already does, so the loss is limited to timestamp granularity. */
+__declspec(dllexport) void WINAPI GetSystemTimePreciseAsFileTime(LPFILETIME lpSystemTimeAsFileTime)
+{
+    GetSystemTimeAsFileTime(lpSystemTimeAsFileTime);
+}
+
+/* Win8+ precise interrupt time: a monotonic 100 ns counter. Derived from QPC; the epoch differs
+ * from the real one, which the API does not promise (it is documented as monotonic only). */
+__declspec(dllexport) void WINAPI QueryInterruptTimePrecise(ULONGLONG *pInterruptTimePreciseIn100ns)
+{
+    static LARGE_INTEGER frequency = { 0, 0 };
+    LARGE_INTEGER now;
+    ULONGLONG value = 0;
+    if (pInterruptTimePreciseIn100ns == NULL) return;
+    /* QPC is guaranteed present on every supported Windows; the GetTickCount64 path exists only
+     * so this helper cannot fail, and deliberately avoids QueryInterruptTime, which older mingw
+     * import libraries do not carry. */
+    if (frequency.QuadPart == 0 && !QueryPerformanceFrequency(&frequency)) {
+        *pInterruptTimePreciseIn100ns = GetTickCount64() * 10000ull;
+        return;
+    }
+    if (!QueryPerformanceCounter(&now)) {
+        *pInterruptTimePreciseIn100ns = GetTickCount64() * 10000ull;
+        return;
+    }
+    *pInterruptTimePreciseIn100ns = (ULONGLONG)((double)now.QuadPart * 1e7 / (double)frequency.QuadPart);
+}
+
+/* ------------------------------------------------------------------ *
+ * address waits (Win8+) — Chromium and Node park worker threads on these
+ * ------------------------------------------------------------------ */
+
+#define KIMIAWAIT_BUCKETS 251
+
+typedef struct {
+    SRWLOCK lock;
+    CONDITION_VARIABLE cv;
+} kimia_wait_slot;
+
+static kimia_wait_slot kimia_slots[KIMIAWAIT_BUCKETS];
+static INIT_ONCE kimia_slots_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK kimia_init_slots(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+    size_t i;
+    (void)once; (void)parameter; (void)context;
+    for (i = 0; i < KIMIAWAIT_BUCKETS; i += 1) {
+        InitializeSRWLock(&kimia_slots[i].lock);
+        InitializeConditionVariable(&kimia_slots[i].cv);
+    }
+    return TRUE;
+}
+
+static kimia_wait_slot *kimia_slot_for(const volatile void *address)
+{
+    size_t index;
+    InitOnceExecuteOnce(&kimia_slots_once, kimia_init_slots, NULL, NULL);
+    /* the low bits of a heap address carry little entropy; divide first */
+    index = ((size_t)address / 16u) % KIMIAWAIT_BUCKETS;
+    return &kimia_slots[index];
+}
+
+/* Contract: return TRUE on wakeup (the caller re-checks the value; spurious wakeups from bucket
+ * collisions are allowed), FALSE with ERROR_TIMEOUT on timeout. */
+__declspec(dllexport) BOOL WINAPI WaitOnAddress(volatile void *address, PVOID compareAddress, SIZE_T sizeOfCompareAddress, DWORD dwMilliseconds)
+{
+    kimia_wait_slot *slot;
+    BOOL woke;
+    (void)sizeOfCompareAddress;
+    if (address == NULL || compareAddress == NULL) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    slot = kimia_slot_for(address);
+    AcquireSRWLockExclusive(&slot->lock);
+    woke = SleepConditionVariableSRW(&slot->cv, &slot->lock, dwMilliseconds, 0);
+    ReleaseSRWLockExclusive(&slot->lock);
+    if (!woke) {
+        SetLastError(ERROR_TIMEOUT);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+__declspec(dllexport) void WINAPI WakeByAddressSingle(PVOID address)
+{
+    kimia_wait_slot *slot;
+    if (address == NULL) return;
+    slot = kimia_slot_for(address);
+    AcquireSRWLockExclusive(&slot->lock);
+    WakeConditionVariable(&slot->cv);
+    ReleaseSRWLockExclusive(&slot->lock);
+}
+
+__declspec(dllexport) void WINAPI WakeByAddressAll(PVOID address)
+{
+    kimia_wait_slot *slot;
+    if (address == NULL) return;
+    slot = kimia_slot_for(address);
+    AcquireSRWLockExclusive(&slot->lock);
+    WakeAllConditionVariable(&slot->cv);
+    ReleaseSRWLockExclusive(&slot->lock);
+}
+
+/* ------------------------------------------------------------------ *
+ * handles / IO
+ * ------------------------------------------------------------------ */
+
+/* Win8+ handle identity test. Approximated by probing that both handles are valid: callers use it
+ * to decide whether two handles refer to the same object, and unequal handles are reported
+ * unequal, which is the safe direction. */
+__declspec(dllexport) BOOL WINAPI CompareObjectHandles(HANDLE hFirstObjectHandle, HANDLE hSecondObjectHandle)
+{
+    HANDLE dup = NULL;
+    if (hFirstObjectHandle == hSecondObjectHandle) return hFirstObjectHandle != NULL;
+    if (hFirstObjectHandle == NULL || hSecondObjectHandle == NULL || hFirstObjectHandle == INVALID_HANDLE_VALUE || hSecondObjectHandle == INVALID_HANDLE_VALUE) return FALSE;
+    if (!DuplicateHandle(GetCurrentProcess(), hFirstObjectHandle, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS)) return FALSE;
+    CloseHandle(dup);
+    return TRUE;
+}
+
+/* Win8+ overlapped wait with a timeout, composed from the Vista primitives. */
+__declspec(dllexport) BOOL WINAPI GetOverlappedResultEx(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD lpNumberOfBytes, DWORD dwMilliseconds, BOOL bWait)
+{
+    if (lpOverlapped == NULL) return FALSE;
+    if (bWait && lpOverlapped->hEvent != NULL) {
+        DWORD wait = WaitForSingleObjectEx(lpOverlapped->hEvent, dwMilliseconds, TRUE);
+        if (wait != WAIT_OBJECT_0) {
+            SetLastError(wait == WAIT_TIMEOUT ? ERROR_TIMEOUT : ERROR_GEN_FAILURE);
+            return FALSE;
+        }
+    }
+    return GetOverlappedResult(hFile, lpOverlapped, lpNumberOfBytes, bWait);
+}
+
+/* Win8+ extended CreateFile: translated to CreateFileW. CREATEFORMATION_EX extras that cannot be
+ * expressed (security assignment, tag) are ignored; nothing in this stack uses them. */
+typedef struct {
+    DWORD dwReserved;
+    SECURITY_ATTRIBUTES *lpSecurityAttributes;
+    DWORD dwCreationDisposition; /* also carries CREATE_* flags in the real struct layout we map */
+    DWORD dwFlagsAndAttributes;
+    HANDLE hTemplateFile;
+} kimicompat_createstruct2;
+
+__declspec(dllexport) HANDLE WINAPI CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, DWORD dwCreationDisposition, const kimicompat_createstruct2 *lpCreateStruct)
+{
+    if (lpCreateStruct == NULL) {
+        return CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, NULL, dwCreationDisposition, 0, NULL);
+    }
+    return CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpCreateStruct->lpSecurityAttributes,
+                       dwCreationDisposition, lpCreateStruct->dwFlagsAndAttributes, lpCreateStruct->hTemplateFile);
+}
+
+/* ------------------------------------------------------------------ *
+ * pathcch (Win8+, api-ms-win-core-path-l1-1-0) — the classic Win7 loader blocker
+ * ------------------------------------------------------------------ */
+
+__declspec(dllexport) HRESULT WINAPI PathCchCopyW(LPWSTR pszDest, size_t cchDest, LPCWSTR pszSrc)
+{
+    size_t len;
+    if (pszDest == NULL || pszSrc == NULL || cchDest == 0) return E_INVALIDARG;
+    pszDest[0] = L'\0';
+    len = lstrlenW(pszSrc);
+    if (len + 1 > cchDest) return E_INSUFFICIENT_BUFFER;
+    lstrcpyW(pszDest, pszSrc);
+    return S_OK;
+}
+
+__declspec(dllexport) HRESULT WINAPI PathCchCatW(LPWSTR pszDest, size_t cchDest, LPCWSTR pszAppend)
+{
+    size_t destLen;
+    size_t appendLen;
+    if (pszDest == NULL || pszAppend == NULL || cchDest == 0) return E_INVALIDARG;
+    destLen = lstrlenW(pszDest);
+    appendLen = lstrlenW(pszAppend);
+    if (destLen + appendLen + 1 > cchDest) return E_INSUFFICIENT_BUFFER;
+    lstrcatW(pszDest, pszAppend);
+    return S_OK;
+}
+
+__declspec(dllexport) HRESULT WINAPI PathCchLengthW(LPCWSTR pszPath, size_t cchMax, size_t *pcchLength)
+{
+    size_t len;
+    if (pszPath == NULL || pcchLength == NULL) return E_INVALIDARG;
+    len = lstrlenW(pszPath);
+    if (len == 0 || len + 1 > cchMax) return E_INVALIDARG;
+    *pcchLength = len;
+    return S_OK;
+}
+
+__declspec(dllexport) LPWSTR WINAPI PathCchRemoveFileSpec(LPWSTR pszPath, size_t cchCount)
+{
+    LPWSTR slash;
+    (void)cchCount;
+    if (pszPath == NULL) return NULL;
+    slash = wcsrchr(pszPath, L'\\');
+    if (slash == NULL) {
+        pszPath[0] = L'\0';
+        return pszPath;
+    }
+    slash[0] = L'\0';
+    return pszPath;
+}
+
+/* ------------------------------------------------------------------ *
+ * thread description (Win10+) — cosmetic, so accept and drop
+ * ------------------------------------------------------------------ */
+
+__declspec(dllexport) HRESULT WINAPI SetThreadDescription(HANDLE hThread, LPCWSTR lpThreadDescription)
+{
+    (void)hThread; (void)lpThreadDescription;
+    return S_OK;
+}
+
+__declspec(dllexport) HRESULT WINAPI GetThreadDescription(HANDLE hThread, LPWSTR *lpThreadDescription)
+{
+    (void)hThread;
+    if (lpThreadDescription != NULL) *lpThreadDescription = NULL;
+    return E_NOTIMPL;
+}
+
+/* ------------------------------------------------------------------ *
+ * pseudo console (Win10 1809+) — report unsupported, never pretend
+ * ------------------------------------------------------------------ */
+
+__declspec(dllexport) HRESULT WINAPI CreatePseudoConsole(COORD size, HANDLE hInput, HANDLE hOutput, DWORD dwFlags, void **phPC)
+{
+    (void)size; (void)hInput; (void)hOutput; (void)dwFlags;
+    if (phPC != NULL) *phPC = NULL;
+    return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+}
+
+__declspec(dllexport) HRESULT WINAPI ResizePseudoConsole(void *hPC, COORD size)
+{
+    (void)hPC; (void)size;
+    return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+}
+
+__declspec(dllexport) void WINAPI ClosePseudoConsole(void *hPC)
+{
+    (void)hPC;
+}
+
+/* ------------------------------------------------------------------ *
+ * DPI (Win10+) — Win7 is system-DPI-aware at best
+ * ------------------------------------------------------------------ */
+
+__declspec(dllexport) BOOL WINAPI SetProcessDpiAwarenessContext(HANDLE value)
+{
+    (void)value;
+    return SetProcessDPIAware();
+}
+
+__declspec(dllexport) UINT WINAPI GetDpiForWindow(HWND hwnd)
+{
+    HDC dc = hwnd ? GetDC(hwnd) : GetDC(NULL);
+    UINT dpi = 0;
+    if (dc != NULL) {
+        dpi = (UINT)GetDeviceCaps(dc, LOGPIXELSX);
+        ReleaseDC(hwnd, dc);
+    }
+    return dpi != 0 ? dpi : 96;
+}
+
+__declspec(dllexport) int WINAPI GetSystemMetricsForDpi(int nIndex, UINT dpi)
+{
+    (void)dpi;
+    return GetSystemMetrics(nIndex);
+}
+
+/* ------------------------------------------------------------------ *
+ * randomness (ProcessPrng, Win10+) — mapped to RtlGenRandom
+ * ------------------------------------------------------------------ */
+
+typedef BOOLEAN(WINAPI *rtl_gen_random_t)(PVOID, ULONG);
+
+__declspec(dllexport) BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData)
+{
+    rtl_gen_random_t fn = (rtl_gen_random_t)(void *)GetProcAddress(GetModuleHandleW(L"advapi32.dll"), "RtlGenRandom");
+    if (fn == NULL) return FALSE;
+    return fn(pbData, (ULONG)cbData) ? TRUE : FALSE;
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@kimi-win7/edition",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Declarative feature matrix of the community edition; read at build time by the build plugin and inlined at runtime.",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./matrix": "./edition.json"
+  },
+  "files": [
+    "index.ts",
+    "edition.json"
+  ]
+}

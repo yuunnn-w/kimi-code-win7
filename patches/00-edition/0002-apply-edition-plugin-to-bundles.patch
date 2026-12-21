@@ -1,0 +1,76 @@
+From c882c7936d69a75899817774c702ccfe2649ddec Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Mon, 21 Dec 2026 20:26:11 +0800
+Subject: [PATCH 2/5] 00-edition/0002: apply the edition plugin to both desktop
+ bundles
+
+From: jiaXinSugar <jiaxinsugar@gmail.com>
+
+Adds @kimi-win7/build-plugin to the tsdown (main/preload) and vite
+(renderer) configs: the plugin emits the __KIMI_EDITION__ / __KIMI_WIN7__
+defines and substitutes the commercial modules listed in
+companion/build/aliases.json.
+
+Two hunks per file, at the plugin and define hook points upstream already
+provides (__KIMI_CORE_VERSION__ etc.). No app source is edited here: a
+commercial surface is removed by replacing a whole module, which survives
+upstream rewriting the module's internals.
+
+Upstream: not-required
+Topic: 00-edition
+Risk: medium
+Anchors: apps/desktop/tsdown.config.ts#plugins, apps/desktop/vite.renderer.config.ts#defineConfig
+Verified: 2026-12-21 9d2c7ea
+---
+ apps/desktop/tsdown.config.ts        | 5 ++++-
+ apps/desktop/vite.renderer.config.ts | 5 +++++
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/tsdown.config.ts b/apps/desktop/tsdown.config.ts
+index af80999..4b4dedf 100644
+--- a/apps/desktop/tsdown.config.ts
++++ b/apps/desktop/tsdown.config.ts
+@@ -1,4 +1,6 @@
+ import { defineConfig, type UserConfig } from 'tsdown';
++import { join } from 'node:path';
++import { editionDefines, editionPlugin } from '@kimi-win7/build-plugin';
+ import { esmEntryAlias } from '../../build/esm-entry-alias.mjs';
+ import { browserAotPlugin } from './scripts/browser-aot-plugin.mjs';
+ import { rawTextPlugin } from './scripts/raw-text-plugin.mjs';
+@@ -33,11 +35,12 @@ export default defineConfig(Object.entries(entries).map(([name, entry]): UserCon
+     ...(name === 'main' ? {} : { codeSplitting: false }),
+     ...(isPreviewBundle ? { dynamicImportInCjs: false } : {}),
+   },
+-  plugins: [rawTextPlugin(), ...(name.includes('preload') ? [browserAotPlugin()] : [])],
++  plugins: [rawTextPlugin(), editionPlugin({ workspaceRoot: join(import.meta.dirname, '..', '..') }), ...(name.includes('preload') ? [browserAotPlugin()] : [])],
+   alias: esmEntryAlias,
+   define: {
+     __KIMI_CORE_VERSION__: JSON.stringify(KIMI_CORE_VERSION),
+     __KIMI_HOST_COMPAT__: JSON.stringify(HOST_COMPAT),
++    ...editionDefines(),
+   },
+   deps: {
+     alwaysBundle: isPreviewBundle
+diff --git a/apps/desktop/vite.renderer.config.ts b/apps/desktop/vite.renderer.config.ts
+index cf0f699..2a5ec71 100644
+--- a/apps/desktop/vite.renderer.config.ts
++++ b/apps/desktop/vite.renderer.config.ts
+@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
+ import { defineConfig } from 'vite';
+ import { kimiRendererViteConfig } from '@moonshot-ai/vite-preset';
++import { editionDefines, editionPlugin } from '@kimi-win7/build-plugin';
+ 
+ const root = fileURLToPath(new URL('./src/renderer', import.meta.url));
+ const outDir = fileURLToPath(new URL('./desktop-dist', import.meta.url));
+@@ -26,6 +27,10 @@ const preset = kimiRendererViteConfig({
+ 
+ export default defineConfig({
+   ...preset,
++  // kimi-code-win7: the community edition must be the same in the renderer as in main, so the
++  // edition plugin is applied to both bundles and the preset's own plugins/defines are preserved.
++  plugins: [...((preset as { plugins?: unknown[] }).plugins ?? []), editionPlugin({ workspaceRoot: fileURLToPath(new URL('../..', import.meta.url)) })],
++  define: { ...((preset as { define?: Record<string, string> }).define ?? {}), ...editionDefines() },
+   root,
+   publicDir: fileURLToPath(new URL('./src/renderer/public', import.meta.url)),
+   server: {

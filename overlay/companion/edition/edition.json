@@ -1,0 +1,59 @@
+{
+  "$comment": [
+    "The single source of truth for what this edition is. It is read twice:",
+    "  - at build time by companion/build (emits `__KIMI_EDITION__` defines and alias rules),",
+    "  - at runtime by companion/edition (feature() reads the inlined value, never the file).",
+    "Flipping a feature to false must never require editing an upstream line: if it does, that",
+    "surface is missing an alias or a gate and docs/decommercialization.md needs a new row."
+  ],
+  "id": "kimi-code-community-win7",
+  "upstreamProduct": "kimi-code-desktop",
+  "displayName": "Kimi Code",
+  "edition": "community",
+  "channels": {
+    "autoUpdate": false,
+    "releaseNotesFeed": false
+  },
+  "identity": {
+    "productName": "KimiCodeCommunity",
+    "windowsAppId": "dev.kimi-code-win7.community",
+    "userDataDirName": "KimiCodeCommunity",
+    "homepageUrl": "https://github.com/MoonshotAI/kimi-code",
+    "docsUrl": "https://moonshotai.github.io/kimi-code/",
+    "pricingUrl": null,
+    "cdnBase": null
+  },
+  "features": {
+    "account.oauth": false,
+    "account.managedWorkspace": false,
+    "account.businessMembership": false,
+    "plan.usage": false,
+    "plan.upgradePrompts": false,
+    "plan.modelMigrationPrompts": false,
+    "feedback.upload": false,
+    "telemetry.product": false,
+    "telemetry.crash": false,
+    "updater.automatic": false,
+    "remoteControl": false,
+    "marketplace.installs": true,
+    "provider.byok": true,
+    "screenshot.capture": true,
+    "computerUse": true,
+    "browser.agent": true
+  },
+  "platform": {
+    "windows": {
+      "floor": "6.1",
+      "floorName": "Windows 7 SP1 x64",
+      "requires": {
+        "vcRedist": "provided by the compat kit — never installed system-wide",
+        "gitBash": "bundled, Win7-safe msys2 floor (see docs/win7-compat.md#bundled-shell)"
+      },
+      "degrade": {
+        "terminal.conpty": "legacy winpty backend",
+        "gpu.webgl": "canvas/skia fallback",
+        "window.dwm": "no animations, non-composited shadow"
+      }
+    }
+  }
+}

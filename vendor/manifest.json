@@ -1,0 +1,45 @@
+{
+  "$comment": [
+    "Third-party build artifacts. Every entry is either fetched into assets/ (committed, small,",
+    "MIT-licensed, redistributable) or vendor/ (downloaded, not committed). Nothing here is a",
+    "runtime prerequisite for the user: the compat kit we ship is built from compat/src, and the",
+    "MSVC thunks below are only used when relinking native addons on the build host.",
+    "sha256 values are recorded by `make vendor` on first fetch; keep them pinned after that."
+  ],
+  "artifacts": [
+    {
+      "name": "yy-thunks-objs",
+      "purpose": "YY-Thunks .obj for MSVC relink of native addons when a build uses cl.exe (docs/win7-compat.md#relink)",
+      "url": "https://github.com/Chuyu-Team/YY-Thunks/releases/download/v1.2.1/YY-Thunks-Objs.zip",
+      "into": "vendor/yy-thunks",
+      "license": "MIT",
+      "extract": {
+        "targets": [
+          "objs/x64/YY_Thunks_for_Win7.obj",
+          "YY.Depends.Analyzer.exe",
+          "Config/x64/6.1.7600.txt"
+        ]
+      },
+      "notes": "kept out of git (58 MB): the .obj/.exe plus the per-version export tables under Config/, which tools use to verify config/win7-missing.json",
+      "sha256": "36b6cf1f8f9ac0d05863140d20d8ca70a796775e520fed2842667b517a867f52"
+    },
+    {
+      "name": "vc-ltl5",
+      "purpose": "VC-LTL5 import libs (libucrt/libvcruntime) for MSVC builds that must not import the UCRT",
+      "url": "https://github.com/Chuyu-Team/VC-LTL5/releases/download/v5.3.1/VC-LTL5-Binary-v5.3.1.7z",
+      "into": "assets/vc-ltl",
+      "license": "MIT",
+      "status": "unresolved",
+      "notes": "asset URL not reachable on 2026-12-21; verify the release page before pinning"
+    },
+    {
+      "name": "windows-bash-win7",
+      "purpose": "Win7-capable replacement for the msys2 set pinned by apps/desktop/build/windows-bash-packages.lock.json",
+      "url": "unresolved",
+      "into": "vendor/windows-bash",
+      "license": "GPL-3.0-or-later (msys2 runtime: GPL)",
+      "status": "unresolved",
+      "notes": "must be chosen by testing msys2-runtime releases on Win7, then pinned by re-running upstream's prepare-windows-bash with a floor override; see docs/win7-compat.md#bundled-shell"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "$comment": "Prefixes (relative to the work tree) that overlay/ is allowed to add outside companion/.",
+  "prefixes": []
+}

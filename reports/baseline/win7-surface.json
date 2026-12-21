@@ -1,0 +1,931 @@
+{
+  "kind": "win7",
+  "upstreamCommit": "9d2c7eaff94cf2a22d519b87e862a2412cb59c0e",
+  "signals": [
+    {
+      "id": "bundled-shell-runtime",
+      "title": "bundled POSIX shell runtime (msys2 packages carry their own OS floor)",
+      "decision": "pin",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "apps/desktop/build/windows-bash-packages.lock.json",
+          "count": 62,
+          "samples": [
+            {
+              "file": "apps/desktop/build/windows-bash-packages.lock.json",
+              "line": 7,
+              "match": "msys2-runtime"
+            },
+            {
+              "file": "apps/desktop/build/windows-bash-packages.lock.json",
+              "line": 471,
+              "match": "msys2-runtime"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/server/windows-bash-runtime.test.ts",
+          "count": 21,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/server/windows-bash-runtime.test.ts",
+              "line": 50,
+              "match": "KIMI_SHELL_PATH"
+            },
+            {
+              "file": "apps/desktop/tests/main/server/windows-bash-runtime.test.ts",
+              "line": 64,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/server/embedded-server.test.ts",
+          "count": 6,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/server/embedded-server.test.ts",
+              "line": 261,
+              "match": "KIMI_SHELL_PATH"
+            },
+            {
+              "file": "apps/desktop/tests/main/server/embedded-server.test.ts",
+              "line": 262,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/server/windows-bash-runtime.ts",
+          "count": 5,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/server/windows-bash-runtime.ts",
+              "line": 65,
+              "match": "KIMI_SHELL_PATH"
+            },
+            {
+              "file": "apps/desktop/src/main/server/windows-bash-runtime.ts",
+              "line": 180,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/scripts/prepare-windows-bash.mjs",
+          "count": 4,
+          "samples": [
+            {
+              "file": "apps/desktop/scripts/prepare-windows-bash.mjs",
+              "line": 26,
+              "match": "windows-bash-packages.lock.json"
+            },
+            {
+              "file": "apps/desktop/scripts/prepare-windows-bash.mjs",
+              "line": 327,
+              "match": "windows-bash-packages.lock.json"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/release/windows-bash-prepare.test.ts",
+          "count": 3,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/release/windows-bash-prepare.test.ts",
+              "line": 186,
+              "match": "windows-bash-packages.lock.json"
+            },
+            {
+              "file": "apps/desktop/tests/main/release/windows-bash-prepare.test.ts",
+              "line": 80,
+              "match": "mirror.msys2.org"
+            }
+          ]
+        },
+        {
+          "file": "packages/testkit/test/fixtures.test.ts",
+          "count": 3,
+          "samples": [
+            {
+              "file": "packages/testkit/test/fixtures.test.ts",
+              "line": 629,
+              "match": "KIMI_SHELL_PATH"
+            },
+            {
+              "file": "packages/testkit/test/fixtures.test.ts",
+              "line": 630,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "packages/agent-core-v2/src/_base/execEnv/environmentProbe.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "packages/agent-core-v2/src/_base/execEnv/environmentProbe.ts",
+              "line": 139,
+              "match": "KIMI_SHELL_PATH"
+            },
+            {
+              "file": "packages/agent-core-v2/src/_base/execEnv/environmentProbe.ts",
+              "line": 145,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "packages/agent-core-v2/src/os/backends/node-local/hostServices.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "packages/agent-core-v2/src/os/backends/node-local/hostServices.ts",
+              "line": 9,
+              "match": "KIMI_SHELL_PATH"
+            },
+            {
+              "file": "packages/agent-core-v2/src/os/backends/node-local/hostServices.ts",
+              "line": 13,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": ".github/actions/setup-windows-test-bash/action.yml",
+          "count": 1,
+          "samples": [
+            {
+              "file": ".github/actions/setup-windows-test-bash/action.yml",
+              "line": 10,
+              "match": "windows-bash-packages.lock.json"
+            }
+          ]
+        },
+        {
+          "file": ".github/workflows/desktop-windows-bash.yml",
+          "count": 1,
+          "samples": [
+            {
+              "file": ".github/workflows/desktop-windows-bash.yml",
+              "line": 91,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": ".github/workflows/e2e.yml",
+          "count": 1,
+          "samples": [
+            {
+              "file": ".github/workflows/e2e.yml",
+              "line": 688,
+              "match": "windows-bash-packages.lock.json"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/scripts/pr-preview-compat.mjs",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/scripts/pr-preview-compat.mjs",
+              "line": 43,
+              "match": "windows-bash-packages.lock.json"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/release/pr-preview.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/release/pr-preview.test.ts",
+              "line": 297,
+              "match": "windows-bash-packages.lock.json"
+            }
+          ]
+        },
+        {
+          "file": "packages/node-sdk/src/errors.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/node-sdk/src/errors.ts",
+              "line": 495,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "README.md",
+          "count": 1,
+          "samples": [
+            {
+              "file": "README.md",
+              "line": 28,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        },
+        {
+          "file": "README.zh-CN.md",
+          "count": 1,
+          "samples": [
+            {
+              "file": "README.zh-CN.md",
+              "line": 31,
+              "match": "KIMI_SHELL_PATH"
+            }
+          ]
+        }
+      ],
+      "hits": 116,
+      "fileCount": 17
+    },
+    {
+      "id": "native-artifacts",
+      "title": "native addons / prebuilt binaries that need a Win7-safe link",
+      "decision": "relink",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "apps/kimi-code/scripts/native/native-deps.mjs",
+          "count": 12,
+          "samples": [
+            {
+              "file": "apps/kimi-code/scripts/native/native-deps.mjs",
+              "line": 20,
+              "match": "prebuilds/"
+            },
+            {
+              "file": "apps/kimi-code/scripts/native/native-deps.mjs",
+              "line": 21,
+              "match": "prebuilds/"
+            }
+          ]
+        },
+        {
+          "file": "pnpm-lock.yaml",
+          "count": 10,
+          "samples": [
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 9411,
+              "match": "node-gyp"
+            },
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 9415,
+              "match": "node-gyp"
+            }
+          ]
+        },
+        {
+          "file": "packages/pi-tui/native/win32/build.mjs",
+          "count": 7,
+          "samples": [
+            {
+              "file": "packages/pi-tui/native/win32/build.mjs",
+              "line": 124,
+              "match": ".node\""
+            },
+            {
+              "file": "packages/pi-tui/native/win32/build.mjs",
+              "line": 132,
+              "match": ".node\""
+            }
+          ]
+        },
+        {
+          "file": "apps/kimi-code/test/scripts/native/native-deps.test.ts",
+          "count": 6,
+          "samples": [
+            {
+              "file": "apps/kimi-code/test/scripts/native/native-deps.test.ts",
+              "line": 65,
+              "match": "prebuilds/"
+            },
+            {
+              "file": "apps/kimi-code/test/scripts/native/native-deps.test.ts",
+              "line": 71,
+              "match": "prebuilds/"
+            }
+          ]
+        },
+        {
+          "file": "apps/kimi-code/scripts/native/assets.mjs",
+          "count": 4,
+          "samples": [
+            {
+              "file": "apps/kimi-code/scripts/native/assets.mjs",
+              "line": 23,
+              "match": ".node'"
+            },
+            {
+              "file": "apps/kimi-code/scripts/native/assets.mjs",
+              "line": 141,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "packages/pi-tui/native/darwin/build.sh",
+          "count": 4,
+          "samples": [
+            {
+              "file": "packages/pi-tui/native/darwin/build.sh",
+              "line": 39,
+              "match": "prebuilds/"
+            },
+            {
+              "file": "packages/pi-tui/native/darwin/build.sh",
+              "line": 40,
+              "match": ".node\""
+            }
+          ]
+        },
+        {
+          "file": "packages/pi-tui/native/linux/build.sh",
+          "count": 4,
+          "samples": [
+            {
+              "file": "packages/pi-tui/native/linux/build.sh",
+              "line": 62,
+              "match": "prebuilds/"
+            },
+            {
+              "file": "packages/pi-tui/native/linux/build.sh",
+              "line": 56,
+              "match": ".node\""
+            }
+          ]
+        },
+        {
+          "file": "apps/kimi-code/src/native/smoke.ts",
+          "count": 3,
+          "samples": [
+            {
+              "file": "apps/kimi-code/src/native/smoke.ts",
+              "line": 20,
+              "match": ".node'"
+            },
+            {
+              "file": "apps/kimi-code/src/native/smoke.ts",
+              "line": 22,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "packages/pi-tui/test/native-clipboard-linux.test.ts",
+          "count": 3,
+          "samples": [
+            {
+              "file": "packages/pi-tui/test/native-clipboard-linux.test.ts",
+              "line": 63,
+              "match": ".node\""
+            },
+            {
+              "file": "packages/pi-tui/test/native-clipboard-linux.test.ts",
+              "line": 105,
+              "match": ".node\""
+            }
+          ]
+        },
+        {
+          "file": "packages/pi-tui/test/native-platform.test.ts",
+          "count": 3,
+          "samples": [
+            {
+              "file": "packages/pi-tui/test/native-platform.test.ts",
+              "line": 10,
+              "match": "prebuilds/"
+            },
+            {
+              "file": "packages/pi-tui/test/native-platform.test.ts",
+              "line": 64,
+              "match": "prebuilds/"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/native/screenshot-window-list/build.mjs",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/native/screenshot-window-list/build.mjs",
+              "line": 23,
+              "match": ".node'"
+            },
+            {
+              "file": "apps/desktop/native/screenshot-window-list/build.mjs",
+              "line": 29,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/screenshot/screenshot-native.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/screenshot/screenshot-native.ts",
+              "line": 38,
+              "match": ".node'"
+            },
+            {
+              "file": "apps/desktop/src/main/screenshot/screenshot-native.ts",
+              "line": 86,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/screenshot/screenshot-native.test.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/screenshot/screenshot-native.test.ts",
+              "line": 150,
+              "match": ".node'"
+            },
+            {
+              "file": "apps/desktop/tests/main/screenshot/screenshot-native.test.ts",
+              "line": 151,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/screenshot/screenshot-overlay-macos.test.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/screenshot/screenshot-overlay-macos.test.ts",
+              "line": 48,
+              "match": ".node'"
+            },
+            {
+              "file": "apps/desktop/tests/main/screenshot/screenshot-overlay-macos.test.ts",
+              "line": 49,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "packages/pi-tui/test/native-module-path.test.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "packages/pi-tui/test/native-module-path.test.ts",
+              "line": 11,
+              "match": ".node\""
+            },
+            {
+              "file": "packages/pi-tui/test/native-module-path.test.ts",
+              "line": 29,
+              "match": ".node\""
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/electron-builder.config.cjs",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/electron-builder.config.cjs",
+              "line": 152,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/package.json",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/package.json",
+              "line": 42,
+              "match": "@electron/rebuild"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/scripts/rebuild-native.mjs",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/scripts/rebuild-native.mjs",
+              "line": 12,
+              "match": "prebuilds/"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/release/pr-preview.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/release/pr-preview.test.ts",
+              "line": 278,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/smoke/screenshot-presentation.cjs",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/smoke/screenshot-presentation.cjs",
+              "line": 28,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/kimi-code/scripts/native/check-bundle.mjs",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/kimi-code/scripts/native/check-bundle.mjs",
+              "line": 23,
+              "match": ".node'"
+            }
+          ]
+        },
+        {
+          "file": "apps/vscode/test/vsix-package.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/vscode/test/vsix-package.test.ts",
+              "line": 183,
+              "match": ".node'"
+            }
+          ]
+        }
+      ],
+      "hits": 73,
+      "fileCount": 22
+    },
+    {
+      "id": "electron-api-floor",
+      "title": "Electron/Chromium APIs above the Win7-supported windowing set",
+      "decision": "gate",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "apps/desktop/tests/main/window/main-window.test.ts",
+          "count": 8,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/window/main-window.test.ts",
+              "line": 28,
+              "match": "titleBarOverlay"
+            },
+            {
+              "file": "apps/desktop/tests/main/window/main-window.test.ts",
+              "line": 31,
+              "match": "titleBarOverlay"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/window/main-window.ts",
+          "count": 5,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/window/main-window.ts",
+              "line": 356,
+              "match": "titleBarOverlay"
+            },
+            {
+              "file": "apps/desktop/src/main/window/main-window.ts",
+              "line": 356,
+              "match": "trafficLightPosition"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/screenshot/screenshot-lifecycle.test.ts",
+          "count": 4,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/screenshot/screenshot-lifecycle.test.ts",
+              "line": 69,
+              "match": "thickFrame"
+            },
+            {
+              "file": "apps/desktop/tests/main/screenshot/screenshot-lifecycle.test.ts",
+              "line": 1021,
+              "match": "thickFrame"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/screenshot/controller.ts",
+          "count": 3,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/screenshot/controller.ts",
+              "line": 423,
+              "match": "thickFrame"
+            },
+            {
+              "file": "apps/desktop/src/main/screenshot/controller.ts",
+              "line": 476,
+              "match": "setAlwaysOnTop(true, 'screen-saver'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/native/screenshot-window-list/windows/main.cpp",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/native/screenshot-window-list/windows/main.cpp",
+              "line": 39,
+              "match": "DwmGetWindowAttribute"
+            },
+            {
+              "file": "apps/desktop/native/screenshot-window-list/windows/main.cpp",
+              "line": 41,
+              "match": "DwmGetWindowAttribute"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/ipc/bridge/systemBridge.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/ipc/bridge/systemBridge.ts",
+              "line": 1,
+              "match": "webUtils"
+            },
+            {
+              "file": "apps/desktop/src/main/ipc/bridge/systemBridge.ts",
+              "line": 164,
+              "match": "webUtils"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/screenshot/screenshot-output.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/screenshot/screenshot-output.ts",
+              "line": 179,
+              "match": "setAlwaysOnTop(true, process.platform === 'win32' ? 'screen-saver'"
+            },
+            {
+              "file": "apps/desktop/src/main/screenshot/screenshot-output.ts",
+              "line": 247,
+              "match": "setAlwaysOnTop(true, process.platform === 'win32' ? 'screen-saver'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/fixtures/screenshot-macos-overlay.cjs",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/fixtures/screenshot-macos-overlay.cjs",
+              "line": 38,
+              "match": "setAlwaysOnTop(true, 'screen-saver'"
+            },
+            {
+              "file": "apps/desktop/tests/main/fixtures/screenshot-macos-overlay.cjs",
+              "line": 28,
+              "match": "transparent: true"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/fixtures/screenshot-windows-placement.mjs",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/fixtures/screenshot-windows-placement.mjs",
+              "line": 20,
+              "match": "thickFrame"
+            },
+            {
+              "file": "apps/desktop/tests/main/fixtures/screenshot-windows-placement.mjs",
+              "line": 33,
+              "match": "setAlwaysOnTop(true, 'screen-saver'"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/ipc/preload.test.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/ipc/preload.test.ts",
+              "line": 19,
+              "match": "webUtils"
+            },
+            {
+              "file": "apps/desktop/tests/main/ipc/preload.test.ts",
+              "line": 1194,
+              "match": "webUtils"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/main/browser/browser-aot.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/main/browser/browser-aot.test.ts",
+              "line": 57,
+              "match": "webUtils"
+            }
+          ]
+        }
+      ],
+      "hits": 33,
+      "fileCount": 11
+    },
+    {
+      "id": "gpu-rendering",
+      "title": "GPU/ANGLE-dependent rendering (Win7 drivers are frequently the failure)",
+      "decision": "gate",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "pnpm-lock.yaml",
+          "count": 7,
+          "samples": [
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 134,
+              "match": "addon-webgl"
+            },
+            {
+              "file": "pnpm-lock.yaml",
+              "line": 6350,
+              "match": "addon-webgl"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-components/src/KimiMascot.vue",
+          "count": 3,
+          "samples": [
+            {
+              "file": "packages/app-components/src/KimiMascot.vue",
+              "line": 33,
+              "match": "@rive-app/canvas"
+            },
+            {
+              "file": "packages/app-components/src/KimiMascot.vue",
+              "line": 34,
+              "match": "@rive-app/canvas"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/package.json",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/package.json",
+              "line": 34,
+              "match": "addon-webgl"
+            },
+            {
+              "file": "apps/desktop/package.json",
+              "line": 60,
+              "match": "@rive-app/canvas"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/main/diagnostics/collector.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/diagnostics/collector.ts",
+              "line": 418,
+              "match": "hardwareAcceleration"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/renderer/composables/terminalStartup.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/src/renderer/composables/terminalStartup.ts",
+              "line": 43,
+              "match": "addon-webgl"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/renderer/terminal-screen-reader.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/renderer/terminal-screen-reader.test.ts",
+              "line": 36,
+              "match": "addon-webgl"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/renderer/terminal-startup.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/renderer/terminal-startup.test.ts",
+              "line": 87,
+              "match": "addon-webgl"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/tests/renderer/terminal-theme.test.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/renderer/terminal-theme.test.ts",
+              "line": 60,
+              "match": "addon-webgl"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-components/package.json",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/app-components/package.json",
+              "line": 25,
+              "match": "@rive-app/canvas"
+            }
+          ]
+        }
+      ],
+      "hits": 18,
+      "fileCount": 9
+    },
+    {
+      "id": "win8-api-in-native-code",
+      "title": "Win8+ Win32 APIs referenced by native sources",
+      "decision": "relink",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "apps/desktop/native/screenshot-window-list/windows/main.cpp",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/native/screenshot-window-list/windows/main.cpp",
+              "line": 163,
+              "match": "SetProcessDpiAwarenessContext"
+            }
+          ]
+        }
+      ],
+      "hits": 1,
+      "fileCount": 1
+    },
+    {
+      "id": "os-version-detection",
+      "title": "how the code learns the OS version (must use RtlGetVersion, not shimmed APIs)",
+      "decision": "gate",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "apps/desktop/tests/perf/history-window/run.cjs",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/tests/perf/history-window/run.cjs",
+              "line": 191,
+              "match": "os.release()"
+            }
+          ]
+        }
+      ],
+      "hits": 1,
+      "fileCount": 1
+    },
+    {
+      "id": "node-runtime-floor",
+      "title": "Node APIs newer than the Win7-capable runtime floor",
+      "decision": "gate",
+      "policyNote": null,
+      "files": [],
+      "hits": 0,
+      "fileCount": 0
+    }
+  ]
+}

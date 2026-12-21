@@ -1,0 +1,25 @@
+{
+  "$comment": [
+    "Module replacement rules. Keyed by the upstream file path (relative to the workspace root),",
+    "because upstream imports the same module both bare (`@moonshot-ai/app-core/lib`) and relative",
+    "(`./lib/upgrade`). The plugin resolves the request first, then matches the resolved id, so one",
+    "rule covers every import style. `target` is relative to companion/build/.",
+    "See docs/decommercialization.md for why each rule exists and what it must not become."
+  ],
+  "replacements": [
+    {
+      "from": "@moonshot-ai/app-core/lib/upgrade",
+      "upstreamPath": "packages/app-core/src/lib/upgrade.ts",
+      "target": "stubs/upgrade.ts",
+      "decision": "alias",
+      "why": "Upgrade/pricing deep links and the region probe are commercial; the community edition has no plan to upgrade to."
+    },
+    {
+      "from": "@moonshot-ai/app-core/lib/planUsage",
+      "upstreamPath": "packages/app-core/src/lib/planUsage.ts",
+      "target": "stubs/planUsage.ts",
+      "decision": "alias",
+      "why": "Quota rows, plan tiers and price formatting are commercial; BYOK usage is token counts only."
+    }
+  ]
+}

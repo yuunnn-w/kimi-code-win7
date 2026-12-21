@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+/* Runtime smoke for the compat kit (runs on the build host; it exercises OUR code paths:
+ * the api-set forwarder DLL must resolve into win7fixups.dll, and the implementations must
+ * behave). Run with: make kit-smoke
+ *
+ * argv: <dir-with-kit>
+ */
+#include <windows.h>
+#include <stdio.h>
+
+typedef BOOL(WINAPI *wait_on_address_t)(volatile void *, void *, SIZE_T, DWORD);
+typedef void(WINAPI *wake_by_address_t)(void *);
+typedef void(WINAPI *get_precise_time_t)(LPFILETIME);
+typedef void(WINAPI *query_interrupt_precise_t)(ULONGLONG *);
+
+static volatile LONG shared_value = 0;
+
+static DWORD WINAPI setter_thread(LPVOID parameter)
+{
+    Sleep(60);
+    InterlockedExchange(&shared_value, 1);
+    ((wake_by_address_t)parameter)((void *)&shared_value);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    char path_buffer[4096];
+    HMODULE forwarder;
+    HMODULE fixups;
+    wait_on_address_t wait_on_address;
+    wake_by_address_t wake_single;
+    get_precise_time_t get_precise_time;
+    query_interrupt_precise_t query_interrupt_precise;
+    HANDLE thread;
+    ULONGLONG interrupt_a = 0;
+    ULONGLONG interrupt_b = 0;
+    FILETIME precise;
+    LONG expected = 0;
+
+    if (argc < 2) {
+        fprintf(stderr, "usage: kit-smoke <kit-dir>\n");
+        return 2;
+    }
+
+    snprintf(path_buffer, sizeof(path_buffer), "%s\\api-ms-win-core-synch-l1-2-0.dll", argv[1]);
+    forwarder = LoadLibraryExA(path_buffer, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (forwarder == NULL) {
+        fprintf(stderr, "FAIL: cannot load %s (LastError=%lu)\n", path_buffer, GetLastError());
+        fprintf(stderr, "hint: the forwarder needs win7fixups.dll in the same directory\n");
+        return 1;
+    }
+    snprintf(path_buffer, sizeof(path_buffer), "%s\\win7fixups.dll", argv[1]);
+    fixups = LoadLibraryExA(path_buffer, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (fixups == NULL) {
+        fprintf(stderr, "FAIL: cannot load %s (LastError=%lu)\n", path_buffer, GetLastError());
+        return 1;
+    }
+
+    /* every symbol below is reached THROUGH the api-set forwarder, which is how the app uses it */
+    wait_on_address = (wait_on_address_t)(void *)GetProcAddress(forwarder, "WaitOnAddress");
+    wake_single = (wake_by_address_t)(void *)GetProcAddress(forwarder, "WakeByAddressSingle");
+    if (wait_on_address == NULL || wake_single == NULL) {
+        fprintf(stderr, "FAIL: api-ms-win-core-synch-l1-2-0.dll does not export WaitOnAddress/WakeByAddressSingle\n");
+        return 1;
+    }
+
+    /* 1. timeout path must report timeout, not hang and not pretend success */
+    SetLastError(0);
+    if (wait_on_address((void *)&shared_value, (void *)&expected, sizeof(expected), 30) != FALSE) {
+        fprintf(stderr, "FAIL: WaitOnAddress returned success without a wakeup\n");
+        return 1;
+    }
+    if (GetLastError() != ERROR_TIMEOUT) {
+        fprintf(stderr, "FAIL: expected ERROR_TIMEOUT, got %lu\n", GetLastError());
+        return 1;
+    }
+
+    /* 2. real wakeup */
+    thread = CreateThread(NULL, 0, setter_thread, (void *)wake_single, 0, NULL);
+    if (thread == NULL) {
+        fprintf(stderr, "FAIL: CreateThread=%lu\n", GetLastError());
+        return 1;
+    }
+    if (wait_on_address((void *)&shared_value, (void *)&expected, sizeof(expected), 5000) == FALSE) {
+        fprintf(stderr, "FAIL: WaitOnAddress timed out although the value changed\n");
+        return 1;
+    }
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    if (shared_value != 1) {
+        fprintf(stderr, "FAIL: value was not set\n");
+        return 1;
+    }
+
+    get_precise_time = (get_precise_time_t)(void *)GetProcAddress(fixups, "GetSystemTimePreciseAsFileTime");
+    query_interrupt_precise = (query_interrupt_precise_t)(void *)GetProcAddress(fixups, "QueryInterruptTimePrecise");
+    if (get_precise_time == NULL || query_interrupt_precise == NULL) {
+        fprintf(stderr, "FAIL: win7fixups.dll is missing a time symbol\n");
+        return 1;
+    }
+    get_precise_time(&precise);
+    if (precise.dwLowDateTime == 0 && precise.dwHighDateTime == 0) {
+        fprintf(stderr, "FAIL: GetSystemTimePreciseAsFileTime returned a zero time\n");
+        return 1;
+    }
+    query_interrupt_precise(&interrupt_a);
+    Sleep(20);
+    query_interrupt_precise(&interrupt_b);
+    if (!(interrupt_b > interrupt_a)) {
+        fprintf(stderr, "FAIL: interrupt time is not monotonic (%llu -> %llu)\n", interrupt_a, interrupt_b);
+        return 1;
+    }
+
+    printf("PASS kit-smoke: forwarders resolve, address-wait timeout+wakeup correct, clocks monotonic\n");
+    return 0;
+}

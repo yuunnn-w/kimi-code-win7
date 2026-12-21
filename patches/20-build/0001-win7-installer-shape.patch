@@ -1,0 +1,106 @@
+From 68d6ef24b01c94313b7d1fc6257f5d1c0c845828 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Mon, 21 Dec 2026 20:26:11 +0800
+Subject: [PATCH 4/5] 20-build/0001: shape the Windows installer for the
+ bundled compat kit
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+From: jiaXinSugar <jiaxinsugar@gmail.com>
+
+For KIMI_WIN7_TARGET=1: x64 only, and copy the built kit (compat/out)
+next to the exe as extraFiles. The application directory is the first
+place the Windows loader searches, so the api-set forwarders resolve
+without registry keys, IFEO entries, AppInit_DLLs or a system-wide
+installer — which is also what keeps antivirus from seeing a foreign
+module in the process.
+
+Refuses to build a Win7 package with no kit rather than silently shipping
+an app that fails to start on 6.1.
+
+Upstream: not-required
+Topic: 20-build
+Risk: low
+Anchors: apps/desktop/electron-builder.config.cjs#win, apps/desktop/electron-builder.config.cjs#const canary
+Verified: 2026-12-21 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 40 ++++++++++++++++++++++--
+ 1 file changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 4d3927d..8510cfd 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -14,11 +14,29 @@ const preview = process.env.KIMI_DESKTOP_PREVIEW === 'true';
+ if (canary && preview) throw new Error('Canary and Preview builds are mutually exclusive');
+ const iconChannel = preview ? 'preview' : canary ? 'canary' : null;
+ 
+-const artifactName = preview
++// kimi-code-win7: one knob decides the shipped shape. The compat kit is copied next to the exe
++// because the Windows loader searches the application directory first; that is how the api-set
++// forwarders get loaded without registering, injecting or hooking anything system-wide.
++const win7 = process.env.KIMI_WIN7_TARGET === '1';
++const win7KitDir = process.env.KIMI_WIN7_KIT_DIR;
++if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_KIT_DIR (run `make kit`)');
++
++// kimi-code-win7: a patch project's build is identified by a pair of versions, so the artifact name
++// carries ours and upstream's. Without both env vars set (a plain upstream build) the name is
++// unchanged.
++const cmVersion = process.env.KIMI_CM_VERSION;
++const upstreamVersion = process.env.KIMI_UPSTREAM_VERSION;
++const communityArtifactName =
++  cmVersion && upstreamVersion
++    ? `kimi-code-win7-${cmVersion}+upstream-${upstreamVersion}-\${os}-\${arch}.\${ext}`
++    : null;
++
++const artifactName = communityArtifactName
++  ?? (preview
+   ? 'KimiCodePreview-${version}-${os}-${arch}.${ext}'
+   : canary
+   ? 'KimiCodeCanary-${version}-${os}-${arch}.${ext}'
+-  : 'KimiCode-${version}-${os}-${arch}.${ext}';
++  : 'KimiCode-${version}-${os}-${arch}.${ext}');
+ 
+ async function embedTahoeIconCatalog(context) {
+   if (context.electronPlatformName !== 'darwin') return;
+@@ -75,6 +93,20 @@ function patchCanaryUpdateConfig(context) {
+   console.log('[afterPack] canary updaterCacheDirName=kimi-code-canary-updater written into app-update.yml');
+ }
+ 
++// kimi-code-win7: retarget imports that Windows 7 cannot resolve, on the packaged files, before
++// the installer is built. Doing it here (rather than as a post-install step) is what makes the
++// shipped .exe self-contained: msys-2.0.dll, the screenshot helper and Electron's own binaries all
++// get the same treatment, and the result is verified by the gates that follow.
++async function relinkWindows7Imports(context) {
++  if (!win7) return;
++  const root = process.env.KIMI_WIN7_ROOT;
++  if (!root) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_ROOT (run the build through tools/build/run.mjs)');
++  const { pathToFileURL } = require('node:url');
++  const { run } = await import(pathToFileURL(require('node:path').join(root, 'tools/win7/relink.mjs')).href);
++  const result = await run({ '--dir': context.appOutDir });
++  console.log(`[afterPack] win7 relink: ${result.changedFiles} file(s), ${result.changes} import(s) retargeted`);
++}
++
+ const LINUX_METAINFO_TEMPLATE = 'com.kimi.code.desktop.metainfo.xml';
+ const LINUX_METAINFO_NAME = canary ? 'com.kimi.code.desktop.canary.metainfo.xml' : LINUX_METAINFO_TEMPLATE;
+ 
+@@ -103,6 +135,7 @@ module.exports = {
+ 
+   afterPack: async (context) => {
+     await embedTahoeIconCatalog(context);
++    await relinkWindows7Imports(context);
+     patchCanaryUpdateConfig(context);
+     injectLinuxMetainfo(context);
+   },
+@@ -186,8 +219,9 @@ module.exports = {
+   },
+ 
+   win: {
+-    target: ['nsis'],
++    target: win7 ? [{ target: 'nsis', arch: ['x64'] }] : ['nsis'],
+     artifactName,
++    ...(win7 ? { extraFiles: [{ from: win7KitDir, to: '.', filter: ['*.dll'] }] } : {}),
+     ...(iconChannel ? { icon: `build/icon-${iconChannel}.ico` } : {}),
+     extraResources: [
+       { from: iconChannel ? `build/icon-${iconChannel}.ico` : 'build/icon.ico', to: 'build/icon.ico' },

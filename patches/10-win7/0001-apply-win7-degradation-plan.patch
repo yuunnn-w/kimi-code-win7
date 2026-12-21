@@ -1,0 +1,60 @@
+From 809e337265d44f1238ca49cc94449f5e4992532f Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Mon, 21 Dec 2026 20:26:11 +0800
+Subject: [PATCH 3/5] 10-win7/0001: apply the Windows 7 degradation plan in the
+ main process
+
+From: jiaXinSugar <jiaxinsugar@gmail.com>
+
+Calls hostCapabilities()/applyCommandLine() from @kimi-win7/win7-compat
+before any window or GPU process exists, and logs the chosen plan for the
+diagnostics bundle. The plan is data (companion/win7/plan.json); this
+patch only wires it in, so changing a degradation never touches upstream
+source again.
+
+Deliberately placed after the release-channel setName block and before
+e2eWindowMode(): command-line switches must be set before the first
+BrowserWindow, and this runs on every startup path.
+
+Upstream: not-required
+Topic: 10-win7
+Risk: medium
+Anchors: apps/desktop/src/main/app/index.ts#app.setName, apps/desktop/src/main/app/index.ts#logLaunchBanner
+Verified: 2026-12-21 9d2c7ea
+---
+ apps/desktop/src/main/app/index.ts | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/apps/desktop/src/main/app/index.ts b/apps/desktop/src/main/app/index.ts
+index 92403c4..a3bf5fd 100644
+--- a/apps/desktop/src/main/app/index.ts
++++ b/apps/desktop/src/main/app/index.ts
+@@ -1,5 +1,7 @@
+ import { app } from 'electron';
+ 
++import { applyCommandLine, hostCapabilities, win7Diagnostics } from '@kimi-win7/win7-compat/host';
++
+ import { startCrashReporter } from '../diagnostics/crash-reporter';
+ import { initMainLogging, log, logLaunchBanner } from '../diagnostics/log';
+ import { e2eWindowMode } from './e2e-mode';
+@@ -35,6 +37,12 @@ if (isCanaryVersion(app.getVersion())) {
+ 
+ if (e2eWindowMode() === 'quiet' && process.platform === 'darwin') app.setActivationPolicy('prohibited');
+ 
++// kimi-code-win7: the Windows 7 degradation plan is applied before any window or GPU process is
++// created, from data (companion/win7/plan.json). Nothing here changes user-visible behaviour: a
++// primitive the OS lacks is served by its fallback, and the app never asks for anything installed.
++const hostCaps = hostCapabilities();
++applyCommandLine(hostCaps, app.commandLine);
++
+ if (process.platform === 'win32' && process.argv.includes('--restore-lid-sleep-on-uninstall')) {
+   initMainLogging();
+   void import('../system/uninstall-power-settings')
+@@ -50,6 +58,7 @@ if (process.platform === 'win32' && process.argv.includes('--restore-lid-sleep-o
+     initMainLogging();
+     logRuntimeEnvironmentBootIssue(log);
+     logLaunchBanner();
++    if (hostCaps.needsCompatKit) log.info(`[win7-compat] degraded for Windows ${hostCaps.windowsVersion?.major}.${hostCaps.windowsVersion?.minor}: ${JSON.stringify(win7Diagnostics())}`);
+     logPrPreviewBootOutcome(log);
+     startCrashReporter();
+     if (isCanaryVersion(app.getVersion())) {

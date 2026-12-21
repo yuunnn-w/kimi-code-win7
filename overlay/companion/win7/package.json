@@ -1,0 +1,18 @@
+{
+  "name": "@kimi-win7/win7-compat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows 7 capability detection and the degradation plan, so features fall back internally instead of asking the user to install something.",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./host": "./host.ts",
+    "./plan": "./plan.json"
+  },
+  "files": [
+    "index.ts",
+    "host.ts",
+    "plan.json"
+  ]
+}

@@ -1,0 +1,50 @@
+From bb68007581225332f1884e84cd59818ff87b5004 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Mon, 21 Dec 2026 20:43:20 +0800
+Subject: [PATCH 5/5] 20-build/0002: pin which dependencies may run install
+ scripts
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+pnpm 10 skips install scripts unless a package is listed in onlyBuiltDependencies.
+Without it, an Electron binary or a native addon silently ends up uninstalled and
+the failure shows up much later (packaging, or first launch on the target OS).
+
+The list is the set this app actually needs. Upstream adding a native dependency
+is caught by `make audit --win7` (binding.gyp / prebuilds signals), so the
+decision to build it stays explicit.
+
+Upstream: not-required
+Topic: 20-build
+Risk: low
+Verified: 2026-12-21 9d2c7ea
+---
+ pnpm-workspace.yaml | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 9e0e36e..6a313c8 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -37,3 +37,21 @@ patchedDependencies:
+   chokidar@4.0.3: patches/chokidar@4.0.3.patch
+   markstream-vue@2.0.19: patches/markstream-vue@2.0.19.patch
+   playwright-core@1.63.0: patches/playwright-core@1.63.0.patch
++
++# kimi-code-win7: pnpm 10 does not run install scripts unless the package is listed. An installer
++# build must be deterministic, so the set is explicit: the Electron binary download, the bundler
++# binaries, and the native addons this app loads. A new native dependency in a future upstream
++# bump will not build silently — `make audit --win7` reports the new binding.gyp/prebuilds instead,
++# and adding it here is a deliberate decision.
++onlyBuiltDependencies:
++  - '@vscode/vsce-sign'
++  - core-js
++  - core-js-pure
++  - electron
++  - electron-winstaller
++  - esbuild
++  - keytar
++  - msw
++  - node-pty
++  - protobufjs
++  - tree-sitter-bash

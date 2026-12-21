@@ -1,0 +1,25 @@
+{
+  "$comment": [
+    "The Windows 7 degradation plan. Data, not code: companion/win7/index.ts decides whether to",
+    "apply it, and the app never learns that anything was switched off. Adding a degradation here",
+    "must be paired with a row in docs/win7-compat.md and, if it is a missing import, a row in",
+    "config/win7-missing.json plus an implementation under compat/."
+  ],
+  "floor": { "version": "6.1", "name": "Windows 7 SP1" },
+  "applyWhen": { "maxWindowsVersion": "6.1.7601" },
+  "commandLineSwitches": [
+    "--disable-gpu-compositing",
+    "--disable-direct-composition"
+  ],
+  "commandLineSwitchNotes": {
+    "--disable-gpu-compositing": "Win7's D3D9/ANGLE path plus the older DWM has no GPU compositing for child windows; keeping compositing on the CPU side is what stops blank tabs on driver-blacklisted machines.",
+    "--disable-direct-composition": "DirectComposition is Win8+; without this Chromium tries to create a DC visual tree in the browser process."
+  },
+  "features": {
+    "terminal.conpty": "legacy",
+    "gpu.webgl": "canvas-2d",
+    "window.animations": "none",
+    "window.dwmShadow": "none"
+  },
+  "neverRequired": ["Visual C++ redistributable", ".NET Framework update", "KB2999215 or any other patch", "Git for Windows", "VxKex or any third-party loader"]
+}

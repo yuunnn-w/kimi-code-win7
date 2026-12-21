@@ -36,7 +36,8 @@ function findCompiler() {
 /** Directories whose import tables define what the kit must cover. */
 async function scanDirs(argv) {
   const explicit = argv['--scan'] ? String(argv['--scan']).split(path.delimiter).filter(Boolean) : null;
-  if (explicit) return explicit;
+  // same shape as every other return: explicit scans are facts, never advisory
+  if (explicit) return { dirs: explicit, advisory: [] };
   const candidates = [
     path.join(WORK_DIR, 'packages', 'pi-tui', 'native', 'win32', 'prebuilds'),
     path.join(WORK_DIR, 'apps', 'desktop', 'native'),

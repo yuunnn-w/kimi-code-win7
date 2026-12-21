@@ -1,4 +1,4 @@
-From ca11e8f9bd175a60921ab6a8d74992a3242f667a Mon Sep 17 00:00:00 2001
+From 8473b99f11658c8ed9614f39ebbcf6d8b838db87 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 23:18:52 +0800
 Subject: [PATCH 7/8] 20-build/0003: move unresolvable imports onto the compat
@@ -14,16 +14,20 @@ SetDefaultDllDirectories). No app-directory DLL can satisfy an import that is
 attributed to kernel32, and in-place name substitution only works when an
 equivalent name exists in the same module.
 
-So the packaged image is edited: those thunks move to a descriptor for
-win7fixups.dll, which implements all 13. The change is one line here because
-the mechanism lives in tools/win7/shimimports.mjs, which re-parses the image
-after writing and fails the build if the result does not match the plan.
+So the packaged image is edited: the import descriptor that asks for one of those names is
+attributed to win7fixups.dll instead, and the kit then answers for every name that descriptor
+imports - the 13 with its own implementations, the rest with forwarder exports generated from the
+package scan. A descriptor is moved whole because the image's code calls through fixed addresses in
+its ImportAddressTable: rebuilding or splitting those tables moves the addresses, and that was measured
+to break the bundled shell runtime even when the copied bytes were identical. The change is one line
+here because the mechanism lives in tools/win7/shimimports.mjs, which re-parses the image after
+writing and fails the build if a slot stops resolving to the name it resolved to before.
 
 Upstream: not-required
 Topic: 20-build
 Risk: medium
 Anchors: apps/desktop/electron-builder.config.cjs#prepareImagesForWindows7
-Verified: 2026-12-21 9d2c7ea
+Verified: 2026-12-22 9d2c7ea
 ---
  apps/desktop/electron-builder.config.cjs | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)

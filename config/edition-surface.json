@@ -131,8 +131,16 @@
         "KIMI_DESKTOP_CANARY|KIMI_DESKTOP_PREVIEW",
         "update-check|checkForUpdates"
       ],
-      "status": "declared",
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "status": "implemented",
+      "evidence": "00-edition/0004 guards initAutoUpdater with autoUpdateEnabled() (channels.autoUpdate=false in overlay/companion/edition/edition.json); 20-build/0006 sets publish: null for this build so the package carries no resources/app-update.yml at all - verified absent in win-unpacked after a full build, and the same build passes every gate. Upstream behaviour is untouched when no edition manifest is injected (autoUpdateEnabled returns true for id=unspecified).",
+      "features": [
+        "updater.automatic",
+        "channels.autoUpdate"
+      ],
+      "patches": [
+        "00-edition/0004-do-not-update-the-community-build-from-a-commercial-feed.patch",
+        "20-build/0006-drop-the-commercial-update-feed-from-community-builds.patch"
+      ]
     },
     {
       "id": "managed-catalog",

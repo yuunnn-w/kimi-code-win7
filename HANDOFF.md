@@ -223,3 +223,20 @@ Release 资产需要换成这次构建（上一次上传因 URL 里 `+` 的编�
 并且那次编辑把 `sync:` 目标行一起吃掉了；另外 `.PHONY` 里留下了字面 `
 `。
 修复：代理改成全局 `ifneq (,) export …`；恢复 `sync:` 目标；`.PHONY` 由文件里真实存在的目标重新生成（33 个）；`make test` 改用 `node --test "tests/**/*.test.mjs"`（与 CI 一致）。
+
+## 1e. 本轮结束时的挂起项（下一轮先看这里）
+
+- **网络**：到 GitHub 的 push 与资产上传连续失败（`TLS unexpected eof`、`connection reset`）。
+  本地有一个 amend 过的提交（`4f0215a`）未推送，远端仍是它 amend 前的版本 →
+  网络恢复后执行：`git push --force-with-lease origin main`。
+- **Release v0.1.0 资产**：旧资产已删除，新包（采用安全放置策略的 01:0x 构建）上传失败 ⇒ 当前 Release 没有附件。
+  恢复后：`gh release upload v0.1.0 "dist/kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe" --clobber`（正文已刷新）。
+  注意 URL 里 `name=` 需要把 `+` 写成 `%2B`，用 `gh release upload` 更稳（curl 那次返回 422）。
+- **`shimimports --allow-unsafe-placement`（延长最后节）有 bug**：节的头字段改了，但新的导入目录没有落到扩展区
+  （实测 import dir 仍指向 0x363000、size 80，回读 0 个描述符，并在 run() 里抛异常）。
+  默认路径（只在有空间时改写）是安全的：包只处理有空间的镜像，shell 的 3 个缺口保持 `KNOWN OPEN`。
+  最小修法：把「布局 → 写节头 → 写文件 → 回读校验」统一在同一个 buffer 上完成（现在 host.buf / outBuf0 / outBuf
+  三代引用混用），修完必须让 `win7 graph` 复验并在真机上验证 bash。
+- **真机两项判据仍待测**（机器已关机）：shell 链上那 3 个缺口能否被解决；应用崩溃（0xC0000005）的定位需要先打开
+  WER LocalDumps（`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`）或
+  `--crash-reporter-directory`，拿到 dump 才能判断是 GPU/DWM、还是某个我们仿真的原语语义不对。

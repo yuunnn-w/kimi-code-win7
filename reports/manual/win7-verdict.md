@@ -32,3 +32,30 @@ Win7 的运行时事实。下一步按阶梯进入第 3 档：以 `electron@22`�
 - 兼容层、前转件、导入重写、能力门控（ConPTY/GPU/DWM）在两种运行时下都需要，且不冲突。
 
 第 2 档（只重编译个别关键 DLL）暂缓：崩溃点在主程序自身的启动路径，不属于个别辅助 DLL。
+
+
+## 更新 2026-12-22 01:05（同一台 Win7；关机前的测量 + 构建主机上的复现）
+
+加载与链接层已经收口：安装包能装；兼容层在真机被验证（api-set 前转件按路径解析、等待与单调时钟语义正确）；
+应用镜像的 13 个 kernel32 导入已迁到 `win7fixups.dll`；`win7 graph` 对 `KimiCodeCommunity.exe` 这条链 0 unresolved；
+`win7 imports` 无未覆盖项。
+
+仍未解决的两件事，性质都是**运行时行为**，不再是「找不到符号」：
+
+1. 内置 shell：`msys-2.0.dll` 需要 `ntdll!RtlWaitOnAddress`、`ntdll!RtlWakeAddressSingle`、
+   `kernel32!PrefetchVirtualMemory`（`GetSystemTimePreciseAsFileTime` 已由原位改名解决）。
+   实现我们有，缺的是**放置**：该镜像的 `.idata` 只有约 1.5 KB 空位，改写需要约 6.5 KB；
+   追加新节会让 Cygwin 派生 DLL 在加载阶段就被拒绝（已在构建主机复现：bash 返回 127），
+   延长最后一个节能加载、但改写后的导入目录我们的读取器读不回来 ⇒ 未验证，因此两条路径都被降级为
+   `--allow-unsafe-placement` 显式开关后的行为，不进入默认构建。
+   三条缺口登记在 `config/win7-known-open.json`，门禁打印 `KNOWN OPEN` 而不是掩盖它们。
+   不降版本的出路：从上游源码构建 `msys2-runtime`（源码包已下载并校验：`msys2-runtime-3.6.11-4.src.tar.zst`
+   的 sha256 与上游 lock 中的 `sourceSha256` 一致；包内是 cygwin 源码 + msys2 的补丁序列），
+   给这几处 Win8+ 原语加 Windows 7 回退。
+2. 应用：加载后 0xC0000005，且没有任何日志（我们的 JS 未执行到）。需要 crash dump 才能定位；
+   在此之前 release 只能声明「未在 Windows 7 上可用」。
+
+对工具的一条正确理解（避免误读证据）：`YY.Depends.Analyzer /IgnoreReady` 会跳过「YY-Thunks 已有桩」的 API，
+而那正是我们自己提供的那些，所以它报 0 failing 不代表没有问题；去掉该参数时它与 `win7 graph` 一致
+（列出同样 4 项，并标注 `YY-Thunks Ready: Yes` — 只表示有桩，不表示 Win7 支持）。
+**主门禁是 `win7 graph`**，`make gate` 只是第二意见。

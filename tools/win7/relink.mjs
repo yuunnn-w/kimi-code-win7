@@ -82,6 +82,30 @@ export async function relinkFile(file, rewrites) {
   return { file, changed };
 }
 
+/**
+ * Fallback substitutions reviewed as safe to do in place: the replacement is exported by the same
+ * system DLL, its name is equal or shorter, and it is argument-compatible under the x64 calling
+ * convention (extra arguments are ignored). Being in this list is the human review — a row in
+ * `config/win7-missing.json` that is not here is handled by `win7 shimimports` instead, which
+ * re-attributes the whole descriptor rather than editing a name.
+ */
+export const IN_PLACE_SAFE = {
+  GetSystemTimePreciseAsFileTime: { to: 'GetSystemTimeAsFileTime', dll: 'kernel32.dll' },
+  SetProcessDpiAwarenessContext: { to: 'SetProcessDPIAware', dll: 'user32.dll' },
+  // ws2_32!GetAddrInfoExCancel has to stay in ws2_32: the app executable imports 25 of that
+  // descriptor's 54 slots by ordinal, and those ordinals belong to ws2_32. WSAGetLastError takes no
+  // arguments, has no side effect and returns an int — a caller that sees a failure simply does not
+  // cancel anything, which is the fail-open the table row chose.
+  GetAddrInfoExCancel: { to: 'WSAGetLastError', dll: 'ws2_32.dll' },
+};
+
+/** Does `win7 relink` handle this table row? `win7 shimimports` asks the same question. */
+export function relinkHandles(row) {
+  const want = IN_PLACE_SAFE[row.name];
+  if (!want || !row.forwardTo || row.strategy !== 'fallback') return false;
+  return want.to === row.forwardTo && want.dll === `${String(row.host).replace(/\.dll$/i, '')}.dll`;
+}
+
 export async function run(argv) {
   const dir = argv['--dir'] ?? argv._?.[0];
   if (!dir) fail('usage: node tools/cli.mjs win7 relink --dir <directory of prebuilt PEs>');
@@ -89,13 +113,6 @@ export async function run(argv) {
   const rewrites = table.functions
     .filter((f) => f.strategy === 'fallback' && f.forwardTo && f.kit === 'win7fixups')
     .map((f) => ({ from: f.name, to: f.forwardTo, dll: String(f.host).replace(/\.dll$/i, '') + '.dll', note: f.notes ?? '' }));
-  // In-place name substitution is safe only when the target is exported by the same system DLL,
-  // has an equal-or-shorter name, and is argument-compatible under the x64 calling convention
-  // (extra arguments are ignored; both return BOOL / take one pointer).
-  const IN_PLACE_SAFE = {
-    GetSystemTimePreciseAsFileTime: { to: 'GetSystemTimeAsFileTime', dll: 'kernel32.dll' },
-    SetProcessDpiAwarenessContext: { to: 'SetProcessDPIAware', dll: 'user32.dll' },
-  };
   const safe = rewrites.filter((r) => IN_PLACE_SAFE[r.from] && IN_PLACE_SAFE[r.from].to === r.to && IN_PLACE_SAFE[r.from].dll === r.dll);
   const skipped = rewrites.filter((r) => !safe.includes(r));
   if (!safe.length) log('no in-place-safe fallbacks configured');

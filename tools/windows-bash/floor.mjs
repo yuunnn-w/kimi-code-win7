@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
 import { CONFIG, VENDOR_DIR } from '../lib/paths.mjs';
-import { extractPkg, findFile, listRemotePackages, sh, sha256 } from './deps.mjs';
+import { downloadTo, extractPkg, findFile, listRemotePackages, sh, sha256 } from './deps.mjs';
 
 const FLOOR_CONFIG = resolveRepo('config', 'windows-bash-win7.json');
 
@@ -20,7 +20,7 @@ export async function run(argv) {
   if (!existsSync(FLOOR_CONFIG)) { log('no config/windows-bash-win7.json - nothing to override'); return { ok: true, applied: [] }; }
   const plan = (await readJson(FLOOR_CONFIG)).replaces ?? [];
   if (!plan.length) { log('the floor list is empty'); return { ok: true, applied: [] }; }
-  const remote = listRemotePackages();
+  const remote = await listRemotePackages();
   const manifestPath = CONFIG.vendorManifest;
   const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { artifacts: [] };
   const applied = [];
@@ -31,7 +31,7 @@ export async function run(argv) {
     const file = candidates.sort().at(-1);
     const version = file.slice(entry.package.length + 1).replace(/-x86_64\.pkg\.tar\.zst$/, '');
     const dest = path.join(VENDOR_DIR, 'downloads', file);
-    sh('curl', ['-fsSL', '--retry', '3', '-o', dest, `https://mirror.msys2.org/msys/x86_64/${file}`]);
+    await downloadTo(`https://mirror.msys2.org/msys/x86_64/${file}`, dest);
     const sha = sha256(dest);
     const dir = extractPkg(dest, path.join(VENDOR_DIR, 'downloads', `floor-${entry.package}-tar`));
     for (const rel of entry.provides ?? [path.posix.join('usr/bin', entry.module)]) {

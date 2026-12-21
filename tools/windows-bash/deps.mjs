@@ -39,9 +39,46 @@ export function sha256(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
-export function listRemotePackages() {
-  const html = sh('curl', ['-fsSL', '--retry', '3', REPO], { maxBuffer: 128 * 1024 * 1024 });
+/**
+ * The msys2 package index. It only changes when the mirror publishes a new release, so the last copy
+ * we fetched is kept: a build whose network is broken then resolves the same packages it did last
+ * time. The packages themselves are still downloaded and sha256-verified, and the resolved versions
+ * are pinned into vendor/manifest.json, so a cached index cannot hide a surprise.
+ */
+const INDEX_CACHE = path.join(VENDOR_DIR, 'downloads', 'msys2-index.html');
+
+function indexNames(html) {
   return [...html.matchAll(/href="([^"]+\.pkg\.tar\.zst)"/g)].map((m) => m[1]);
+}
+
+/**
+ * Node's own fetch rather than the system curl: on the build host curl uses schannel and cannot
+ * complete a TLS handshake through the local proxy, while fetch honours HTTPS_PROXY.
+ */
+export async function fetchBytes(url, timeoutMs = 180_000) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok) throw new Error(`GET ${url} → HTTP ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
+export async function downloadTo(url, dest) {
+  if (existsSync(dest)) return dest;
+  mkdirSync(path.dirname(dest), { recursive: true });
+  writeFileSync(dest, await fetchBytes(url));
+  return dest;
+}
+
+export async function listRemotePackages() {
+  try {
+    const html = (await fetchBytes(REPO, 90_000)).toString('utf8');
+    mkdirSync(path.dirname(INDEX_CACHE), { recursive: true });
+    writeFileSync(INDEX_CACHE, html, 'utf8');
+    return indexNames(html);
+  } catch (error) {
+    if (!existsSync(INDEX_CACHE)) fail(`cannot fetch ${REPO}: ${error.message} — and no cached index yet (run this once with network access)`);
+    log(`msys2 index unreachable (${error.message}); using the copy cached at ${path.relative(resolveRepo('.'), INDEX_CACHE)}`);
+    return indexNames(readFileSync(INDEX_CACHE, 'utf8'));
+  }
 }
 
 export function extractPkg(archive, into) {
@@ -80,7 +117,7 @@ export async function run(argv) {
   }
 
 
-  const remote = listRemotePackages();
+  const remote = await listRemotePackages();
   const manifestPath = CONFIG.vendorManifest;
   const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { artifacts: [] };
   const added = [];
@@ -98,8 +135,7 @@ export async function run(argv) {
     const file = candidates.sort().at(-1);
     const version = file.slice(pkg.length + 1).replace(/-x86_64\.pkg\.tar\.zst$/, '');
     const dest = path.join(VENDOR_DIR, 'downloads', file);
-    mkdirSync(path.dirname(dest), { recursive: true });
-    if (!existsSync(dest)) sh('curl', ['-fsSL', '--retry', '3', '-o', dest, REPO + file]);
+    await downloadTo(REPO + file, dest);
     const sha = sha256(dest);
 
     const dir = extractPkg(dest, path.join(VENDOR_DIR, 'downloads', `unpack-${pkg}-tar`));

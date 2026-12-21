@@ -37,6 +37,7 @@ import path from 'node:path';
 import { fail, log, resolveRepo } from '../lib/fsx.mjs';
 import { PeFile } from '../lib/pe.mjs';
 import { loadWin7Table } from '../lib/win7table.mjs';
+import { relinkHandles } from './relink.mjs';
 
 const ALIGN = 16;
 const alignUp = (value, a) => (value + a - 1) & ~(a - 1);
@@ -265,8 +266,9 @@ export async function shimPlan() {
   for (const row of table.functions) {
     if (row.kit !== 'win7fixups' || row.strategy === 'present') continue;
     // `win7 relink` substitutes the name inside the same module, which leaves the image alone; that
-    // runs first, so a row it can serve must not pull a whole descriptor over to the kit.
-    if (row.strategy === 'fallback' && row.forwardTo) continue;
+    // runs first, so a row it has reviewed as safe to rewrite in place must not pull a whole
+    // descriptor over to the kit. Any other fallback row comes here.
+    if (relinkHandles(row)) continue;
     const dll = `${String(row.host).toLowerCase().replace(/\.dll$/, '')}.dll`;
     if (/^(api-ms|ext-ms)-/.test(dll)) continue;
     if (!byTarget.has(dll)) byTarget.set(dll, { dll, names: [], target: 'win7fixups' });

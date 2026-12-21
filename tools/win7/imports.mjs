@@ -31,6 +31,7 @@ const WIN7_SYSTEM_DLLS = new Set([
 ]);
 
 export const APISET_PREFIXES = ['api-ms-win-', 'ext-ms-win-', 'api-ms-', 'ext-ms-'];
+export const KIT_MODULE = 'win7fixups.dll';
 export const isCrtSet = (name) => name.startsWith('api-ms-win-crt-') || name === 'ucrtbase.dll' || name.startsWith('vcruntime');
 export const isApiSet = (name) => APISET_PREFIXES.some((p) => name.startsWith(p));
 
@@ -98,6 +99,21 @@ export async function collectImports(dir, tableArg, options = {}) {
     for (const [dll, names] of flat) {
       // Anything the package ships itself is satisfied by construction: the kit and the forwarder
       // DLLs sit next to the exe, and kit build has already proved their exports exist.
+      if (dll === KIT_MODULE) {
+        // An import of the kit is not satisfied by the file being there — the name has to be
+        // something the kit was built to answer. Every re-attributed descriptor asks for names that
+        // do have a Windows 7 home, and reports/win7-shimimports.json says which those are.
+        if (options.kitForwards) {
+          for (const name of names) {
+            if (options.kitForwards.has(name)) continue;
+            const row = byFunction.get(name);
+            if (row && row.kit === 'win7fixups') continue;
+            findings.push({ kind: 'kit-name-unexplained', dll, name });
+            record(missing, { name, host: dll, strategy: 'undefined', kit: 'win7fixups', confidence: 'assumed' });
+          }
+        }
+        continue;
+      }
       if (shipped.has(dll)) continue;
       const knownAbsent = absentSets.has(dll) || absentSets.has(`${dll}.dll`);
       if (!isApiSet(dll) && !knownAbsent && !shipped.has(dll) && !WIN7_SYSTEM_DLLS.has(dll) && !isCrtSet(dll)) {
@@ -210,9 +226,14 @@ export async function run(argv) {
   if (!dirs || !dirs.length) fail('nothing to scan — pass a directory: `make win7-imports DIR=dist/win-unpacked`');
 
   const table = await loadWin7Table();
+  const shimFile = resolveRepo('reports', 'win7-shimimports.json');
+  const kitForwards = await exists(shimFile)
+    ? new Map(((await readJson(shimFile)).forwards ?? []).map((f) => [f.name, f.host]))
+    : null;
+  if (kitForwards) log(`kit forward list: ${kitForwards.size} name(s) from reports/win7-shimimports.json`);
   const merged = { scannedDirs: [], binaries: 0, importsSeen: 0, needsKit: [], unhandled: [], ucrtImporters: [], unknownDlls: [], binariesWithFindings: [], absentDlls: [] };
   for (const dir of dirs) {
-    const { report } = await collectImports(dir, table, { allMachines: argv['--all-machines'] === true });
+    const { report } = await collectImports(dir, table, { allMachines: argv['--all-machines'] === true, kitForwards });
     merged.scannedDirs.push(report.scannedDir);
     merged.binaries += report.binaries;
     merged.importsSeen += report.importsSeen;

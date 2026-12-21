@@ -680,3 +680,13 @@ electron-builder …` —— electron-builder 在 CI 环境里**隐式尝试发�
   (c) 然后 `release upload --version 0.1.0` 替换资产。
 - CI run `50867832775` 的 `app` job 之前仍在跑（它用的是不含 0006 的提交）。若它也报 `build dist` 失败，
   先看是不是隐式发布/网络；0006 正好消掉「隐式发布」这一路，因此修完后应当再触发一次 `[build-app]`。
+- 已核实安全性：除 electron-updater 自己之外，代码里没有任何地方读 'app-update.yml'（全仓 grep 只有我自己写的注释）。所以 'publish: null' 不会让某段代码找不到配置；不启动 updater 的前提下，这个文件只是残留的商业渠道。
+
+## 1y. 节点 2026-12-22 02:5x：0006 的第一次写法是错的，被「检查产物而不是检查退出码」抓到
+
+第一版把 `...(win7 ? { publish: null } : {})` 放在 `publish: preview ? null : [...]` **之前** —— 后面的显式键把它覆盖掉。
+`build package` 仍然 exit=0、所有门禁仍然绿，但 `resources/app-update.yml` 还在包里 ⇒ 只有去看产物才会发现。
+现在条件写在 `publish` 属性本身（`preview || win7`），并在补丁说明里记下这个坑（spread 顺序不是「配置层叠」）。
+正在重跑验证：task（后台）日志 `.cache/pkg18.log`；判据：exit=0、门禁全绿、**且**
+`ls work/apps/desktop/dist-app/win-unpacked/resources/app-update.yml` 不存在。
+之后：`release upload --version 0.1.0` 换资产 + `release prepare`/`gh release edit` 刷新正文。

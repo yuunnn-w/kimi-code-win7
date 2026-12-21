@@ -1,4 +1,4 @@
-From 0a5e92eb0bf3ca2108aa3c241725d3bbe7901999 Mon Sep 17 00:00:00 2001
+From 07c660efa8e40ff24cd4ef18e59d1ffe20c4f83d Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 02:33:39 +0800
 Subject: [PATCH 11/11] 20-build/0006: drop the commercial update feed from
@@ -13,6 +13,10 @@ names https://code.kimi.com/kimi-code/desktop/ as its update channel is a commer
 lying in the package; and publishing from the packer would fight `make release-upload`, which uploads
 the artifact itself and then verifies the size and state it got back.
 
+The condition is on the publish property itself, not a later override: a spread placed after it would be
+overwritten by the key, and the first attempt did exactly that - the build still produced
+resources/app-update.yml and the gates passed, which is how the mistake was caught.
+
 With no publish target there is no app-update.yml to rewrite, so the canary helper that patches
 updaterCacheDirName into that file now returns early instead of reading a missing file.
 
@@ -22,11 +26,11 @@ Risk: medium
 Anchors: apps/desktop/electron-builder.config.cjs#win7, apps/desktop/electron-builder.config.cjs#patchCanaryUpdateConfig
 Verified: 2026-12-22 9d2c7ea
 ---
- apps/desktop/electron-builder.config.cjs | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ apps/desktop/electron-builder.config.cjs | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index e8c690b..f5ac266 100644
+index e8c690b..19d9eca 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
 @@ -88,6 +88,11 @@ async function embedTahoeIconCatalog(context) {
@@ -41,15 +45,18 @@ index e8c690b..f5ac266 100644
    Object.defineProperty(context.packager.appInfo, 'updaterCacheDirName', {
      value: 'kimi-code-canary-updater', configurable: true,
    });
-@@ -213,6 +218,11 @@ module.exports = {
+@@ -212,8 +217,12 @@ module.exports = {
+   ],
  
    files: ['out/**', 'package.json'],
- 
-+  // The community build publishes its own installer through node tools/cli.mjs release upload --version ; it does not
-+  // publish to GitHub from the packer, and it must not carry the commercial update feed
-+  // (resources/app-update.yml) that an automatic update would install over it.
-+  ...(win7 ? { publish: null } : {}),
-+
-   publish: preview
+-
+-  publish: preview
++  // publish has two jobs in this config: it writes resources/app-update.yml into the package, and
++  // it makes the packer publish artifacts when it detects CI. Neither belongs to this edition:
++  // the community build does not run an updater (00-edition/0004), and publishing is done by
++  // "make release-upload", which verifies the asset it created. So no commercial update feed in
++  // the package, and never a second publisher racing it from CI.
++  publish: preview || win7
      ? null
      : [
+         {

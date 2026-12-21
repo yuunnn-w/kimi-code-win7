@@ -49,8 +49,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-dist-log
-          path: .ci-build-dist.log
-          if-no-files-found: ignore
+          path: ci-build-dist.log
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -85,8 +85,13 @@ jobs:
         run: |
           # The last three runs died after "collected node modules" with no error text at all.
           # Keep the transcript: a failing job must leave the reason behind, not just a red mark.
-          node tools/cli.mjs build dist 2>&1 | tee "$GITHUB_WORKSPACE/.ci-build-dist.log"
+          node tools/cli.mjs build dist 2>&1 | tee "$GITHUB_WORKSPACE/ci-build-dist.log"
           exit "${PIPESTATUS[0]}"
+      - name: fetch the pinned vendor tooling
+        run: node tools/cli.mjs vendor fetch
+        # `win7 depends` is the second opinion (YY.Depends.Analyzer). It deliberately fails
+        # rather than substituting our own scan, so the job has to provide the pinned tool -
+        # the hashes are in vendor/manifest.json and the download is a few MB.
       - run: node tools/cli.mjs win7 depends --dir work/apps/desktop/dist-app/win-unpacked
       - name: publish the installer on the release
         env:

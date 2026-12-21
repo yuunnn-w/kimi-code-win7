@@ -19,9 +19,13 @@
   并新增读发布物本身的门禁 `make package-check`（`config/package-assertions.json` + `tools/package/check.mjs`，
   含自带的 asar 读取器 `tools/lib/asar.mjs`：索引 + 块偏移，逐条对 SHA256 抽查），断言 UI 文档与主进程入口在、
   两处 `win7fixups.dll` 在、`app-update.yml` 不在，并在打包好的字节里搜索被替换模块的指纹。
-  v0.1.0 的资产已替换为这次重新构建的产物：`148,628,423` 字节，
+  当时挂到 v0.1.0 的是这次工作站构建：`148,628,423` 字节，
   `sha256 cee31089015c832814b6e6400466ca4c6a9b87fc92159a632646f817edfa07e8`（`release upload` 核对远端
   size/state/digest；同名不同字节时先上传 `*.swapping` 再改名，替换过程中下载链接不断）。
+  **当前**资产不必靠这句话确认：`node tools/cli.mjs release upload` 会在一致时打印
+  `already on v0.1.0 (<size>, state=uploaded)`，或直接 `gh api repos/<repo>/releases/tags/v0.1.0`
+  读 asset 的 `size`/`digest`。CI 的 app job 现在会发布它自己那次通过全部门禁的构建，
+  所以上面的哈希是**那一次**的记录。
 - **CI 的 app job 为什么红**：`vendor fetch` 把解压交给宿主的 `Expand-Archive`，它在 runner 上抛内部错误却退出 0，
   于是这一步报告 `ok` 而什么都没解出来；下一道 `win7 depends` 只能报「找不到 YY.Depends.Analyzer」（它拒绝用自己的
   扫描顶替，这是对的）。现在 `.zip` 由本仓库自己的读取器解压（只解清单钉住的路径，支持目录前缀），任何钉住的路径

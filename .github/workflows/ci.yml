@@ -51,6 +51,8 @@ jobs:
     if: contains(github.event.head_commit.message, '[build-app]') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     needs: series
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,6 +71,15 @@ jobs:
           DEBUG: electron-builder
         run: node tools/cli.mjs build dist
       - run: node tools/cli.mjs win7 depends --dir work/apps/desktop/dist-app/win-unpacked
+      - name: publish the installer on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Publishing from CI, not from a workstation: the same 149 MB asset measured 24-500 KB/s
+          # on the local uplink within an hour, so whether it lands would say nothing about the build.
+          # release upload verifies the size and state GitHub reports back, and fails the job otherwise.
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          node tools/cli.mjs release upload --version "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: win7-installer

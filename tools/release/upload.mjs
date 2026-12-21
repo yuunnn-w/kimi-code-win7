@@ -36,8 +36,11 @@ function repoFromRemote() {
 }
 
 function ghToken() {
+  // In CI the runner provides a token; on a workstation, gh does.
+  const fromEnv = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  if (fromEnv) return fromEnv;
   const r = spawnSync('gh', ['auth', 'token'], { encoding: 'utf8' });
-  if (r.status !== 0 || !r.stdout.trim()) fail('gh auth token failed - sign in with `gh auth login` first');
+  if (r.status !== 0 || !r.stdout.trim()) fail('no GitHub token: set GH_TOKEN/GITHUB_TOKEN or sign in with gh auth login');
   return r.stdout.trim();
 }
 

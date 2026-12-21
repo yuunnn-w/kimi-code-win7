@@ -963,3 +963,38 @@ CHANGELOG/verdict 里那条 `cee31089…` 只是**当时**那次发布的记录�
 padded JSON + blocks；断言块偏移、路径展平、unpacked 条目无 range、逐条字节与 index 里的 SHA256 相等、
 **目录前缀必须锚定在归档根**——不锚定会把 47 个第三方 `*/out/` 文件扫进「无商业指纹」断言，
 等于让依赖的代码决定我们的门禁是否通过）。`node --test` 17/17。
+
+## 1ar. 节点 2026-12-22 05:3x：**撤回一条我刚写错的 CI 结论**（并修掉造成它的原因）
+
+我在 §1ap/verdict 里写过「CI 已在干净 runner 上把整套门禁跑绿」。**不成立**。证据来自那条 transcript
+（`gh run download 50889635838 -n build-dist-log`，正是上一轮为了可诊断性加的步骤）：
+
+```
+--- [.] node tools/cli.mjs win7 depends --dir …/win-unpacked
+no YY.Depends.Analyzer found — run `make vendor`.
+falling back to our own import scan, which cannot replace the real check.
+step exited with 1: node tools/cli.mjs win7 depends …
+```
+但 `build the installer` 步骤仍然成功 —— 因为 `exit "${PIPESTATUS[0]}"` 在 **PowerShell**（runner 默认 shell）里
+没有 `PIPESTATUS`，展开成空串 ⇒ `exit ""` ⇒ 0。**CI 上实际从未跑过 `win7 graph` / `runcheck` / `check-bundle`**；
+跑过的是：打包（含 renderer）→ `package check` 655 条 → `win7 imports` 0 未覆盖 → 独立的 `win7 depends`（分析器，260 个 0 failing）。
+这不影响构建主机上的结论（那里整套都跑过并且绿），但**它是我把「本地跑过」误写成「CI 复现过」**——同一个错误的第三种形态：
+步骤说成功 ≠ 事情做了。
+
+修（`d094117`）：
+1. `vendor fetch` 移到 `build the installer` **之前**（配方内部的 `win7 depends` 才有第二意见）。
+2. `build the installer` 明确 `shell: bash`（管道退出码在那儿才有意义）。
+3. 删掉独立的 `win7 depends` 步骤：它与配方重复，且让覆盖面看起来比实际宽。
+4. 顺带把「当前发布资产」的表述改成**如何核对**（`release upload` 会打印 size/state/digest；或读 API），
+   因为 CI 现在会发布它自己那次全绿的构建，硬编码哈希只属于那一次。
+
+已取消带误导性的 in-flight run `50892775627`（它的 app job 用的还是旧步骤顺序），新 run：`50893325430`（headSha d094117）。
+**判据 (4) 的 CI 半边只认这一条**：它必须真的把 `win7 graph`、`runcheck`（含 PTY 探针）、`check-bundle 4/4`、
+`package check` 全部跑过并绿。核对方法：
+```
+gh run view 50893325430 --json status,conclusion,jobs -q '…'          # 期望 app success
+gh run download 50893325430 -n build-dist-log -D .cache/artlog         # 然后必须 grep 到：
+# '--- [.] node tools/cli.mjs win7 graph'（两次）、'win7-runcheck: 4/4'、'check-bundle: 4 rule(s), 0 did not fire'、
+# 'package-check: the shipped artifact is what we say it is'、以及 'depends: … 0 failing'（带分析器，不是 fallback）
+```
+真机（判据 2、3）仍关机，本轮又试过两次超时。

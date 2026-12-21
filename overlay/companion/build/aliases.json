@@ -20,13 +20,6 @@
       "target": "stubs/planUsage.ts",
       "decision": "alias",
       "why": "Quota rows, plan tiers and price formatting are commercial; BYOK usage is token counts only."
-    },
-    {
-      "from": "@moonshot-ai/kimi-telemetry",
-      "upstreamPath": "packages/telemetry/src/index.ts",
-      "target": "stubs/telemetry.ts",
-      "decision": "alias",
-      "why": "Product telemetry and crash reporting are vendor-service network behaviour; the community edition sends nothing. Local diagnostics stay."
     }
   ]
 }

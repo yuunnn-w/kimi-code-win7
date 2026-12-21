@@ -795,3 +795,7 @@ gh/node 直连可用时就别带代理；打包必须 `KIMI_WIN7_ELECTRON_DIST=<
 - aliases.json 增加规则 from '@moonshot-ai/kimi-telemetry' → stubs/telemetry.ts（decision alias）。
 - make stub-check：'stub surface ok … covers 13 export(s)'，3 条规则通过。（note 行是类型名多出的部分，上游确实 re-export 它们，与既有 planUsage stub 同形态。）
 - **未完成**：需要一次真实构建证明别名在 bundle 里生效（edition check-bundle 期望 3/3 fired）：task bash-mipiajmm，日志 .cache/buildapp-telemetry.log。在那之前 config/edition-surface.json 的 telemetry 仍是 declared，文档也不改。
+### 1ak-续（同一件事的结论）：那条 telemetry alias 已删除
+build app 后 edition check-bundle 报：**nothing replaced packages/telemetry/src/index.ts（rule @moonshot-ai/kimi-telemetry）** ⇒ desktop 的 bundle 里根本没有这条 import；那个包只被 apps/kimi-code（CLI）用。
+已删掉死规则与 stub（make stub-check 2/2、make check 7/7 恢复正常），并把实测结论写进 docs/decommercialization.md 的 telemetry 行：正确落点是 desktop 自己的 main/diagnostics/telemetry*.ts 与 track.ts。
+教训（值得留着）：这正是 check-bundle 这类「别名必须被证明生效」门禁的价值 —— 我在 stub-check 通过之后仍然错了，只有真实构建能看出规则没触发。

@@ -37,6 +37,9 @@ make kit                                # build the built-in Win7 compat layer
 make kit-smoke                          # run it (forwarding, wait semantics, clocks)
 make build-dist                         # run the dist recipe from config/build.json
 make gate                               # prove every shipped PE is Win7-clean
+make win7-graph DIR=… ENTRY=KimiCodeCommunity.exe # walk the load chain the Win7 loader will walk
+make win7-runcheck DIR=work/apps/desktop/dist-app/win-unpacked # start what we rewrote: a table that
+                                        # still call the wrong function after a rewrite
 make win7-imports DIR=work/node_modules # scan the real native artifacts of the dependency tree
 make win7-relink DIR=work/node_modules/electron/dist  # retarget imports a Win7 loader cannot resolve
 make build-dist                         # kit → build → package → both gates
@@ -73,11 +76,25 @@ newer release, and skips when the previous run failed and this repo has no new c
 
 ## Status
 
-**v0.1.0 is released.** The compat layer lives inside the installer; the packaged build passes both
-static gates (`win7 imports`: 251 PEs, 0 gaps; `win7 depends`: 253 binaries, 0 failing) and launches
-on the build host. It has **not** been run on real Windows 7 — that is the one genuinely unknown
-thing about this release (decision ladder: `docs/adr/0004-electron-floor-ladder.md`; hardware
-checklist: `tests/smoke/win7/checklist.md`).
+**v0.1.0 is published (pre-release).** The compatibility layer ships inside the installer, so the
+user installs one .exe and nothing else; the result is a separate application from the official
+desktop — own name, executable, AppUserModelID, `userData`, `~/.kimi-code-community`, URL scheme
+and uninstall entry (`docs/adr/0007-community-product-identity.md`).
+
+On the build host the packaged tree passes the static gates (`win7 imports` 0 uncovered,
+`win7 depends` 0 failing, `win7 graph` 0 unresolved along both the application image and the
+bundled shell) and `win7 runcheck`, which starts the images this project rewrites. That last gate
+is what caught two defects every static check passed: a module-name string written into live
+`.rdata`, and the kit staged only next to the main executable (`docs/win7-compat.md`).
+
+On real Windows 7 SP1 x64 we have measured: the NSIS installer installs silently; the compat layer
+works there (an api-set forwarder resolves by path, and the address-wait and monotonic-clock
+semantics are correct); the bundled shell’s helper binaries run. `bash.exe` itself did not — it
+asks for three Win8+ primitives, and that gap is now closed inside the shipped binary rather than
+by downgrading the runtime (`docs/adr/0005-bundled-shell-floor.md`). The application crashed on
+that hardware with an access violation in a build whose import tables had been moved, which cannot
+be read as an Electron verdict; re-measuring it is the next step
+(`docs/adr/0004-electron-floor-ladder.md`, `reports/manual/win7-verdict.md`).
 
 CI: `ci.yml` runs the full checks on every push/PR here. `upstream-sync.yml` runs only when upstream
 published a newer release, and skips when the previous run failed while this repository has no new
@@ -90,12 +107,10 @@ from real import tables (including a DLL Windows 7 does not have at all) and in-
 retargeting; the edition mechanism with export-surface checks and build-time proof that each alias
 rule actually fired; inventories where any "implemented" claim must carry evidence.
 
-Open, by impact: real Windows 7 hardware verification; wiring the remaining commercial surfaces
-(account gate, telemetry, feedback, membership, auto-update — per-surface status in
-`docs/decommercialization.md`); choosing the bundled shell's msys2 floor; product identity — this
-build still shares `productName`, AppUserModelID and the `userData` directory with the official
-desktop, so separating them is a data-location change that needs its own verification; and code
-signing.
+Open, by impact: the real-machine re-test of the bundled shell and of the application (the two
+things no build-host gate can settle); wiring the remaining commercial surfaces (account gate,
+telemetry, feedback, membership, auto-update — per-surface status in `docs/decommercialization.md`);
+and code signing.
 
 Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040
 (Spectre-mitigated libraries); upstream's postinstall falls back to its shipped prebuild, and

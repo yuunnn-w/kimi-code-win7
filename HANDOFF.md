@@ -1095,3 +1095,8 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 目的：回答仍然开着的真问题——「为什么 CI 那份包里没有那两个 api-set 前转件」。不再靠猜扫描输入，而是两台机器各留一份事实再对照。
 - 正在跑：`build package` 配方（task bash-3wganhap，日志 `.cache/build-pkg-kitreport.log`），跑完 `cat reports/win7-kit-staged.json`。**判据**：把它的 `kitFiles` 名单与 CI 那条 run（下一条绿的）同一字段对照；若本地多出的两项在本地 `scanned` 目录里确有需要（谁引用了它们），那就是合法差异；否则就是生成条件不同，需要把条件钉住。
 - `make check` 7/7 已通过（13/13 补丁干净应用）。已推送 `e09e63d`。
+
+## 1bb. 节点 09:3x：**那个「仍然开着」的问题被日志回答了**
+`build package` 在第一步失败，日志显示打包前的 `kit build` 在没有 win-unpacked 可扫时会**退化成扫描本机 node.exe（替身）**：本地因此生成了 `api-ms-win-core-synch-l1-2-0.dll`（3 个前转）并进了包；CI 那台机器没有这个输入，所以它的包没有。同一退化还把宿主 node 的 `EventSetInformation` 报成 `UNCOVERED` 并让配方红。
+⇒ 这不是「机器依赖不同」，而是**我们把一个非事实输入的东西放进了包里**，且它能让构建因宿主版本而失败。修法（下一步，未做）：让打包前的 kit 扫描只检查不产出（或由 afterPack 那一次按事实产出），并明确「扫描对象不是发布物」的状态。
+详见 `reports/manual/win7-verdict.md` 的「找到了：本地多出的前转件来自 kit build 的替身扫描」。

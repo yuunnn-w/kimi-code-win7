@@ -265,3 +265,33 @@ node-pty/bin/win32-x64-150/node-pty.node            ← 按 Node ABI 版本号�
 （它按 `--scan appOutDir` 生成 kit）；两台机器的 appOutDir 内容确实不同（node-pty 一边是源码编译、一边是 prebuild），
 这可能是入口，但**没有证据前不下结论**。下一步若要查：给 afterPack 的铺放集合加一条日志（它已经有
 `win7 kit re-staged from the packaged import tables: N file(s)`，把 N 与文件名写进 reports/），下一次 CI 与本地各跑一次就能直接比对。
+
+
+## 找到了：本地多出的前转件来自 `kit build` 的「替身扫描」（2026-12-22 09:3x）
+
+跑 `build package` 时它**失败**了，日志把机制直接说出来：
+
+```
+--- [.] node tools/cli.mjs kit build
+no dist/win-unpacked yet; pre-scanning the host Node runtime (C:\Program Files\nodejs) as a stand-in
+scanned C:\Program Files\nodejs (1 PE file(s))
+UNCOVERED: EventSetInformation — add a row to config/win7-missing.json and implement it
+generated api-ms-win-core-synch-l1-2-0.def → api-ms-win-core-synch-l1-2-0.dll (3 forwarders)
+building win7fixups.dll with x86_64-w64-mingw32-gcc
+```
+
+两件事同时得到解释：
+
+1. **本地包里的 `api-ms-win-core-synch-l1-2-0.dll` 是扫描「本机 node.exe」造出来的**——打包前的 `kit build` 没有 `win-unpacked` 可扫，
+   就退化成扫一个**不随包发布的替身**。CI 那台机器上那个扫描没有产出这两份前转件，所以它的包里没有。
+   也就是说：这不是「哪台机器的依赖不同」，而是**我们把一个非事实输入的东西放进了包里**。
+2. 同一条路径还会**误伤构建**：`EventSetInformation` 是本机 node.exe 的导入，不是包里任何镜像的导入，
+   却把配方第一步判为失败（`UNCOVERED …` ⇒ exit 1）。CI 上没触发，只是因为那台机器上那个文件不存在/不同。
+
+**应当做的修法**（下一步，不在本轮改）：打包前的 `kit build` 不再用替身决定生成物——把它降级为
+「只检查、不产出」（或彻底由 afterPack 那一次扫描产出，反正 20-build/0004 已经按包内事实重建），
+并把「扫描对象不是发布物」这一状态写进日志与退出码语义。这样：
+包里只有按事实生成的前转件；两台机器的包内容应当一致；配方不会因宿主 node 的版本而红。
+
+判据影响：这不是产品缺陷（多出的文件无人引用，门禁全绿；缺它的 CI 包也全绿），
+但它是**可复现性与「按事实生成」原则的违背**，属于本项目要吸收的缺口。

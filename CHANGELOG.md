@@ -14,7 +14,12 @@
 
 - 真机暴露的两个「非 API」问题已解决：PE 头部的子系统下限（Electron 45 记录 10.0，Win7 直接拒绝加载，
   `tools/win7/subsystem.mjs` 降到 6.1）与主程序对 13 个 Win7 不存在的 kernel32 函数的静态导入
-  （`tools/win7/shimimports.mjs` 做导入描述符拆分，把它们移到 `win7fixups.dll`，并在 C 里实现）。
+  （`tools/win7/shimimports.mjs` 把请求它们的 import descriptor **改归属**到 `win7fixups.dll` ——
+   描述符的 Name 改指一个字符串，数组、地址、槽位置一字不动：代码通过 IAT 里的固定地址调用，
+   搬动或拆分这些数组会改变调用点够到的函数（在内置 shell 运行时上实测：逐字节一致的导入目录换个地址，
+   镜像就拒绝加载）。缺失的原语由 `compat/src/win7fixups.c` 实现，同一条描述符里的其余名字由 `make kit`
+   **按包内实际导入生成转发导出**，每个转发目标都对照真实 6.1 导出表校验；按序号导入的描述符不能改归属，
+   走 `win7 relink` 的原位改名（`ws2_32!GetAddrInfoExCancel`）。
 - 许可证：**MITNC-1.0（MIT + NO CLAUDE）** —— MIT 式条款对所有人开放，Anthropic, PBC 及其关联方、
   人员、爬虫与训练/评测管线不获得任何权利；上游代码仍按其自身 MIT 许可，范围写清在
   `LICENSE`、`README`、`SECURITY.md`。

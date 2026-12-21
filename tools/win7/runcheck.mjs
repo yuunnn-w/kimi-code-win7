@@ -11,6 +11,7 @@
 // print what they are expected to print; `alive` probes must still be running after their timeout
 // (a GUI process has nothing to print). Either way, exiting with a loader status code fails.
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fail, log, readJson } from '../lib/fsx.mjs';
@@ -31,7 +32,12 @@ const loaderName = (status) => LOADER_CODES[asUint32(status)] ?? null;
 
 async function probe(image, spec, dir, timeoutMs) {
   const bin = path.join(dir, image);
-  const child = spawn(bin, spec.args ?? [], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // Start it where a program started by the application would be: some other directory. The bundled
+  // shell is spawned by the agent with the user's workspace as cwd, and the Windows loader searches
+  // the cwd too - inheriting the app's own directory would hide a kit that is not staged next to the
+  // executable, which is exactly the failure that matters on the target system.
+  const cwd = spec.cwd === 'app' ? dir : os.tmpdir();
+  const child = spawn(bin, spec.args ?? [], { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', () => {});

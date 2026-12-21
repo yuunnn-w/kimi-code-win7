@@ -41,7 +41,6 @@ import { relinkHandles } from './relink.mjs';
 
 const ALIGN = 16;
 const alignUp = (value, a) => (value + a - 1) & ~(a - 1);
-const DATADIRS = 16;
 
 function headerOffsets(buf) {
   const sig = buf.readUInt32LE(0x3c);
@@ -57,6 +56,7 @@ function headerOffsets(buf) {
     nsec: buf.readUInt16LE(fileHeader + 2),
     sectionTable: optional + buf.readUInt16LE(fileHeader + 16),
     fileAlignment: optional + 36,
+    sizeOfImage: optional + 56,
     dataDirectory: optional + (six4 ? 112 : 96),
     importDir: optional + (six4 ? 112 : 96) + 8,
   };
@@ -81,10 +81,6 @@ function sections(buf, ho) {
 function sectionHoldingRva(secs, rva) {
   return secs.find((s) => rva >= s.va && rva < s.va + Math.max(s.virtualSize, s.rawSize)) ?? null;
 }
-function sectionCoveringOffset(secs, fileOffset) {
-  return secs.find((s) => s.raw > 0 && fileOffset >= s.raw && fileOffset < s.raw + s.rawSize) ?? null;
-}
-
 /** Read one import directory: descriptors with their tables and every name/ordinal they resolve. */
 function readDescriptors(pe, buf, ho, rva, size) {
   const tsize = ho.six4 ? 8 : 4;
@@ -109,63 +105,29 @@ function readDescriptors(pe, buf, ho, rva, size) {
 }
 
 /**
- * File ranges we must not touch: the headers and section table, everything any data directory
- * describes, everything the import tables themselves reach, and every base-relocation target.
+ * Space we may write a module name into: the file-backed tail of a section that is **past its
+ * VirtualSize**. Those bytes are not part of the process image at all today - the loader stops at
+ * VirtualSize and zero-fills the rest of the page - so nothing in the image can be reading them, and
+ * claiming them (raising VirtualSize, never past the next section's RVA) cannot corrupt anything.
+ * Anything inside a section's live range is off limits: an MSVC image's `.rdata` is dense, and a hole
+ * between two import structures is still somebody's data. Measured: a name string placed in such a
+ * hole made the packaged app stop at a breakpoint in its own startup, while the same image with only
+ * the import re-attribution applied ran fine.
  */
-function usedRanges(pe, buf, ho, descriptors) {
-  const ranges = [];
-  const add = (start, end) => { if (end > start) ranges.push([start, end]); };
-  add(0, ho.sectionTable + ho.nsec * 40);
-  for (let i = 0; i < DATADIRS; i += 1) {
-    const rva = buf.readUInt32LE(ho.dataDirectory + i * 8);
-    const size = buf.readUInt32LE(ho.dataDirectory + i * 8 + 4);
-    if (!rva || !size) continue;
-    add(pe.rvaToOffset(rva), pe.rvaToOffset(rva) + size);
+function findSafeSlot(buf, ho, secs, size) {
+  const byVa = [...secs].sort((a, b) => a.va - b.va);
+  for (let i = 0; i < byVa.length; i += 1) {
+    const s = byVa[i];
+    if (!s.raw || !s.rawSize) continue;
+    const cap = i + 1 < byVa.length ? byVa[i + 1].va - s.va : buf.readUInt32LE(ho.sizeOfImage) - s.va;
+    const reach = Math.min(s.rawSize, Math.max(cap, 0));
+    const free = reach - s.virtualSize;
+    if (free < size) continue;
+    const at = s.raw + s.virtualSize;
+    if (buf.subarray(at, at + size).some((byte) => byte !== 0)) continue;
+    return { at, section: s, virtualSize: s.virtualSize + size };
   }
-  const walk = (ds, size, nameAt, iltAt, iatAt) => {
-    for (const d of ds) {
-      add(d[nameAt], d[nameAt] + Buffer.byteLength(d.dll, 'latin1') + 1);
-      const tsize = ho.six4 ? 8 : 4;
-      for (const base of [d[iltAt], d[iatAt]]) if (base) add(pe.rvaToOffset(base), pe.rvaToOffset(base) + (d.thunks.length + 1) * tsize);
-      for (const t of d.thunks) if (t.byNameAt !== undefined) add(t.byNameAt, t.byNameAt + 2 + Buffer.byteLength(t.name, 'latin1') + 1);
-    }
-  };
-  walk(descriptors.imports, 20, 'nameRva', 'iltRva', 'iatRva');
-  walk(descriptors.delay, 32, 'nameRva', 'iltRva', 'iatRva');
-  const relocRva = buf.readUInt32LE(ho.dataDirectory + 5 * 8);
-  const relocSize = buf.readUInt32LE(ho.dataDirectory + 5 * 8 + 4);
-  if (relocRva && relocSize) {
-    let p = pe.rvaToOffset(relocRva);
-    const end = p + relocSize;
-    while (p + 8 <= end) {
-      const page = buf.readUInt32LE(p);
-      const block = buf.readUInt32LE(p + 4);
-      if (block < 8) break;
-      for (let i = 0; i < (block - 8) / 2; i += 1) {
-        const entry = buf.readUInt16LE(p + 8 + i * 2);
-        if (entry >> 12 === 0) continue;
-        add(pe.rvaToOffset(page + (entry & 0xfff)), pe.rvaToOffset(page + (entry & 0xfff)) + 2);
-      }
-      p += block;
-    }
-  }
-  return ranges.sort((a, b) => a[0] - b[0]);
-}
-
-/** The first free range of `size` bytes inside the file data of the section that holds `at`. */
-function findGap(secs, used, at, size) {
-  const own = sectionCoveringOffset(secs, at);
-  if (!own || own.raw === 0) return null;
-  const lo = own.raw;
-  const hi = own.raw + own.rawSize;
-  let cursor = lo;
-  for (const [start, end] of used) {
-    if (end <= cursor) continue;
-    if (start >= hi) break;
-    if (start - cursor >= size) return cursor;
-    cursor = Math.max(cursor, end);
-  }
-  return hi - cursor >= size ? cursor : null;
+  return null;
 }
 
 export async function shimImage(file, shims, options = {}) {
@@ -210,22 +172,20 @@ export async function shimImage(file, shims, options = {}) {
   // One string for our module, placed in dead space of the section that holds the import tables.
   const kitName = `${hits[0].plan.target}.dll`;
   const secs = sections(buf, ho);
-  const gap = findGap(secs, usedRanges(pe, buf, ho, descriptors), pe.rvaToOffset(importRva), Buffer.byteLength(kitName, 'latin1') + 1);
-  if (gap === null) return { file, changed: 0, skipped, reason: `no dead range in the section holding the imports (${kitName} needs ${kitName.length + 1} bytes)` };
+  const slot = findSafeSlot(buf, ho, secs, Buffer.byteLength(kitName, 'latin1') + 1);
+  if (!slot) return { file, changed: 0, skipped, reason: `no claimable section tail for ${kitName} (${kitName.length + 1} bytes of unmapped zero space needed)` };
 
   if (options.dryRun) return { file, changed: 0, dryRun: true, targets, skipped, forwards: forwardsOf(hits), reason: 'dry run' };
 
-  Buffer.from(`${kitName}\0`, 'latin1').copy(buf, gap);
-  const nameRva = (own) => own.va + (gap - own.raw);
-  const own = sectionCoveringOffset(secs, gap);
+  Buffer.from(`${kitName}\0`, 'latin1').copy(buf, slot.at);
+  // Declare the claimed bytes as part of the section: they were file-backed but unmapped padding,
+  // and the name has to be inside the image for the loader to read it.
+  buf.writeUInt32LE(alignUp(slot.virtualSize, 8), slot.section.headerOffset + 8);
+  const nameRva = slot.section.va + (slot.at - slot.section.raw);
   for (const h of hits) {
     const d = descriptors.imports.find((x) => x.dll === h.dll);
-    buf.writeUInt32LE(nameRva(own), d.descAt + 12);
+    buf.writeUInt32LE(nameRva, d.descAt + 12);
   }
-  // The string may sit past a section's VirtualSize but inside its file data, which is what the
-  // loader copies; declare it so the range is part of the section rather than an accident.
-  const vaEnd = gap + Buffer.byteLength(kitName, 'latin1') + 1 - own.raw;
-  if (vaEnd > own.virtualSize && vaEnd <= own.rawSize) buf.writeUInt32LE(alignUp(vaEnd, 8), own.headerOffset + 8);
   await writeFile(file, buf);
 
   // --- re-read and compare, slot by slot --------------------------------------------------------

@@ -1,4 +1,4 @@
-From 34a53445e956f255338ed9d398fede4cff28b9ef Mon Sep 17 00:00:00 2001
+From 46fa4de123e357b554bf46bab3999afe26315f18 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 00:16:50 +0800
 Subject: [PATCH 8/8] 20-build/0004: stage the shell modules upstream's package
@@ -15,20 +15,21 @@ import rewrites happen, which also puts the added modules under the same gates.
 
 The kit is rebuilt here too: re-attributing a whole import descriptor makes win7fixups.dll answer for every name that descriptor imports, and its export table can only be generated from the images that are actually in the package. The DLLs staged by `make kit` before packaging cannot know them, so afterPack builds the kit against appOutDir and re-stages the files next to the exe.
 
+Re-staging is not one directory: the loader searches the directory of the executable being started, so the bundled shell needs the kit next to bash.exe as well. Measured - the packaged bash.exe resolves msys-2.0.dll import of win7fixups.dll only while the current directory happens to be the app root, and fails with STATUS_DLL_NOT_FOUND from anywhere else, which is how the agent runs a shell command.
 Upstream: not-required
 Topic: 20-build
 Risk: low
 Anchors: apps/desktop/electron-builder.config.cjs#prepareImagesForWindows7
 Verified: 2026-12-22 9d2c7ea
 ---
- apps/desktop/electron-builder.config.cjs | 16 ++++++++++++++++
- 1 file changed, 16 insertions(+)
+ apps/desktop/electron-builder.config.cjs | 29 ++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index 6313398..bfe9a68 100644
+index 6313398..2bdd554 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
-@@ -112,9 +112,25 @@ async function prepareImagesForWindows7(context) {
+@@ -112,9 +112,38 @@ async function prepareImagesForWindows7(context) {
    if (!root) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_ROOT (run the build through tools/build/run.mjs)');
    const { pathToFileURL } = require('node:url');
    const load = async (name) => import(pathToFileURL(require('node:path').join(root, 'tools/win7', name)).href);
@@ -50,7 +51,20 @@ index 6313398..bfe9a68 100644
 +  // by `make kit` before packaging cannot know them; build here and re-stage next to the exe, which
 +  // is the first directory the loader searches.
 +  await (await loadTool('kit/build.mjs')).run({ '--scan': context.appOutDir });
-+  for (const f of fs.readdirSync(win7KitDir)) if (/\.dll$/i.test(f)) fs.copyFileSync(path.join(win7KitDir, f), path.join(context.appOutDir, f));
++  // The kit has to sit next to every image that asks it for a name: the loader searches the directory
++  // of the executable being started, and the current directory is not something the shell tool can
++  // rely on (running the bundled bash.exe from another directory is exactly what fails without this).
++  const kitTargets = [context.appOutDir, path.join(context.appOutDir, 'resources', 'windows-bash', 'usr', 'bin')];
++  const staged = new Set();
++  for (const dir of kitTargets) {
++    if (!fs.existsSync(dir)) continue;
++    for (const f of fs.readdirSync(win7KitDir)) {
++      if (!/\.dll$/i.test(f)) continue;
++      fs.copyFileSync(path.join(win7KitDir, f), path.join(dir, f));
++      staged.add(`${path.relative(context.appOutDir, dir)}/${f}`);
++    }
++  }
++  console.log(`[afterPack] win7 kit re-staged from the packaged import tables: ${staged.size} file(s)`);
    console.log(`[afterPack] win7 images: ${floors.changed} floor(s) lowered, ${imports.changes} import(s) retargeted, ${moved.changed} import(s) moved to the kit`);
  }
  

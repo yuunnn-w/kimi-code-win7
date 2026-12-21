@@ -34,7 +34,7 @@ Makefile           稳定动词；所有实现都在 tools/
 | L1 | 构建期整模块替换（别名） | `overlay/companion/build/{index.mjs,aliases.json,stubs/}` | 上游一个模块整体属于商业功能 |
 | L2 | 叠加文件 | `overlay/**` | 我们自己的代码、配置、脚本 |
 | L3 | 行级补丁 | `patches/` | 上游的注册点/配置点（workspace、build config、打包） |
-| L4 | 二进制与依赖层 | `compat/`（前转件+实现）、`tools/win7/relink.mjs`（导入表重写）、`vendor/`、workspace `overrides` | 预编译 PE、native addon、第三方库 |
+| L4 | 二进制与依赖层 | `compat/`（前转件+实现）、`tools/win7/relink.mjs`（同名模块内换导入名）、`tools/win7/shimimports.mjs`（把整条 import descriptor 改归属到 kit）、`vendor/`、workspace `overrides` | 预编译 PE、native addon、第三方库 |
 
 排序就是优先级：**能用 L0/L1 就不用 L3**。L3 每条都有存在成本（漂移、审阅、回归），
 而 L1 的一条别名规则在上游重写模块内部之后仍然有效。

@@ -131,6 +131,12 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 - pnpm 10 默认不执行依赖的安装脚本。`20-build/0002` 把允许构建的依赖集合显式写进 workspace 配置，
   否则 Electron 二进制 / esbuild / native addon 会静默缺失，故障在打包或首启动时才出现。
 
+- 本机到外网的 TLS 路径不稳定，而且**分工具**：git 与系统 `curl`（schannel）在设置 `HTTP(S)_PROXY=127.0.0.1:7890` 时握手失败
+  （`unexpected eof` / `schannel: failed to receive handshake`），而不设代理时直连正常；node 的 `fetch` 两种情况都能通。
+  因此 `windows-bash deps` 取 msys2 索引与包改用 node `fetch`，并把最近一次取到的索引缓存到 `vendor/downloads/msys2-index.html`
+  （索引只在镜像发新版时变；包仍下载后校验 sha256，并把版本钉进 `vendor/manifest.json`，缓存不会掩盖变化）。
+  复现打包流程时：`env -u http_proxy -u https_proxy ...`（带着代理跑会在 electron-builder 下载 Electron 时断掉）。
+
 ## 尚未验证的部分（必须真机做）
 
 **Electron 45（Chromium 14x）能否在只带上述兼容层的 Win7 上运行**，是本方案唯一的大不确定项，

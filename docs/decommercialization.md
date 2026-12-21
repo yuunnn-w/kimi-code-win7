@@ -34,9 +34,40 @@
 3. **每条别名规则都必须证明自己生效了**：插件在打包时写出替换清单（`dist/edition-applied.json`：
    哪个上游模块、被哪条 import 请求、在哪个 build 里），`make check-bundle` 要求 `aliases.json` 里
    每条规则都出现在清单里。规则不再生效（上游挪了文件、改了引用方式、构建配置没加载插件）会在这里红，
-   而不是让商业面悄悄回到产品里。字符串指纹式的检查试过，结论是不可靠：`limit5h`、`www.kimi.ai`
-   这类串同样出现在 API schema 与站点配置里，命中的不是被替换的模块。
+   而不是让商业面悄悄回到产品里。字符串指纹式的检查试过，结论是不可靠：**作为发现手段**不可靠——
+   `limit5h`、`www.kimi.ai` 这类串同样出现在 API schema 与站点配置里，命中的不是被替换的模块
+   （今天的实测正是这样：`limit5h` 在主进程里仍然存在，来自我们没有替换的包）。
+   但**作为回归断言**可用，前提是先在一次通过全部门禁的构建上测出该串确实消失、且它是被替换模块独有的
+   （日志文本与属性名不会被 minify 改掉，例如 `telemetry wired (cloud appender)`、`startPeriodicFlush`）。
+   这类断言放在 `config/package-assertions.json`，由 `make package-check` 读**发布物本身**（asar 与
+   `resources/desktop-dist`），不是读构建目录。
 4. **stub 用结构类型，不 import 上游类型**：上游的 `ManagedQuota` 形状变化不会让社区版编译失败。
+
+## 剩下四面：落点测绘（**只是测绘，不是已完成**）
+
+方法先固定：`node tools/cli.mjs audit --edition --report-only` 写 `reports/edition-surface.json`，
+按 signal 把命中文件归因到目录。别把命中数抄进任何文档（同一次构建在不同机器上是 249/251 个 PE 这种量级的差别），
+权威值永远是那份 JSON。这一步存在的理由：上次按包名 `@moonshot-ai/kimi-telemetry` 加别名，stub 面校验通过，
+但真实构建里没有任何 import 走它——那个包只被 CLI 用。**先测绘，再动手。**
+
+- `account-oauth`：`apps/desktop` 只有 5 处命中，全是 `client.getOAuthRegion()`，而那条已经被 `upgrade` 别名覆盖了。
+  真正的 OAuth 会话在 `packages/account` 与 `agent-core-v2`：它是**登录与取 access token 的机制**，不是商业界面。
+  所以 desktop 上没有可替换的「商业账号 UI」；要关的是订阅/套餐语义（已关）。如果本版连 Kimi 账号登录也要去掉，
+  少的是「不用自己配 provider 就能用」这条能力——那是产品决定，不该由补丁替用户做。当前状态：declared。
+- `business-membership`：命中集中在 `apps/vscode`、`apps/kimi-code`、`packages/account`；`apps/desktop` 只有 5 处，
+  即 `components/BusinessMembershipRevokedDialog.vue` 与 App.vue 挂载它的地方。可做的机制是 L1 替换那个 .vue
+  （保持 props/emits 面一致），它就不出现；**不动** `packages/account`——那是服务端错误语义（API 返回里就有），
+  替换它等于伪造协议。当前状态：declared。
+- `feedback-survey`：renderer 侧是一族组件（`components/feedback/{GlobalFeedbackDialog,TurnFeedback*,FeedbackGuideLink}.vue`、
+  `composables/useDesktopFeedback.ts`、App.vue 里的菜单项）。可见性其实**已经由数据决定**：`hostsStore().supportsFeedback(host)`。
+  真正的上传在 `packages/account/src/managed-feedback-upload.ts`，只被 `packages/account/src/index.ts` 的 barrel 引用。
+  `main/server/feedback-proxy.ts` 只是 PAC 代理解析，不是开关（查过，别再试这条）。
+  结论：只替换 leaf 模块会留下「按了没反应」的按钮；要做对，得让本地 host 不宣告这个能力。当前状态：declared。
+- `remote-control`：入口是 `apps/desktop/src/renderer/lib/settingsTabs.ts`（纯数据模块：`SETTINGS_TABS` +
+  `visibleSettingsTabs()`），这是干净的 L1 目标。relay 地址来自账号配置
+  （`packages/remote-control/src/remote-control.ts` 里 `resolveRemoteControlRelayOrigin(process.env, auth.relayOrigin)`），
+  没有该服务就不成立；默认是关的（`main/app/ui-state.ts`：`restoreEnabled: state.remoteControlRestoreEnabled === true`，
+  缺省 false）。但只去掉入口会把 mobile 那组组件留在 bundle 里，不叫关完。当前状态：declared。
 
 ## 尚未做的判断（需要你确认）
 

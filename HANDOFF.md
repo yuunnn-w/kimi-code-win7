@@ -638,3 +638,16 @@ electron-builder …` —— electron-builder 在 CI 环境里**隐式尝试发�
 
 另外：`release upload`（task `bash-yoojqnfb`）已删除旧资产、正在上传新包（148,632,991 字节）；
 在它确认之前 **release 上没有资产** —— 不要把此刻当成「已发布」。
+
+## 1v. 节点 2026-12-22 02:4x：Release v0.1.0 现在是「含全部修复的包 + 生成的正文」
+
+- `release upload` 成功并自核对：资产 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`
+  size=148,632,911、state=uploaded；这份产物来自含 `00-edition/0004` 的 pkg16 构建（门禁全绿，见 verdict 的 02:3x 节）。
+- `release prepare --version 0.1.0` + `gh release edit --notes-file dist/release-notes.md` 已执行：
+  标题为生成值（不再手写），正文来自以「当前结论」开头的 verdict（分开列出真机已验证 / 静态已证 / 仅构建主机复现 / 未复测）。
+- 待处理（下一轮）：
+  1. CI run `50867832775` 的 `app` job 重跑结果：若仍停在 `searching for node modules` 无错误文本，
+     就按 §1u 把 electron-builder 的**隐式发布**关掉。落点：我们 patch 的 `win:` 分支里 `publish: null`
+     （属于 `20-build/0001`，需要 `git commit --fixup` + `rebase --autosquash` 改到那条补丁里，
+     不要在 0005 上凑）。同时这也避免 CI 与我们本地的 `release upload` 抢同一个资产名。
+  2. 真机 (2)(3)：`make win7-hostprobe`（挑安装包的问题已修，报告会自动引用当前资产那份）。

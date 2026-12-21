@@ -1113,3 +1113,8 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 `scanDirs` 改了返回形状，漏掉最早的 `--scan` 分支 ⇒ afterPack 调用 `kit build --scan appOutDir` 时 `dirs` 是 undefined ⇒ 打包死于 `Cannot read properties of undefined (reading length)`。
 直接验证该路径已恢复：`kit build --scan <packaged tree>` 重新生成带 722 个 forward 的 `win7fixups.dll`，**不再生成任何 api-set 前转件**。
 正在重跑完整 `build dist`（task bash-ctu5wa74，日志 `.cache/build-dist-advisory2.log`）→ 写清单 `d.json` 并核对那两个名字不在包里、所有门禁保持绿。**在此之前不改结论。**
+
+## 1be. 节点 10:1x：验证完成——「替身输入」已被切断，包内容随之确定
+完整 `build dist`（修好我自己引入的 scanDirs 形状 bug 之后）**exit=0**，全部门禁在同一次运行里保持绿：`package check`（含对装出来的树）、`win7 depends`（真分析器）、**两条 `win7 graph` 链 0 unresolved**、`win7-runcheck: 5/5`、`check-bundle: 4 rule(s), 0 did not fire`。
+清单对照（`package manifest`）：**改动前 7256 个文件 → 现在 7252**，正好少 4 个：`api-ms-win-core-synch-l1-2-0.dll` 与 `bcryptprimitives.dll`（应用根 + `resources/windows-bash/usr/bin/`）不再出现，`grep hits = []`。
+⇒ 上一轮定位的机制被证实并按事实修好：那四个文件确实来自「扫描本机 node.exe」这个非事实输入；现在包里的每一项都由**被打包镜像的导入表**决定。两台机器构建差异的这条成因消除。

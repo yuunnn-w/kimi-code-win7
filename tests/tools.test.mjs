@@ -165,3 +165,32 @@ test('a whole DLL that Win7 lacks also gets a forwarder (bcryptprimitives case)'
   });
   assert.deepEqual(plan, [{ set: 'bcryptprimitives', names: ['ProcessPrng'] }]);
 });
+
+test('the upstream-sync gate encodes both CI rules', async () => {
+  const { decide } = await import('../tools/ci/upstream-gate.mjs');
+  const pin = 'kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea';
+  const newer = 'kimi-code-desktop@1.8.0-canary.20261222034113-abcdefg';
+
+  assert.equal(decide({ newest: pin, pin, headSha: 'a', previous: null }).run, false, 'nothing new upstream');
+  assert.equal(decide({ newest: pin, pin, headSha: 'a', previous: { conclusion: 'failure', headSha: 'a' } }).run, false);
+
+  const allowed = decide({ newest: newer, pin, headSha: 'a', previous: null });
+  assert.equal(allowed.run, true, 'a new upstream release runs');
+  assert.equal(allowed.reason, 'new-upstream-release-available');
+
+  assert.equal(
+    decide({ newest: newer, pin, headSha: 'a', previous: { conclusion: 'failure', headSha: 'a' } }).run,
+    false,
+    'the previous run failed and nothing was committed since',
+  );
+  assert.equal(
+    decide({ newest: newer, pin, headSha: 'b', previous: { conclusion: 'failure', headSha: 'a' } }).run,
+    true,
+    'a new commit re-arms the job',
+  );
+  assert.equal(
+    decide({ newest: newer, pin, headSha: 'b', previous: { conclusion: 'success', headSha: 'b' } }).run,
+    true,
+    'a prior success never suppresses',
+  );
+});

@@ -8,7 +8,8 @@
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { readJson, resolveRepo } from '../lib/fsx.mjs';
+import { resolveRepo } from '../lib/fsx.mjs';
+import { readUpstream } from '../lib/upstream.mjs';
 import { compareTags } from '../upstream/bump.mjs';
 
 const GITHUB_OUTPUT = process.env.GITHUB_OUTPUT;
@@ -55,43 +56,42 @@ export async function previousRun(repository, workflowFile) {
   return prior.length ? { conclusion: prior[0].conclusion, headSha: prior[0].head_sha, createdAt: prior[0].created_at } : null;
 }
 
+/**
+ * The decision, as data: given what upstream has, what we pin, and what the last run did.
+ * Kept separate from the I/O so the two rules can be tested directly.
+ */
+export function decide({ newest, pin, headSha, previous }) {
+  const ahead = compareTags(newest, pin) > 0;
+  if (!ahead) return { run: false, reason: 'no-new-upstream-release', detail: { pin, newest } };
+  if (previous && previous.conclusion !== 'success' && previous.headSha === headSha) {
+    return {
+      run: false,
+      reason: 'previous-run-failed-and-repo-unchanged',
+      detail: { previousConclusion: previous.conclusion, previousRunHead: previous.headSha, headSha },
+    };
+  }
+  return { run: true, reason: 'new-upstream-release-available', detail: { pin, newest } };
+}
+
 export async function run_({ headSha, workflowFile }) {
-  const doc = await readJson(resolveRepo('upstream.json'));
+  const doc = await readUpstream();
   const repository = process.env.GITHUB_REPOSITORY;
-  const decisions = [];
-  const note = (reason, extra = {}) => decisions.push({ reason, ...extra });
-
   const newest = newestUpstreamTag(doc.repository, doc.tracking.refPattern);
-  const ahead = compareTags(newest, doc.tracking.pin) > 0;
-  if (!ahead) {
-    note('no-new-upstream-release', { pin: doc.tracking.pin, newest });
-    return { run: false, newest, pin: doc.tracking.pin, decisions };
-  }
-
-  if (repository && workflowFile) {
-    const prev = await previousRun(repository, workflowFile);
-    if (prev && prev.conclusion !== 'success' && prev.headSha === headSha) {
-      note('previous-run-failed-and-repo-unchanged', {
-        previousConclusion: prev.conclusion, previousRunHead: prev.headSha, headSha,
-      });
-      return { run: false, newest, pin: doc.tracking.pin, decisions };
-    }
-  }
-
-  note('new-upstream-release-available', { pin: doc.tracking.pin, newest });
-  return { run: true, newest, pin: doc.tracking.pin, decisions };
+  const previous = repository && workflowFile ? await previousRun(repository, workflowFile) : null;
+  const decision = decide({ newest, pin: doc.tracking.pin, headSha, previous });
+  return { ...decision, newest, pin: doc.tracking.pin };
 }
 
 async function main() {
   const headSha = process.env.GIT_SHA ?? run('git', ['rev-parse', 'HEAD'], { cwd: resolveRepo('.') }).stdout.trim();
   const workflowFile = process.env.WORKFLOW_NAME ?? 'upstream-sync.yml';
   const result = await run_({ headSha, workflowFile });
-  for (const d of result.decisions) console.log(`gate: ${d.reason}${d.pin ? ` (pin=${d.pin})` : ''}${d.newest ? ` newest=${d.newest}` : ''}${d.previousConclusion ? ` last=${d.previousConclusion}@${d.previousRunHead?.slice(0, 7)}` : ''}`);
+  console.log(`gate: ${result.reason}${result.detail?.previousConclusion ? ` (last ${result.detail.previousConclusion} on ${String(result.detail.previousRunHead).slice(0, 7)})` : ''} pin=${result.pin} newest=${result.newest}`);
   out({
     run: result.run ? 'true' : 'false',
     upstream_tag: result.newest,
     current_pin: result.pin,
-    reason: result.decisions.map((d) => d.reason).join(','),
+    reason: result.reason,
   });
   return result;
 }

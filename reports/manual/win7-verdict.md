@@ -1,4 +1,28 @@
-# Windows 7 真机结论（2026-12-21，host: azusa@192.168.0.107, 6.1.7601 x64）
+# Windows 7 结论（当前状态在最前；下面是按时间的测量记录）
+
+## 当前结论（2026-12-22 02:1x）
+
+**还没有「在 Windows 7 上可用」的结论。** 有结论的是这些：
+
+| 命题 | 状态 |
+| --- | --- |
+| 安装包能装进 Win7（NSIS 静默安装） | **真机已验证**（旧包，`installer_exit=0`） |
+| 兼容层在 Win7 上工作（api-set 按路径解析、地址等待与单调时钟语义） | **真机已验证**（旧包，`kit-smoke`/`win7-exitcode` PASS） |
+| 内置 shell 的辅助工具在 Win7 上可用（ls/grep/sed/tar/which/cygpath/cat） | **真机已验证**（旧包） |
+| 内置 shell 的 `bash.exe` 在 Win7 上可用 | **未复测**：当时是 0xC0000139（缺三个原语）。现在这两条描述符改归属到 kit 并由生成的前转件补足；构建主机上 bash 真的运行（`win7 runcheck` PASS） |
+| 应用在 Win7 上能启动 | **未复测**：当时是 0xC0000005。见下方撤回说明；构建主机上现在能启动并保持运行 |
+| 导入链在 Win7 上可满足 | **静态已证**：`win7 graph`（主门禁，含前转件跟踪）对主程序与 shell 两条链、不带任何豁免 → 0 unresolved；`win7 depends` 258 个 0 failing |
+
+**撤回的判断**：本文 2026-12-21 那次写的「因此当前结论：Electron 45（Chromium 14x）在 Windows 7 上不能运行」
+不成立，不能作为依据。那时用的包带两处我们自己的缺陷：(1) 导入改写会搬动 ImportAddressTable（改变调用点够到的函数），
+(2) kit 的实现会在新系统上顶替系统实现。两处都已修，并在构建主机上给出对照实验：只前转不实现的模块 → 主程序正常启动；
+当前完整流水线 → `win7 runcheck` 2/2。所以 ADR-0004 的第 1 档**没有被证伪**，也没被证实 —— 需要真机复测现在的包。
+
+阻塞项：真机（192.168.0.107）当时关机。开机后 `make win7-hostprobe` 会跑 shell/start/launch/events/collect
+（含 WER LocalDumps、故障模块与 dump 列表），结果写进本文件的新小节。
+
+---
+
 
 由 `make win7-hostprobe`（`tests/smoke/win7/probe.cmd`）采集，原始输出在 `reports/manual/win7-hostprobe-*.md`。
 

@@ -1025,3 +1025,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - `release upload` 现在报告 local==published（同一份字节已放进 `dist/`）；release 正文用真实产物重新生成。
 - install-check 的字节比对改成只在 `--against <dir>` 时才是断言，对外来产物只记 note（否则「验证 CI 发出去的东西」会被误判成失败）。
 - **待查（有数字，无结论）**：同一配方两台机器的产物不同：CI 的 `app.asar.unpacked` 266 文件/24,379,206 B vs 本地 190/8,734,721；本地树根多两个前转 DLL；`win7fixups.dll` 差 44 B、主 exe 差 512 B。两棵树都过全部门禁。下一步：同一棵 `work/` 连跑两次 `build dist`，用 `.cache/tree-diff.mjs` 比对两次树，先分离「机器差异」与「流水线不确定性」。
+
+在跑（后台，task bash-muefy6dz）：同一棵 work/ 连跑第二次 `build dist`（日志 `.cache/build-dist-repeat.log`）。第一次的树已快照到 `.cache/tree-a`，跑完会快照 `.cache/tree-b`，然后 `.cache/tree-diff.mjs` 比对两次。**判据**：若两次完全一致 ⇒ CI/本地差异来自机器的依赖图（node_modules 里的 prebuild 变体），不是流水线不确定；若不一致 ⇒ 我们的步骤有非确定性，必须钉住（尤其 `win7fixups.dll` 与 asar.unpacked 的文件集合）。这条是 1at 里那两个可复现性问题的下一步。

@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fail, log, resolveRepo, timestamp } from '../lib/fsx.mjs';
-import { REPORTS_DIR } from '../lib/paths.mjs';
+import { REPORTS_DIR, WORK_DIR } from '../lib/paths.mjs';
 
 const HOST = process.env.WIN7_HOST ?? 'azusa@192.168.0.107';
 const DEST = process.env.WIN7_DEST ?? 'D:\\Code\\kimi-code-win7';
@@ -110,9 +110,19 @@ function kitFiles() {
   return smoke ? [...wanted, smoke] : wanted;
 }
 
+/**
+ * The installer to test: the newest one this repository produced - in dist/ or straight from the
+ * package build. Taking "the first name that matches" tested a stale artifact after a rebuild, and a
+ * real-machine result only means something if it says which bytes were run: the report names the
+ * file, so the file has to be the current one.
+ */
 function findInstaller() {
-  const dir = resolveRepo('dist');
-  if (!existsSync(dir)) return null;
-  const names = readdirSync(dir).filter((f) => /-win-x64\.exe$/.test(f));
-  return names.length ? path.join(dir, names[0]) : null;
+  const dirs = [resolveRepo('dist'), path.join(WORK_DIR, 'apps', 'desktop', 'dist-app')];
+  const found = [];
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) if (/-win-x64\.exe$/.test(f)) found.push(path.join(dir, f));
+  }
+  found.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  return found[0] ?? null;
 }

@@ -87,6 +87,9 @@ bundled shell), `win7 runcheck`, which starts the images this project rewrites, 
 which reads the shipped artifact itself — `resources/app.asar` through our own asar reader, plus the
 packed renderer — and asserts the UI document, the main entry and the compat DLL are there, the
 commercial update feed is not, and the fingerprints of replaced modules did not survive.
+`package install-check` goes one step further: it runs the installer silently into a scratch
+directory, re-asserts against the tree it produced, and uninstalls. The deliverable is the `.exe`
+a user double-clicks, not the directory electron-builder assembled.
 `runcheck` cannot see a missing UI: on 2026-12-22 it passed for an installer whose archive held
 4463 entries and no HTML, because upstream's packaging script (`dist:prebuilt-renderer`) only packs
 a renderer it was given. That gap is why the recipe builds the renderer and why the content gate exists.

@@ -6,32 +6,16 @@
 // direct, and a 148 MB upload that dies at minute eight leaves a release with no asset and no clear
 // error. node's fetch follows HTTP(S)_PROXY, streams the file, and reports the status, so the upload is
 // a step of the build instead of a hand-run command that may or may not have worked.
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
-import { DIST_DIR } from '../lib/paths.mjs';
+import { findArtifact } from '../lib/artifact.mjs';
 
-/** newest dist artifact matching this version, whatever upstream version it was built against */
-function newestArtifact(version) {
-  const pattern = new RegExp(`^kimi-code-win7-${version.replace(/\./g, '\\.')}\\+upstream-.*-win-x64\\.exe$`);
-  // Two places, in the order `release prepare` already looks: the copied-out artifact under dist/,
-  // and the one electron-builder just wrote. CI has only the second — a publish step that looked in
-  // dist/ alone reports "no artifact" on a runner that built the thing three steps earlier.
-  const searchDirs = [DIST_DIR, resolveRepo('work', 'apps', 'desktop', 'dist-app')];
-  const found = [];
-  for (const dir of searchDirs) {
-    try {
-      for (const f of readdirSync(dir)) if (pattern.test(f)) found.push(path.join(dir, f));
-    } catch {
-      /* that place does not exist here */
-    }
-  }
-  found.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  return found[0] ?? null;
-}
+// Where the artifact is lives in tools/lib/artifact.mjs - the same answer the install check uses, so
+// "what we published" and "what we verified by installing" can never be two different files.
 
 /** owner/name from the origin remote - the release we publish to is the one this checkout pushes to. */
 function repoFromRemote() {
@@ -72,7 +56,7 @@ export async function run(argv) {
   // command gets wrong. Find it instead: the newest matching file under dist/.
   const wanted = argv['--file']
     ? path.resolve(argv['--file'])
-    : newestArtifact(version);
+    : findArtifact(version);
   if (!wanted || !statSyncSafe(wanted)) fail(`no artifact for ${version} under dist/ - build the package first, or pass --file`);
   const name = wanted;
 

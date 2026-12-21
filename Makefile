@@ -32,6 +32,7 @@ help:
 	@echo "make build-dist      跑 config/build.json 的 dist 配方"
 	@echo "make gate            用 YY.Depends.Analyzer 检查产物是否 Win7-clean"
 	@echo "make package-check   读打包后的 app.asar，断言「装进去的就是我们要发的」"
+	@echo "make package-install-check 跑一次真正的安装，再断言装出来的东西"
 	@echo "make vendor          下载并校验第三方构建工件（sha256）"
 	@echo "make clean           删除所有生成物（不动 upstream.json/patches/overlay）"
 
@@ -100,6 +101,9 @@ typecheck:
 build-dist:
 	$(CLI) build dist
 
+package-install-check:
+	$(CLI) package install-check
+
 package-check:
 	$(CLI) package check --dir work/apps/desktop/dist-app/win-unpacked
 
@@ -154,4 +158,4 @@ test:
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor package-check sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload
+.PHONY: help doctor package-check package-install-check sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload

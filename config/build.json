@@ -187,6 +187,16 @@
         "cmd": [
           "node",
           "tools/cli.mjs",
+          "package",
+          "install-check"
+        ],
+        "note": "the deliverable is the installer, not win-unpacked: run it silently, then re-assert against the tree it produced"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
           "win7",
           "imports",
           "--dir",
@@ -303,6 +313,16 @@
           "work/apps/desktop/dist-app/win-unpacked"
         ],
         "note": "content, not just loadability: the PE gates prove the binaries can load on Win7, this proves the application inside them has a UI and no commercial update feed"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "package",
+          "install-check"
+        ],
+        "note": "the deliverable is the installer, not win-unpacked: run it silently, then re-assert against the tree it produced"
       },
       {
         "cwd": ".",

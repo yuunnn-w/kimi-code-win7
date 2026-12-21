@@ -72,6 +72,8 @@ reports/ ◀── tools/audit + tools/win7（清单与门禁）
    装出来的应用却没有窗口（2026-12-22 真实发生过，是 `edition check-bundle` 报两条规则未触发才暴露的）。
 9. **对发布物的断言读发布物本身**：`package check` 用自己的 asar 读取器打开 `resources/app.asar`，断言 UI 文档、
    主进程入口、两处兼容层 DLL 都在，商业更新渠道文件不在，并在打包好的字节里搜索被替换模块的指纹（`startPeriodicFlush` 等）。
+   `package install-check` 更进一步：**静默跑一次真正的安装包**，再对装出来的目录树跑同一套断言（并核对装出来的可执行文件
+   与构建出来的字节大小一致），最后卸载。理由与第 8 条同源——交付物是那个 .exe，不是 `win-unpacked/`。
    `reports/` 与构建目录只证明「我们要求过」，不证明「发出去的是这个」。断言清单在 `config/package-assertions.json`（数据）。
 
 ## 明确不要做的事

@@ -36,6 +36,9 @@ export async function gather(version) {
   const kit = (await exists(path.join(COMPAT_DIR, 'out', 'manifest.json'))) ? await readJson(path.join(COMPAT_DIR, 'out', 'manifest.json')) : null;
   const edition = await readJson(resolveRepo('overlay', 'companion', 'edition', 'edition.json'));
   const surfaces = (await readJson(resolveRepo('config', 'edition-surface.json'))).signals;
+  const applied = (await exists(resolveRepo('dist', 'edition-applied.json')))
+    ? await readJson(resolveRepo('dist', 'edition-applied.json'))
+    : null;
   const gates = {
     imports: (await exists(path.join(REPORTS_DIR, 'win7-imports.json'))) ? await readJson(path.join(REPORTS_DIR, 'win7-imports.json')) : null,
     depends: (await exists(path.join(REPORTS_DIR, 'win7-depends.json'))) ? await readJson(path.join(REPORTS_DIR, 'win7-depends.json')) : null,
@@ -56,6 +59,7 @@ export async function gather(version) {
   return {
     version: version ?? rootPkg.version,
     upstream: { repository: doc.repository, tag: doc.tracking.pin, commit: doc.tracking.commit, version: upstreamVersionOf(doc.tracking.pin) },
+    appliedEdition: applied ? { id: applied.edition, rules: (applied.substitutions ?? []).map((x) => x.upstreamPath) } : null,
     edition: { id: edition.id, featuresOff: Object.entries(edition.features).filter(([, v]) => v === false).map(([k]) => k) },
     surfaces,
     gates,

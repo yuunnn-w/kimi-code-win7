@@ -40,7 +40,7 @@
    **`check-bundle: 4 rule(s), 0 did not fire`**。之前那次「绿」是假的：配方在内部 `win7 depends` 处 exit 1，
    而 `exit "${PIPESTATUS[0]}"` 在 PowerShell 下展开成空串把失败吞掉了；修法是 `vendor fetch` 前置 + `shell: bash` +
    删掉与配方重复的独立 `win7 depends`。发布步骤此前两次失败也都是我方的写法问题（bash 的 `VERSION=$(…)`；产物只从 `dist/` 找）。
-   **现在挂在 v0.1.0 的资产是 CI 那次构建的产物**：151,187,685 字节，`sha256:3a4400e00eaf16a52ab16aeaf36962e9ebfc469acc3db4f248c60c07d9ea24cc`，
+   **09:0x 时挂在 v0.1.0 的是 CI 那次构建的产物**（151,187,685 字节，已被 10:2x 的修正构建取代，见 1be 节）：`sha256:3a4400e00eaf16a52ab16aeaf36962e9ebfc469acc3db4f248c60c07d9ea24cc`，
    `state=uploaded`（它在自己那次构建上通过了上面所有门禁，包括 content 与 runcheck）。
    它与工作站那份大小不同（+2.5 MB），原因未查——要测**发出去的这一份**时应先把它取回本机（`gh run download 50893325430 -n win7-installer`
    或 release 资产），而不是用本地那份代替；这条已写进下一步。

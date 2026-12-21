@@ -1067,3 +1067,23 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 （07:4x 更新）run 50901217155 仍在跑：series success；app 的 `build install` 在这台 runner 上花了 >30 分钟（异常慢但没卡死），现在在 `build the installer`。这条 run 的**唯一目的**是取回 CI 的 `reports/package-manifest.json`（artifact 名 `win7-installer`）做文件级对照；判据 (4) 的「CI 全绿」已经由 50893325430 + transcript 证过，不因这条未结束而回退。真机仍关机。
 
 （08:2x 补充）那个「谁引用两个 api-set 前转件」的疑问已基本闭合：**当前树里没有任何镜像引用它们**（`win7 imports` 新增的 `absentImporters` 归因为空，`win7-shimimports.json` 也没有），所以本地 `win-unpacked` 里的那两份是早期流水线留下的**残留文件**，不是产物；CI 那份没有它们且全套门禁绿。方法论已记：`win-unpacked` 会被反复读写，**门禁只应对一次干净构建树下结论**。`default_app.asar`/`version` 为何只在本地仍未查（不影响发布物）。提交 `af02f2f`。
+
+
+## 1az. 节点 08:5x：「多余前转件」从猜测变成定位到的机制，并已修（补丁 20-build/0007）
+
+原因**不是**残留，而是两条规则把同一个目录做了两次：`20-build/0001` 在打包前把 `compat/out/*.dll` **整份**拷进包
+（`extraFiles`），而 `20-build/0004` 的 afterPack 又会按**包内真实导入表**重新生成并铺放 kit。
+前者拷贝的是「上一次扫描恰好留下的东西」：增量机器上多出两份**已无人引用**的 api-set 前转件；
+干净 CI 上那次扫描还不存在，所以 CI 的包没有它们——这正是清单对照看到的差异。
+判据来自正式工具：新加的 `win7 imports` 归因显示当前树里没有任何文件引用那两个模块，`win7-shimimports.json` 里也没有它们。
+
+- 已加补丁 `patches/20-build/0007-stage-the-kit-only-from-the-packaged-import-tables.patch`（series 12 条），
+  去掉打包前的整份拷贝，只保留 afterPack 按事实铺放。`work prepare` 12/12 干净应用，`make check` 7/7。
+- **正在验证**：完整 `build dist`（日志 `.cache/build-dist-noextrafiles.log`）→ 写清单 `.cache/manifests/c.json`
+  → grep `api-ms-win-core-synth|bcryptprimitives` 应当不再出现，且所有门禁保持绿。
+  补丁的 `Verified:` trailer 现在写的是 pending；**验证结果回来之前不改任何结论**。
+- 流程教训（值得写进 `patches/README.md`，还没写）：
+  1) 在 work/ 里手工 commit 会触发上游 husky 的 `check-comments.mjs`（禁 JS 注释），而 `git am` 不触发 ⇒ 需要 `--no-verify`；
+  2) `make reroll` 要求先在 `patches/series` 列出新条目才会写出新补丁；
+  3) `work prepare` 会把 work/ 重建，**未回写的手工 commit 会丢**——先 reroll/写补丁，再重建。
+- 另外：在同一个 Bash 调用里用 `&` 起后台任务会干扰后续命令（我第一次 `git add` 因此失败）；要后台就用工具的 run_in_background。

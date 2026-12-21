@@ -61,7 +61,13 @@ jobs:
       - run: node tools/cli.mjs work prepare
       - run: node tools/cli.mjs lockfile use   # install the same graph that was verified
       - run: node tools/cli.mjs build install
-      - run: node tools/cli.mjs build dist
+      - name: build the installer
+        env:
+          # The last two app-job runs stopped inside electron packaging with no error text at all.
+          # Asking for its debug log is how a silent stop becomes a diagnosable one - the gate
+          # itself stays strict (this step still fails the job).
+          DEBUG: electron-builder
+        run: node tools/cli.mjs build dist
       - run: node tools/cli.mjs win7 depends --dir work/apps/desktop/dist-app/win-unpacked
       - uses: actions/upload-artifact@v4
         with:

@@ -1,375 +1,278 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
-// `make win7-shimimports` — move imports of functions a Windows version does not export over to a
-// DLL that does, by rewriting the image's import directory.
+// `make win7-shimimports` — satisfy imports of functions a Windows version does not export, by
+// re-attributing the import that asks for them to a module that does.
 //
-// `win7-relink` handles the easy case (the replacement exists in the same system DLL, so the name
-// can be substituted in place). The harder case is an import of a function that exists nowhere on
-// that OS: the only fix for a prebuilt image is to re-attribute the import to our own module, which
-// means splitting an import descriptor — one descriptor names exactly one DLL.
+// `win7-relink` handles the easy case: the replacement exists in the same system DLL, so the imported
+// name can be substituted in place. The harder case is a name that exists nowhere on that OS: the
+// loader looks it up inside the module the descriptor names, and no DLL placed next to the exe can
+// change that. The fix is to change which module the descriptor names.
 //
-// Placement, in order of preference:
-//   1. the slack after the existing import structures inside the same section (most MSVC/Chromium
-//      images have hundreds of KB there);
-//   2. otherwise a new section appended to the image — the msys runtime's import directory sits in a
-//      small .idata with 1.5 KB free where 6.7 KB is needed, and silently truncating or corrupting
-//      the image is worse than adding a section.
-// IMAGE_IMPORT_BY_NAME records are never moved: the new tables only reference their RVAs.
-// Every rewrite is re-parsed and compared against the plan; a mismatch fails the build.
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+// Why a whole descriptor and not one slot: the image's code calls through the ImportAddressTable,
+// where `__imp_X` is a fixed address. Rebuilding an ImportAddressTable or ImportLookupTable somewhere
+// else moves those addresses, and splitting an array shifts them. Measured on the bundled shell
+// runtime (msys-2.0.dll): copying its import directory verbatim to a location we made room for - same
+// bytes, only the data directory changed - is enough for the image to stop loading (STATUS_DLL_NOT_FOUND
+// on the build host), and appending a section to it is enough for a Cygwin-derived runtime to refuse to
+// load at all. Pointing an untouched descriptor at a different module is not: the arrays, their
+// addresses and every slot's position stay exactly as the image was linked, and the runtime starts.
+//
+// So the descriptor's Name field is repointed at one string for our own module, placed in dead space
+// inside the section that already holds the import tables, and the module then has to answer for
+// **every** name in that descriptor: the ones the OS lacks come from our kit's implementations, the
+// rest are forwarder exports to the module they came from. That list is not written by hand - this
+// tool writes it to reports/win7-shimimports.json and `make kit` builds the exports from it, so a
+// future upstream binary adds forwarders by being scanned, not by being remembered.
+//
+// Refusals, all of them reasons rather than guesses:
+//   - a descriptor imported by ordinal: the ordinal space belongs to the original module;
+//   - no dead range inside the import section's file data that no data directory, import structure
+//     or base relocation points into;
+//   - one name wanted from two different modules by the set of images we ship: a forwarder export has
+//     one target, so the build stops and says which two.
+//
+// Every rewrite is re-parsed: each retargeted descriptor must read back with the same names in the
+// same slots under the new module, or the build fails.
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fail, log } from '../lib/fsx.mjs';
+import { fail, log, resolveRepo } from '../lib/fsx.mjs';
 import { PeFile } from '../lib/pe.mjs';
+import { loadWin7Table } from '../lib/win7table.mjs';
 
 const ALIGN = 16;
-
-/* Names win7-relink resolves inside the same system DLL; moving them to another module would be wrong. */
-const RELINK_ONLY = new Set(['GetSystemTimePreciseAsFileTime', 'SetProcessDpiAwarenessContext']);
+const alignUp = (value, a) => (value + a - 1) & ~(a - 1);
+const DATADIRS = 16;
 
 function headerOffsets(buf) {
   const sig = buf.readUInt32LE(0x3c);
   const fileHeader = sig + 4;
   const optional = fileHeader + 20;
   const magic = buf.readUInt16LE(optional);
-  const sizeOfOptional = buf.readUInt16LE(fileHeader + 16);
+  const six4 = magic === 0x20b;
   return {
     sig,
     fileHeader,
     optional,
-    six4: magic === 0x20b,
+    six4,
     nsec: buf.readUInt16LE(fileHeader + 2),
-    sectionTable: optional + sizeOfOptional,
-    // COFF optional header: same offsets for both formats up to SizeOfStackReserve
-    sectionAlignment: optional + 32,
+    sectionTable: optional + buf.readUInt16LE(fileHeader + 16),
     fileAlignment: optional + 36,
-    sizeOfImage: optional + 56,
-    dataDirectory: optional + (magic === 0x20b ? 112 : 96),
+    dataDirectory: optional + (six4 ? 112 : 96),
+    importDir: optional + (six4 ? 112 : 96) + 8,
   };
 }
 
-const alignUp = (value, a) => (value + a - 1) & ~(a - 1);
+function sections(buf, ho) {
+  const out = [];
+  for (let i = 0; i < ho.nsec; i += 1) {
+    const o = ho.sectionTable + i * 40;
+    out.push({
+      headerOffset: o,
+      name: buf.subarray(o, o + 8).toString('latin1').replace(/\0+$/, ''),
+      virtualSize: buf.readUInt32LE(o + 8),
+      va: buf.readUInt32LE(o + 12),
+      rawSize: buf.readUInt32LE(o + 16),
+      raw: buf.readUInt32LE(o + 20),
+    });
+  }
+  return out;
+}
 
-let argvAllowRiskyPlacement = false;
+function sectionHoldingRva(secs, rva) {
+  return secs.find((s) => rva >= s.va && rva < s.va + Math.max(s.virtualSize, s.rawSize)) ?? null;
+}
+function sectionCoveringOffset(secs, fileOffset) {
+  return secs.find((s) => s.raw > 0 && fileOffset >= s.raw && fileOffset < s.raw + s.rawSize) ?? null;
+}
 
-export async function shimImage(file, shims) {
-  const buf = await readFile(file);
-  if (buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) return { file, changed: 0, reason: 'not a PE' };
-  const pe = new PeFile(buf, file);
-  if (!pe.isPe) return { file, changed: 0, reason: 'no NT header' };
-  const header = pe.ntHeader;
-  if (!header.importRva) return { file, changed: 0, reason: 'no imports' };
-  const ho = headerOffsets(buf);
+/** Read one import directory: descriptors with their tables and every name/ordinal they resolve. */
+function readDescriptors(pe, buf, ho, rva, size) {
   const tsize = ho.six4 ? 8 : 4;
   const ordBit = ho.six4 ? 0x8000000000000000n : 0x80000000n;
-
-  // --- read the existing directory into plain data ----------------------------------------------
-  const descriptors = [];
-  const importRva = buf.readUInt32LE(ho.dataDirectory + 8);
-  let off = pe.rvaToOffset(importRva);
-  for (let guard = 0; guard < 512; guard += 1, off += 20) {
-    const original = buf.readUInt32LE(off);
-    const nameRva = buf.readUInt32LE(off + 12);
-    const first = buf.readUInt32LE(off + 16);
-    if (!nameRva || (!original && !first)) break;
-    const dll = pe.cstring(pe.rvaToOffset(nameRva));
+  const out = [];
+  for (let off = pe.rvaToOffset(rva), guard = 0; guard < 512; off += size, guard += 1) {
+    const ilt = buf.readUInt32LE(off);
+    const nameRva = buf.readUInt32LE(off + (size === 20 ? 12 : 8));
+    const iat = buf.readUInt32LE(off + (size === 20 ? 16 : 12));
+    if (!nameRva || (!ilt && !iat)) break;
     const thunks = [];
-    for (let t = pe.rvaToOffset(original || first), k = 0; k < 8192; t += tsize, k += 1) {
-      const value = six4read(buf, t, ho.six4);
+    for (let t = pe.rvaToOffset(ilt || iat), k = 0; k < 8192; t += tsize, k += 1) {
+      const value = ho.six4 ? buf.readBigUInt64LE(t) : BigInt(buf.readUInt32LE(t));
       if (value === 0n) break;
       if (value & BigInt(ordBit)) { thunks.push({ ordinal: Number(value & ~BigInt(ordBit)) }); continue; }
       const at = pe.rvaToOffset(Number(value & 0xffffffffn));
       thunks.push({ name: pe.cstring(at + 2), byNameAt: at });
     }
-    descriptors.push({ dll, iltRva: original, iatRva: first, thunks });
+    out.push({ dll: pe.cstring(pe.rvaToOffset(nameRva)), nameRva, iltRva: ilt, iatRva: iat, descAt: off, thunks });
   }
-
-  // --- decide the moves ------------------------------------------------------------------------
-  const plans = shims.map((s) => ({ ...s, wanted: new Set(s.names) }));
-  const moved = [];
-  for (const descriptor of descriptors) {
-    const plan = plans.find((p) => p.dll.toLowerCase() === descriptor.dll.toLowerCase());
-    if (!plan) continue;
-    const keep = [];
-    for (const thunk of descriptor.thunks) {
-      if (thunk.name && plan.wanted.has(thunk.name)) moved.push({ target: plan.target, thunk });
-      else keep.push(thunk);
-    }
-    descriptor.keep = keep;
-  }
-  if (!moved.length) return { file, changed: 0, reason: 'nothing to move' };
-
-  const byTarget = new Map();
-  for (const m of moved) {
-    if (!bySetKey(byTarget, m.target)) byTarget.set(String(m.target).toLowerCase(), []);
-    byTarget.get(String(m.target).toLowerCase()).push(m.thunk);
-  }
-  const outDescs = descriptors.map((d) => ({ dll: d.dll, thunks: d.keep ?? d.thunks }));
-  for (const [target, thunks] of byTarget) outDescs.push({ dll: `${String(target).toLowerCase()}.dll`, thunks });
-
-  // Every block we lay out is padded up to ALIGN; leaving that out under-counted the space for
-  // images with hundreds of imported names, and the write ran off the end of the scratch buffer.
-  const block = (size) => alignUp(size, ALIGN);
-  const needed =
-    block(outDescs.length * 20 + 20) +
-    outDescs.reduce((n, d) => n + 2 * block((d.thunks.length + 1) * tsize), 0) +
-    [...byTarget.keys()].reduce((n, t) => n + block(t.length + 5), 0) +
-    1024;
-
-  // the image may be grown by the placement strategy; keep one mutable reference
-  const host = { buf };
-  const outBuf0 = host.buf;
-
-  // --- choose placement ------------------------------------------------------------------------
-  let regionEnd = pe.rvaToOffset(importRva) + descriptors.length * 20 + 20;
-  const note = (at) => { if (at > regionEnd) regionEnd = at; };
-  for (const d of descriptors) {
-    for (const base of [d.iltRva, d.iatRva]) if (base) note(pe.rvaToOffset(base) + (d.thunks.length + 1) * tsize);
-    for (const t of d.thunks) if (t.byNameAt !== undefined) note(t.byNameAt + 2 + Buffer.byteLength(t.name, 'latin1') + 1);
-  }
-  const own = sectionHolding(pe, header, importRva);
-  if (!own) return { file, changed: 0, reason: 'cannot locate the section holding the imports' };
-
-  let startAt = alignUp(regionEnd, ALIGN);
-  let rvaOf;
-  let placedHeader = -1;
-  let placedVa = 0;
-  if (startAt + needed <= own.raw + own.rawSize) {
-    rvaOf = (fileOffset) => own.va + (fileOffset - own.raw);
-  } else {
-    // Prefer extending the last section in file order: the mapping inside a section is
-    // off -> va + (off - raw), so nothing about the image layout changes, and images produced by
-    // GNU ld (the bundled msys runtime) refuse to load once a section header is added - and their
-    // section tables have no room for one regardless.
-    if (!argvAllowRiskyPlacement) return { file, changed: 0, reason: `no room in ${own.name} (need ${needed}); refusing to grow or append a section until it is verified on the target OS (pass --allow-unsafe-placement to try)` };
-    const grown = extendLastSection(buf, ho, needed);
-    if (grown) {
-      startAt = grown.raw;
-      rvaOf = (fileOffset) => grown.va + (fileOffset - grown.raw);
-      host.buf = grown.buf;
-    } else {
-      const placed = appendSection(buf, ho, alignUp(needed * 2 + 4096, 16));
-      if (!placed) return { file, changed: 0, reason: `no room in ${own.name} (need ${needed}); extending and appending both impossible` };
-      startAt = placed.raw;
-      placedHeader = placed.headerOffset;
-      placedVa = placed.va;
-      rvaOf = (fileOffset) => placed.va + (fileOffset - placed.raw);
-    }
-  }
-
-
-  // --- lay it out ------------------------------------------------------------------------------
-  const scratchStart = startAt;
-  let cursor = scratchStart;
-  const alloc = (size) => { const at = cursor; cursor += alignUp(size, ALIGN); return at; };
-  const scratch = Buffer.alloc(needed * 2 + 4096);
-  const at_ = (abs) => abs - scratchStart;
-
-  const descTableAt = alloc(outDescs.length * 20 + 20);
-  const written = [];
-  for (const d of outDescs) {
-    const iltAt = alloc((d.thunks.length + 1) * tsize);
-    const iatAt = alloc((d.thunks.length + 1) * tsize);
-    for (let i = 0; i < d.thunks.length; i += 1) {
-      const thunk = d.thunks[i];
-      const value = thunk.name ? BigInt(rvaOfAny(outBuf0, ho, thunk.byNameAt)) : (BigInt(thunk.ordinal) | BigInt(ordBit));
-      if (ho.six4) {
-        scratch.writeBigUInt64LE(value, at_(iltAt) + i * 8);
-        scratch.writeBigUInt64LE(value, at_(iatAt) + i * 8);
-      } else {
-        scratch.writeUInt32LE(Number(value), at_(iltAt) + i * 4);
-        scratch.writeUInt32LE(Number(value), at_(iatAt) + i * 4);
-      }
-    }
-    const nameBuf = Buffer.from(`${d.dll}\0`, 'latin1');
-    const nameAt = alloc(nameBuf.length);
-    nameBuf.copy(scratch, at_(nameAt));
-    const base = at_(descTableAt) + written.length * 20;
-    scratch.writeUInt32LE(rvaOf(iltAt), base);
-    scratch.writeUInt32LE(0, base + 4);            // TimeDateStamp: unbound, re-resolve at load
-    scratch.writeUInt32LE(0, base + 8);            // ForwarderChain
-    scratch.writeUInt32LE(rvaOf(nameAt), base + 12);
-    scratch.writeUInt32LE(rvaOf(iatAt), base + 16);
-    written.push({ dll: d.dll, count: d.thunks.length });
-  }
-  scratch.fill(0, at_(descTableAt) + written.length * 20, at_(descTableAt) + written.length * 20 + 20);
-
-  // The image may have grown (appended section at EOF); keep a single buffer variable.
-  let outBuf = host.buf;
-  // SizeOfRawData is rounded up to FileAlignment, so the file must be padded to match:
-  // a section header that claims more bytes than the file holds is rejected with STATUS_INVALID_IMAGE_FORMAT.
-  const fileAlignment = outBuf0.readUInt32LE(ho.fileAlignment) || 0x200;
-  const payloadEnd = startAt + Math.max(cursor - scratchStart, alignUp(cursor - scratchStart, fileAlignment));
-  if (outBuf.length < payloadEnd) {
-    const grown = Buffer.alloc(payloadEnd + 64);
-    outBuf.copy(grown, 0);
-    outBuf = grown;
-  }
-  scratch.copy(outBuf, startAt, 0, Math.min(scratch.length, payloadEnd - startAt));
-  outBuf.writeUInt32LE(rvaOf(descTableAt), ho.dataDirectory + 8);
-  outBuf.writeUInt32LE(written.length * 20 + 20, ho.dataDirectory + 12);
-  await writeFile(file, outBuf);
-
-  // --- verify ----------------------------------------------------------------------------------
-  const after = new PeFile(await readFile(file), file);
-  const afterImports = after.imports();
-  if (after.ntHeader.importRva && afterImports.length === 0) {
-    return { file, changed: moved.length, problems: ['the rewritten image has an import directory that cannot be read back'] };
-  }
-  const found = new Map(afterImports.map((i) => [i.dll.toLowerCase(), new Set(i.functions.map((f) => f.name).filter(Boolean))]));
-  const problems = [];
-  for (const [target2, thunks] of byTarget) {
-    const set = found.get(`${String(target2).toLowerCase()}.dll`);
-    if (!set) { problems.push(`no import from ${target2}.dll after rewriting`); continue; }
-    for (const t of thunks) if (!set.has(t.name)) problems.push(`${t.name} is no longer imported from ${target2}.dll`);
-  }
-  for (const plan of plans) {
-    const stillThere = found.get(plan.dll.toLowerCase());
-    for (const name of plan.wanted) if (stillThere?.has(name)) problems.push(`${name} still imported from ${plan.dll}`);
-  }
-  return { file, changed: moved.length, written, problems };
+  return out;
 }
-
-
-/* Map any file offset to its RVA through the section table: an image's IMAGE_IMPORT_BY_NAME records
-   can live in a different section than the import directory itself (msys's .idata vs .rdata), so a
-   single-section closure silently produces wrong RVAs. */
-function rvaOfAny(buf, ho, fileOffset) {
-  const nsec = buf.readUInt16LE(ho.fileHeader + 2);
-  for (let i = 0; i < nsec; i += 1) {
-    const o = ho.sectionTable + i * 40;
-    const raw = buf.readUInt32LE(o + 20);
-    const rawSize = buf.readUInt32LE(o + 16);
-    if (raw > 0 && fileOffset >= raw && fileOffset < raw + rawSize) return buf.readUInt32LE(o + 12) + (fileOffset - raw);
-  }
-  return fileOffset;
-}
-
-function bySetKey(map, key) { return map.has(String(key).toLowerCase()); }
-
-function six4read(buf, at, six4) {
-  return six4 ? buf.readBigUInt64LE(at) : BigInt(buf.readUInt32LE(at));
-}
-
-function sectionHolding(pe, header, rva) {
-  const sig = pe.dv.getUint32(0x3c, true);
-  const nsec = pe.dv.getUint16(sig + 6, true);
-  const sizeOfOptional = pe.dv.getUint16(sig + 20, true);
-  const table = sig + 4 + 20 + sizeOfOptional;
-  for (let i = 0; i < nsec; i += 1) {
-    const o = table + i * 40;
-    const name = pe.buf.subarray(o, o + 8).toString('latin1').replace(/\0+$/, '');
-    const virtualSize = pe.dv.getUint32(o + 8, true);
-    const va = pe.dv.getUint32(o + 12, true);
-    const rawSize = pe.dv.getUint32(o + 16, true);
-    const raw = pe.dv.getUint32(o + 20, true);
-    if (rva >= va && rva < va + Math.max(virtualSize, rawSize)) return { name, va, virtualSize, raw, rawSize };
-  }
-  return null;
-}
-
 
 /**
- * Grow the section that ends last in the file and put the new tables in that extension.
- * Inside a section the loader maps file bytes to RVAs 1:1 from (raw, va), so appended bytes get
- * RVAs at va + (rawSize .. rawSize + span) as long as VirtualSize and SizeOfRawData are raised to
- * cover them. Nothing else in the image moves.
+ * File ranges we must not touch: the headers and section table, everything any data directory
+ * describes, everything the import tables themselves reach, and every base-relocation target.
  */
-function extendLastSection(buf, ho, size) {
-  const fileAlignment = buf.readUInt32LE(ho.fileAlignment) || 0x200;
-  const sectionAlignment = buf.readUInt32LE(ho.sectionAlignment) || 0x1000;
-  const nsec = buf.readUInt16LE(ho.fileHeader + 2);
-  let last = -1;
-  let maxRawEnd = 0;
-  let maxVaEnd = 0;
-  for (let i = 0; i < nsec; i += 1) {
-    const o = ho.sectionTable + i * 40;
-    const raw = buf.readUInt32LE(o + 20);
-    const rawSize = buf.readUInt32LE(o + 16);
-    if (raw + rawSize > maxRawEnd) {
-      maxRawEnd = raw + rawSize;
-      last = i;
+function usedRanges(pe, buf, ho, descriptors) {
+  const ranges = [];
+  const add = (start, end) => { if (end > start) ranges.push([start, end]); };
+  add(0, ho.sectionTable + ho.nsec * 40);
+  for (let i = 0; i < DATADIRS; i += 1) {
+    const rva = buf.readUInt32LE(ho.dataDirectory + i * 8);
+    const size = buf.readUInt32LE(ho.dataDirectory + i * 8 + 4);
+    if (!rva || !size) continue;
+    add(pe.rvaToOffset(rva), pe.rvaToOffset(rva) + size);
+  }
+  const walk = (ds, size, nameAt, iltAt, iatAt) => {
+    for (const d of ds) {
+      add(d[nameAt], d[nameAt] + Buffer.byteLength(d.dll, 'latin1') + 1);
+      const tsize = ho.six4 ? 8 : 4;
+      for (const base of [d[iltAt], d[iatAt]]) if (base) add(pe.rvaToOffset(base), pe.rvaToOffset(base) + (d.thunks.length + 1) * tsize);
+      for (const t of d.thunks) if (t.byNameAt !== undefined) add(t.byNameAt, t.byNameAt + 2 + Buffer.byteLength(t.name, 'latin1') + 1);
     }
-    maxVaEnd = Math.max(maxVaEnd, buf.readUInt32LE(o + 12) + alignUp(Math.max(buf.readUInt32LE(o + 8), rawSize), sectionAlignment));
+  };
+  walk(descriptors.imports, 20, 'nameRva', 'iltRva', 'iatRva');
+  walk(descriptors.delay, 32, 'nameRva', 'iltRva', 'iatRva');
+  const relocRva = buf.readUInt32LE(ho.dataDirectory + 5 * 8);
+  const relocSize = buf.readUInt32LE(ho.dataDirectory + 5 * 8 + 4);
+  if (relocRva && relocSize) {
+    let p = pe.rvaToOffset(relocRva);
+    const end = p + relocSize;
+    while (p + 8 <= end) {
+      const page = buf.readUInt32LE(p);
+      const block = buf.readUInt32LE(p + 4);
+      if (block < 8) break;
+      for (let i = 0; i < (block - 8) / 2; i += 1) {
+        const entry = buf.readUInt16LE(p + 8 + i * 2);
+        if (entry >> 12 === 0) continue;
+        add(pe.rvaToOffset(page + (entry & 0xfff)), pe.rvaToOffset(page + (entry & 0xfff)) + 2);
+      }
+      p += block;
+    }
   }
-  if (last < 0) return null;
-  const o = ho.sectionTable + last * 40;
-  const name = buf.subarray(o, o + 8).toString('latin1').replace(/\0+$/, '');
-  if (name === '.reloc' || name === '.rsrc') return null; // loader-sized sections: do not stretch them
-  const raw = buf.readUInt32LE(o + 20);
-  const rawSize = buf.readUInt32LE(o + 16);
-  const va = buf.readUInt32LE(o + 12);
-  const virtualSize = buf.readUInt32LE(o + 8);
-  const imageBase = ho.six4 ? buf.readBigUInt64LE(ho.optional + 24) : BigInt(buf.readUInt32LE(ho.optional + 28));
-  const congruent = ((BigInt(va) - imageBase) % BigInt(fileAlignment)) === (BigInt(raw) % BigInt(fileAlignment));
-  if (!congruent) return null;
-
-  const at = maxRawEnd;
-  const out = Buffer.alloc(Math.max(buf.length, at + alignUp(size, fileAlignment)));
-  buf.copy(out, 0);
-  const span = at + alignUp(size, fileAlignment) - raw;
-  out.writeUInt32LE(Math.max(virtualSize, at + size - raw), o + 8);
-  out.writeUInt32LE(span, o + 16);
-  out.writeUInt32LE(va + alignUp(at + size - raw, sectionAlignment), ho.sizeOfImage);
-  return { buf: out, raw: at, va };
+  return ranges.sort((a, b) => a[0] - b[0]);
 }
 
-function appendSection(buf, ho, size) {
-  const fileAlignment = buf.readUInt32LE(ho.fileAlignment) || 0x200;
-  const sectionAlignment = outBuf0.readUInt32LE(ho.sectionAlignment) || 0x1000;
-  const nsec = buf.readUInt16LE(ho.fileHeader + 2);
-  const tableEnd = ho.sectionTable + nsec * 40;
-
-  let maxRawEnd = 0;
-  let maxVaEnd = 0;
-  for (let i = 0; i < nsec; i += 1) {
-    const o = ho.sectionTable + i * 40;
-    maxRawEnd = Math.max(maxRawEnd, buf.readUInt32LE(o + 20) + buf.readUInt32LE(o + 16));
-    maxVaEnd = Math.max(maxVaEnd, buf.readUInt32LE(o + 12) + alignUp(buf.readUInt32LE(o + 8) || buf.readUInt32LE(o + 16), sectionAlignment));
+/** The first free range of `size` bytes inside the file data of the section that holds `at`. */
+function findGap(secs, used, at, size) {
+  const own = sectionCoveringOffset(secs, at);
+  if (!own || own.raw === 0) return null;
+  const lo = own.raw;
+  const hi = own.raw + own.rawSize;
+  let cursor = lo;
+  for (const [start, end] of used) {
+    if (end <= cursor) continue;
+    if (start >= hi) break;
+    if (start - cursor >= size) return cursor;
+    cursor = Math.max(cursor, end);
   }
-  // A new section header has to fit between the section table and the first section's raw data.
-  // Sections with PointerToRawData 0 (e.g. .bss in images produced by GNU ld) are not file data and
-  // must not be counted, or the gap looks negative when 72 bytes are actually free.
-  let firstRaw = Infinity;
-  for (let i = 0; i < nsec; i += 1) {
-    const raw = buf.readUInt32LE(ho.sectionTable + i * 40 + 20);
-    if (raw > 0) firstRaw = Math.min(firstRaw, raw);
-  }
-  if (firstRaw === Infinity || firstRaw - tableEnd < 40) return null;
-
-  const raw = alignUp(Math.max(maxRawEnd, buf.length), fileAlignment);
-  const va = alignUp(maxVaEnd, sectionAlignment);
-  const o = tableEnd;
-  Buffer.from('.kmpatch\0\0\0\0', 'latin1').copy(buf, o, 0, 8);
-  buf.writeUInt32LE(size, o + 8);                 // VirtualSize
-  buf.writeUInt32LE(va, o + 12);                  // VirtualAddress
-  buf.writeUInt32LE(alignUp(size, fileAlignment), o + 16); // SizeOfRawData
-  buf.writeUInt32LE(raw, o + 20);                 // PointerToRawData
-  buf.writeUInt32LE(0xc0000040, o + 36);          // READ_WRITE | INITIALIZED_DATA
-  buf.writeUInt16LE(nsec + 1, ho.fileHeader + 2);
-  buf.writeUInt32LE(va + alignUp(size, sectionAlignment), ho.sizeOfImage);
-  return { raw, va, headerOffset: o };
+  return hi - cursor >= size ? cursor : null;
 }
 
-export async function run(argv) {
-  const dir = argv['--dir'];
-  if (!dir) fail('usage: node tools/cli.mjs win7 shimimports --dir <directory> [--plan file.json]');
-  argvAllowRiskyPlacement = argv['--allow-unsafe-placement'] === true;
-  const plan = argv['--plan'] ? JSON.parse(await readFile(path.resolve(argv['--plan']), 'utf8')) : await defaultPlan();
-  if (!plan.length) { log('no shim imports planned (config/win7-missing.json has no matching rows)'); return { ok: true, changed: 0 }; }
-  const files = await walk(path.resolve(dir));
-  let changed = 0;
+export async function shimImage(file, shims, options = {}) {
+  const buf = await readFile(file);
+  if (buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) return { file, changed: 0, reason: 'not a PE' };
+  const pe = new PeFile(buf, file);
+  if (!pe.isPe) return { file, changed: 0, reason: 'no NT header' };
+  const ho = headerOffsets(buf);
+  const importRva = buf.readUInt32LE(ho.importDir);
+  if (!importRva) return { file, changed: 0, reason: 'no imports' };
+  const descriptors = { imports: readDescriptors(pe, buf, ho, importRva, 20), delay: pe.delayImports() };
+  if (descriptors.delay.length) {
+    // Delay descriptors carry extra tables (INT/IAT/name in another order); do not touch those images
+    // until the placement scan covers them.
+    return { file, changed: 0, reason: `${descriptors.delay.length} delay-loaded descriptor(s) - not handled` };
+  }
+
+  const plans = shims.map((s) => ({ ...s, wanted: new Set(s.names), target: String(s.target).toLowerCase() }));
+  const targets = [];
+  const hits = [];
   const skipped = [];
-  for (const file of files) {
-    const result = await shimImage(file, plan);
-    if (result.changed) {
-      changed += result.changed;
-      log(`  ${path.relative(process.cwd(), file).replace(/\\/g, '/')}: moved ${result.changed} import(s) -> ${result.written.filter((w) => w.count && w.dll.includes('win7fixups')).map((w) => w.dll).join(', ') || 'relocated'}`);
+  for (const d of descriptors.imports) {
+    const plan = plans.find((p) => p.dll.toLowerCase() === d.dll.toLowerCase());
+    if (!plan) continue;
+    const moved = d.thunks.filter((t) => t.name && plan.wanted.has(t.name));
+    if (!moved.length) continue;
+    if (d.thunks.some((t) => t.ordinal !== undefined)) {
+      // Ordinals belong to the original module's ordinal space: a descriptor imported by ordinal
+      // cannot be asked of the kit. Skip this descriptor and say so; the gates keep the names visible.
+      skipped.push({ dll: d.dll, names: moved.map((m) => m.name), because: 'imported by ordinal' });
+      continue;
     }
-    for (const p of result.problems ?? []) fail(`${result.file}: after rewrite, ${p}`);
-    if (result.reason && result.reason !== 'nothing to move' && result.reason !== 'no imports') skipped.push({ file: path.basename(file), reason: result.reason });
+    hits.push({ dll: d.dll, moved: moved.map((m) => m.name), forwards: d.thunks.map((t) => t.name), plan });
+    targets.push(...moved.map((m) => `${d.dll}!${m.name} -> ${plan.target}.dll`));
   }
-  for (const sk of skipped) log(`  NOT REWRITTEN ${sk.file}: ${sk.reason}`);
-  log(`shimimports: ${changed} import(s) re-pointed${skipped.length ? `, ${skipped.length} image(s) refused` : ''}`);
-  return { ok: skipped.length === 0, changed, refused: skipped };
+  if (!hits.length) {
+    return skipped.length
+      ? { file, changed: 0, skipped, reason: `ordinal imports in ${skipped.map((s) => s.dll).join(', ')}` }
+      : { file, changed: 0, reason: 'nothing to move' };
+  }
+
+  // One string for our module, placed in dead space of the section that holds the import tables.
+  const kitName = `${hits[0].plan.target}.dll`;
+  const secs = sections(buf, ho);
+  const gap = findGap(secs, usedRanges(pe, buf, ho, descriptors), pe.rvaToOffset(importRva), Buffer.byteLength(kitName, 'latin1') + 1);
+  if (gap === null) return { file, changed: 0, skipped, reason: `no dead range in the section holding the imports (${kitName} needs ${kitName.length + 1} bytes)` };
+
+  if (options.dryRun) return { file, changed: 0, dryRun: true, targets, skipped, forwards: forwardsOf(hits), reason: 'dry run' };
+
+  Buffer.from(`${kitName}\0`, 'latin1').copy(buf, gap);
+  const nameRva = (own) => own.va + (gap - own.raw);
+  const own = sectionCoveringOffset(secs, gap);
+  for (const h of hits) {
+    const d = descriptors.imports.find((x) => x.dll === h.dll);
+    buf.writeUInt32LE(nameRva(own), d.descAt + 12);
+  }
+  // The string may sit past a section's VirtualSize but inside its file data, which is what the
+  // loader copies; declare it so the range is part of the section rather than an accident.
+  const vaEnd = gap + Buffer.byteLength(kitName, 'latin1') + 1 - own.raw;
+  if (vaEnd > own.virtualSize && vaEnd <= own.rawSize) buf.writeUInt32LE(alignUp(vaEnd, 8), own.headerOffset + 8);
+  await writeFile(file, buf);
+
+  // --- re-read and compare, slot by slot --------------------------------------------------------
+  const after = new PeFile(await readFile(file), file);
+  const problems = [];
+  const readAgain = new Map();
+  for (const d of after.imports()) {
+    if (!d.dll) problems.push('a descriptor reads back with an empty module name');
+    d.functions.forEach((f, k) => { if (f.name) readAgain.set(`${d.dll.toLowerCase()}@0x${(d.iatRva + k * (ho.six4 ? 8 : 4)).toString(16)}`, { name: f.name, from: d.dll.toLowerCase() }); });
+  }
+  if (!readAgain.size) problems.push('the rewritten import directory cannot be read back');
+  for (const d of descriptors.imports) {
+    const tsize = ho.six4 ? 8 : 4;
+    const want = hits.some((h) => h.dll === d.dll) ? kitName : d.dll;
+    d.thunks.forEach((t, k) => {
+      if (!t.name) return;
+      const got = readAgain.get(`${want.toLowerCase()}@0x${(d.iatRva + k * tsize).toString(16)}`);
+      if (!got) problems.push(`0x${(d.iatRva + k * tsize).toString(16)} (${t.name} from ${d.dll}) is no longer bound to ${want}`);
+      else if (got.name !== t.name) problems.push(`0x${(d.iatRva + k * tsize).toString(16)} resolves to ${got.name} instead of ${t.name}`);
+    });
+  }
+  return { file, changed: hits.reduce((n, h) => n + h.moved.length, 0), targets, forwards: forwardsOf(hits), problems };
+}
+
+function forwardsOf(hits) {
+  const out = [];
+  for (const h of hits) {
+    const host = h.dll.toLowerCase().replace(/\.dll$/, '');
+    for (const name of h.forwards) if (name && !h.moved.includes(name)) out.push({ name, host, kit: h.plan.target });
+  }
+  return out;
+}
+
+/** Rows the kit implements, imported from a system DLL that exists but does not export the name. */
+export async function shimPlan() {
+  const table = await loadWin7Table();
+  const byTarget = new Map();
+  for (const row of table.functions) {
+    if (row.kit !== 'win7fixups' || row.strategy === 'present') continue;
+    // `win7 relink` substitutes the name inside the same module, which leaves the image alone; that
+    // runs first, so a row it can serve must not pull a whole descriptor over to the kit.
+    if (row.strategy === 'fallback' && row.forwardTo) continue;
+    const dll = `${String(row.host).toLowerCase().replace(/\.dll$/, '')}.dll`;
+    if (/^(api-ms|ext-ms)-/.test(dll)) continue;
+    if (!byTarget.has(dll)) byTarget.set(dll, { dll, names: [], target: 'win7fixups' });
+    byTarget.get(dll).names.push(row.name);
+  }
+  return [...byTarget.values()].filter((p) => p.names.length);
 }
 
 async function walk(dir, depth = 0, out = []) {
@@ -382,17 +285,43 @@ async function walk(dir, depth = 0, out = []) {
   return out;
 }
 
-/** Rows the kit implements, imported from a system DLL that exists but lacks the name. */
-async function defaultPlan() {
-  const table = await (await import('../lib/win7table.mjs')).loadWin7Table();
-  const byTarget = new Map();
-  for (const row of table.functions) {
-    if (row.kit !== 'win7fixups' || row.strategy === 'present') continue;
-    if (row.strategy === 'fallback' && row.forwardTo && RELINK_ONLY.has(row.name)) continue;
-    const dll = String(row.host).toLowerCase().replace(/\.dll$/, '') + '.dll';
-    if (/^(api-ms|ext-ms)-/.test(dll)) continue;
-    if (!byTarget.has(dll)) byTarget.set(dll, { dll, names: [], target: 'win7fixups' });
-    byTarget.get(dll).names.push(row.name);
+export async function run(argv) {
+  const dir = argv['--dir'];
+  if (!dir) fail('usage: node tools/cli.mjs win7 shimimports --dir <directory> [--plan file.json] [--dry-run] [--report file.json] [--debug]');
+  const plan = argv['--plan'] ? JSON.parse(await readFile(path.resolve(argv['--plan']), 'utf8')) : await shimPlan();
+  if (!plan.length) { log('no shim imports planned (config/win7-missing.json has no matching rows)'); return { ok: true, changed: 0 }; }
+  const options = { dryRun: argv['--dry-run'] === true, debug: argv['--debug'] === true };
+  const files = await walk(path.resolve(dir));
+  let changed = 0;
+  const refused = [];
+  const forwards = new Map();
+  const applied = [];
+  for (const file of files) {
+    const result = await shimImage(file, plan, options);
+    if (result.changed || result.dryRun) {
+      changed += result.changed;
+      applied.push({ file: path.relative(resolveRepo('.'), file).replace(/\\/g, '/'), targets: result.targets });
+      log(`  ${path.relative(process.cwd(), file).replace(/\\/g, '/')}: ${result.changed || result.targets.length} import(s) via ${result.targets.join(', ')}`);
+      for (const f of result.forwards ?? []) {
+        const seen = forwards.get(f.name);
+        if (seen && seen.host !== f.host) fail(`${path.basename(file)}: ${f.name} would be forwarded both to ${seen.host}.dll and to ${f.host}.dll — one export cannot serve both`);
+        forwards.set(f.name, f);
+      }
+    }
+    for (const p of result.problems ?? []) fail(`${file}: after rewrite, ${p}`);
+    if (result.reason && result.reason !== 'nothing to move' && result.reason !== 'no imports') refused.push({ file: path.basename(file), reason: result.reason });
   }
-  return [...byTarget.values()].filter((p) => p.names.length);
+  for (const r of refused) log(`  NOT REWRITTEN ${r.file}: ${r.reason}`);
+  const report = {
+    generatedBy: 'tools/win7/shimimports.mjs',
+    target: plan[0]?.target ?? 'win7fixups',
+    images: applied,
+    forwards: [...forwards.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    refused,
+  };
+  const reportFile = path.resolve(argv['--report'] ?? resolveRepo('reports', 'win7-shimimports.json'));
+  await mkdir(path.dirname(reportFile), { recursive: true });
+  await writeFile(reportFile, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  log(`shimimports: ${changed} import(s) re-attributed; ${forwards.size} forwarder(s) needed -> ${path.relative(process.cwd(), reportFile).replace(/\\/g, '/')}`);
+  return { ok: true, changed, refused, forwards: forwards.size };
 }

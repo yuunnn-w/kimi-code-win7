@@ -108,7 +108,7 @@ export class PeFile {
         const by = this.rvaToOffset(Number(value & 0xffffffffn));
         functions.push({ name: this.cstring(by + 2) });
       }
-      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), functions });
+      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), iltRva: originalFirstThunk, iatRva: firstThunk, functions });
       desc += 20;
     }
     return out;
@@ -134,9 +134,9 @@ export class PeFile {
         const unpickleable = six4 ? (value & 0x8000000000000000n) !== 0n : (value & 0x80000000) !== 0n;
         if (unpickleable) continue;
         const at = this.rvaToOffset(Number(value & 0xffffffffn));
-        functions.push({ name: this.cstring(at + 2) });
+        functions.push({ name: this.cstring(at + 2), byNameAt: at });
       }
-      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), functions, delay: true });
+      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), nameRva, iltRva: moduleRva, iatRva: importRva, functions, delay: true });
     }
     return out;
   }

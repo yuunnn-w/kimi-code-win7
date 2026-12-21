@@ -96,6 +96,21 @@ export async function run(argv) {
   const defs = await emitDefs(plan, OUT_DIR);
   for (const d of defs) log(`generated ${path.basename(d.file)} → ${d.set}.dll (${d.names.length} forwarders)`);
 
+  // Names that reached us because a whole import descriptor was re-attributed (win7 shimimports):
+  // the kit has to answer for every one of them, forwarding the ones the OS does have.
+  const shimReportFile = resolveRepo('reports', 'win7-shimimports.json');
+  const extraForwards = [];
+  if (await exists(shimReportFile)) {
+    const rep = await readJson(shimReportFile);
+    const implemented = new Set(table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name));
+    for (const f of rep.forwards ?? []) if (!implemented.has(f.name)) extraForwards.push(f);
+  }
+  const forwardDef = path.join(OUT_DIR, 'win7fixups-forward.def');
+  if (extraForwards.length) {
+    await writeFile(forwardDef, `EXPORTS\n${extraForwards.map((f) => `  ${f.name}=${f.host}.${f.name}`).join('\n')}\n`, 'utf8');
+    log(`generated win7fixups-forward.def: ${extraForwards.length} forwarder(s) for re-attributed descriptors`);
+  }
+
   const compiler = findCompiler();
   const built = [];
   if (!compiler) {
@@ -109,12 +124,13 @@ export async function run(argv) {
       '-shared', '-O2', '-static', '-nostdlib', '-Wl,--entry=0',
       '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-DNTDDI_VERSION=0x06010000',
       SOURCE, '-o', out,
+      ...(extraForwards.length ? [path.relative(COMPAT_DIR, forwardDef)] : []),
       '-lshlwapi', '-lkernel32', '-luser32', '-lgdi32', '-ladvapi32',
     ];
     log(`building win7fixups.dll with ${compiler}`);
     const r = spawnSync(compiler, args, { stdio: 'inherit', cwd: COMPAT_DIR });
     if (r.status !== 0) fail(`kit build failed (${compiler} exit ${r.status})`);
-    built.push({ file: 'win7fixups.dll', kind: 'implementations' });
+    built.push({ file: 'win7fixups.dll', kind: 'implementations', forwards: extraForwards.map((f) => f.name) });
 
     const empty = path.join(OUT_DIR, '_forwarder-unit.c');
     await writeFile(empty, '/* api-set forwarder unit: the export table is the whole payload */\n', 'utf8');
@@ -163,7 +179,9 @@ export async function run(argv) {
     files: built.map((b) => ({
       file: b.file,
       kind: b.kind,
-      exports: b.forwards ?? table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name),
+      exports: b.file === 'win7fixups.dll'
+        ? [...new Set([...table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name), ...(b.forwards ?? [])])].sort()
+        : b.forwards,
     })),
     problems,
   };

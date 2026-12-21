@@ -240,3 +240,39 @@ Release 资产需要换成这次构建（上一次上传因 URL 里 `+` 的编�
 - **真机两项判据仍待测**（机器已关机）：shell 链上那 3 个缺口能否被解决；应用崩溃（0xC0000005）的定位需要先打开
   WER LocalDumps（`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`）或
   `--crash-reporter-directory`，拿到 dump 才能判断是 GPU/DWM、还是某个我们仿真的原语语义不对。
+
+## 1f. 节点 2026-12-22 01:3x：shell 的导入缺口用「整条描述符改归属 + 生成转发导出」解决了（构建主机实测）
+
+**先说被推翻的旧思路。** 之前 shimimports 的做法是把 kernel32/ntdll 的描述符拆成两个、把新的 ILT/IAT
+数组放到别处。这是结构性错误：镜像的代码通过 IAT 里的**固定地址**（`__imp_X`）调用，
+数组搬家或数组内部错位都会改变调用点指向的函数。实测（内置 shell 的 msys-2.0.dll，3.6.11）：
+
+- 把导入目录**逐字节复制到我们为它腾出的位置**（只改 data directory，其余一字未动）→ 加载失败 0xC0000135；
+- 把 /38 节的 raw 范围扩大（把原本零填充的 VA 变成文件支撑）**而不动目录指针** → 正常；
+- 追加新节 → Cygwin 系运行时拒绝加载（更早测过）；
+- `.idata` 内真正空闲的填充只有 42 字节（实测），不够放新的 ILT 数组（≈3.5KB）。
+
+**新机制（已实现，`tools/win7/shimimports.mjs` 重写）**：不改数组，改描述符的 Name —— 整条描述符归属
+`win7fixups.dll`，字符串放在导入节内**证明为死空间**的范围（`usedRanges()` 排除所有 data directory、
+导入结构本身、以及所有 base-relocation 目标；放不下就带原因拒绝）。于是 kit 必须对该描述符的**每一个**名字负责：
+缺失的由 kit 实现，其余生成**转发导出**（`name=host.name`）。转发清单不是手写的：工具写
+`reports/win7-shimimports.json`，`tools/kit/build.mjs` 读它生成 `win7fixups-forward.def` 并参与链接。
+拒绝条件：描述符含按序号导入、含 delay-load 描述符、无死空间、同一个名字被两个不同 host 需要（一个导出只能转发到一个目标）。
+写完会重新解析镜像并逐槽比较：槽地址→名字必须与改写前完全一致，否则 build 失败（`tests/tools.test.mjs` 新增用例守着这条）。
+
+**实测链路（构建主机 Win11）**：pristine 3.6.11 → `win7 relink`（1 处改名）→ `win7 shimimports`（3 个缺口，生成 377 条转发）
+→ `kit build --scan .cache/shellF`（win7fixups.dll 带转发）→ `.cache/shellF/bash.exe`：
+`RETARGET_OK / GNU bash, version 5.3.15(2)-release`、`ls`/管道/`sleep`/`/proc` 全部 status 0。
+即：**不降版本、不追加节、不动数组**，内置 shell 在二进制层补齐了 Win7 缺的 3 个原语。
+
+**afterPack 已接线**：`prepareImagesForWindows7` 现在在 shimimports 之后跑 `kit build --scan <appOutDir>`，
+再把 `compat/out/*.dll` 复制到 exe 旁边（先前 `make kit` 生成的那份不知道包里的二进制导入什么，必须在这里重建）。
+已 `make reroll` 回写 `patches/20-build/0004-…`，并把 0003 的提交说明改成新机制。
+
+**本轮结束时的状态**：`make check` 7/7、`node --test` 11/11 通过；完整包构建正在后台跑
+（`.cache/pkg-retarget.log`，task `bash-xrvl166p`）。下一步按序：
+1. 看后台构建结果 → `win7 graph`（两条链都必须 0 unresolved，**不再需要 KNOWN OPEN 豁免**）→ 删除
+   `config/win7-known-open.json` 里对应 3 条（有证据才删）；
+2. 构建主机上跑一次包内的 `bash.exe` 与主程序（能起就有证据；主程序若仍崩，取 WER dump）；
+3. 真机（开机后）`make win7-hostprobe`：判据 (2)(3) 只有真机能定；
+4. 网络恢复：`git push --force-with-lease` + 重传 Release 资产 + 刷新正文。

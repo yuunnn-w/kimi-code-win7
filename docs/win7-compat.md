@@ -51,6 +51,33 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 其中 msys-2.0.dll 那条属于「上游内置 shell 自身的 Win7 问题」，见 `docs/adr/0005-*`：
 导入表重写让它能加载，但整套 msys2 运行库是否还有别的 Win7 行为问题，必须真机确认。
 
+## 第三层的另一半：把整条导入描述符改归属（`make win7-shimimports`）
+
+有的名字 Win7 的任何系统模块都没有（内置 shell 运行时的 `ntdll!RtlWaitOnAddress`、
+`RtlWakeAddressSingle`、`kernel32!PrefetchVirtualMemory`），原位改名解决不了，只能让**另一个模块**
+来回答这条导入。加载器按描述符归属的模块查找名字，而描述符只有一个名字字段 —— 所以
+`tools/win7/shimimports.mjs` 改的是描述符的 Name：让它指向我们模块的名字字符串。字符串写在导入节里
+**证明是死空间**的位置：`usedRanges()` 把每一个 data directory、每一条导入结构自身、以及每一个
+base-relocation 目标都标成在用，剩下的洞才可以占用（放不下就带原因拒绝）。
+
+为什么是整条描述符而不是一条 thunk：代码通过 IAT 里的**固定地址**调用（`__imp_X`），搬动或拆分
+ILT/IAT 数组都会改变调用点够到的函数。在内置 shell 的 msys-2.0.dll（3.6.11）上实测过：
+
+- 把导入目录逐字节复制到腾出来的位置、只改 data directory：镜像拒绝加载（0xC0000135）；
+- 只是扩大某个节的 raw 范围（原来的零填充 VA 变成文件支撑）而不动目录指针：正常；
+- 追加一个新节：Cygwin 系运行时拒绝加载。
+
+改归属之后 kit 必须为这条描述符里的**每个**名字负责：系统缺的由 `compat/` 实现，其余生成**转发导出**
+（`name=host.name`）。清单不靠手写：工具把结果写进 `reports/win7-shimimports.json`，`make kit` 读它
+生成 `win7fixups-forward.def`，打包时在 afterPack 里对**包内镜像**扫描并重编译 kit（`20-build/0004`）——
+上游换版本，转发集合自己跟着变。这条链路在构建主机上是跑起来的：pristine 3.6.11 →
+relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.exe` 输出版本并执行文件/管道/sleep。
+
+不能改归属的情况（一律带原因拒绝，不静默通过）：描述符含按序号导入（序号属于原模块 ——
+`ws2_32!GetAddrInfoExCancel` 因此走 relink 原位改名）、含 delay-load 描述符、没有足够死空间，
+或者同一个名字在别的镜像里来自另一个模块（一个导出只能有一个转发目标）。每次改写后都重新解析并
+逐槽比较：地址→名字必须与改写前一致，否则构建失败（`tests/tools.test.mjs` 守着这条不变量）。
+
 ## 两层缺口，两个工具
 
 沿用参考文档（仓库外的 `../Rust-Win7-兼容性指南.md`，本项目的起点）的分层判断：
@@ -164,7 +191,9 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 1. 对**随包分发的 DLL** 的导入，现在只是「跳过」，没有去查那个文件自己的导出表：
    `msys-z.dll!compress`、`msys-zstd-1.dll!ZSTD_*` 这类条目因此语义不清（可能是名字确实不在那里面）。
    修法：用已有的 PE 导出读取器，把「来自自带模块的导入」改为按该模块的导出表判定。
-2. `ntdll.dll!RtlWaitOnAddress` / `RtlWakeAddressSingle` 是真实的 Win7 缺口（ntdll 是系统模块，前转件不管用）。
-   修法：正是 `shimimports` 的能力——把这些导入移到 `win7fixups.dll`，需要的是补上策略行与实现。
+2. ~~`ntdll.dll!RtlWaitOnAddress` / `RtlWakeAddressSingle` 是真实的 Win7 缺口（ntdll 是系统模块，前转件不管用）。~~
+   已解决（2026-12-22，构建主机）：整条描述符改归属 + 生成转发导出，见上面「第三层的另一半」。
+   真机上是否同样可用仍未测——`config/win7-known-open.json` 只有在打包链路复验（graph 0 unresolved +
+   真机 `probe.cmd shell`）之后才删。
 3. `msvcrt.dll!__p___initenv` 等 5 个名字只出现在 msys 的冷门辅助程序（`getprocaddr*.exe`）里：
    要么从包里去掉这些工具，要么承认它们在 Win7 上不可用；不该假装通过。

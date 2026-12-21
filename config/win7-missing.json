@@ -501,11 +501,12 @@
       "name": "GetAddrInfoExCancel",
       "host": "ws2_32.dll",
       "since": "6.2",
-      "strategy": "fail-open",
+      "strategy": "fallback",
+      "forwardTo": "WSAGetLastError",
       "kit": "win7fixups",
       "confidence": "verified",
-      "appliedBy": "shimimports",
-      "notes": "Found by comparing every image in the package against the real Windows 7 export table. Nothing to cancel: the emulation above is synchronous."
+      "appliedBy": "relink",
+      "notes": "Nothing to cancel: the GetAddrInfoExW emulation above is synchronous. Substituted inside ws2_32 (side-effect free, ignores its arguments, returns the last error - a caller that sees a failure simply does not cancel) because re-attributing that descriptor is not possible: the app executable imports 25 of its 54 slots by ordinal, and those ordinals belong to ws2_32, not to the kit. The kit keeps an implementation for anything that asks it directly."
     },
     {
       "name": "__p__fmode",

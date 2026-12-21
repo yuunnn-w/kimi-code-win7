@@ -143,6 +143,40 @@ test('the PE reader handles a real PE on this machine', async (t) => {
   if (names.has('WaitOnAddress')) assert.ok(names.has('WakeByAddressSingle'));
 });
 
+test('a re-attributed descriptor keeps every import slot where the image put it', async (t) => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const nodePath = await import('node:path');
+  const { shimImage } = await import('../tools/win7/shimimports.mjs');
+  const fixture = nodePath.resolve('compat/out/kit-smoke.exe');
+  if (!fs.existsSync(fixture)) {
+    t.skip('run `make kit` first');
+    return;
+  }
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kimi-shim-'));
+  const file = nodePath.join(dir, 'kit-smoke.exe');
+  fs.copyFileSync(fixture, file);
+  // The image's code calls through fixed addresses in the ImportAddressTable; a rewrite that moves an
+  // array, or shifts one entry inside it, changes which function a call site reaches.
+  const slotsOf = (imports) => new Map(imports.flatMap((d) => d.functions.map((f, k) => [d.iatRva + k * 8, f.name ?? `#${f.ordinal}`])));
+  const before = new PeFile(fs.readFileSync(file), file);
+  assert.equal(before.ntHeader.magic, 'PE32+', 'the fixture has to be a 64-bit image for these offsets');
+  const beforeSlots = slotsOf(before.imports());
+  assert.ok(beforeSlots.size > 10, 'the fixture must import enough to be a test');
+
+  const result = await shimImage(file, [{ dll: 'kernel32.dll', names: ['Sleep'], target: 'win7fixups' }], {});
+  const kernel32 = before.imports().find((d) => d.dll.toLowerCase() === 'kernel32.dll');
+  assert.equal(result.changed, 1, `the gap import was not re-attributed: ${result.reason ?? 'ok'}`);
+  assert.deepEqual(result.problems, [], 'the rewrite must verify itself');
+  assert.equal(result.forwards.length, kernel32.functions.length - 1, 'every other name of that descriptor needs a forwarder');
+
+  const after = new PeFile(fs.readFileSync(file), file);
+  assert.deepEqual(slotsOf(after.imports()), beforeSlots, 'a slot that resolved to a name must still resolve to it');
+  const modules = after.imports().map((d) => d.dll.toLowerCase());
+  assert.ok(modules.includes('win7fixups.dll') && !modules.includes('kernel32.dll'), 'the descriptor is asked of the kit now');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('the export-dump parser reads a real Windows 7 table when vendor data is present', async (t) => {
   const { availableVersions, loadExports } = await import('../tools/win7/symbols.mjs');
   if (!availableVersions().includes('6.1')) {

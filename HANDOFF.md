@@ -372,3 +372,33 @@ runcheck 两条探针通过（app 用 alive 12s）。若通过：
   无 CPU、无网络、无 7za 进程 —— 怀疑是子进程等 stdin。已改为带 `< /dev/null` 跑（task `bash-9w7bxsbp`，
   日志 `.cache/pkg10.log` 失败、`.cache/pkg11.log` 进行中）。若仍卡住：把 `work/apps/desktop/dist-app` 删掉、
   单独跑 `npm run dist:prebuilt-renderer`（在 work/apps/desktop 下）取 stdout。
+
+## 1j. 节点 2026-12-22 01:5x：完整包在新机制下重新构建成功，但应用镜像在构建主机上不能启动（已定位到「哪一步」之前）
+
+用 `KIMI_WIN7_ELECTRON_DIST`（新补丁 `20-build/0005`，因为 GitHub 的 release-asset 主机在这台机器上不通，
+electron-builder 会无声停在 “unpacking default Electron distribution”）跑完了完整 `build package`：
+产物 `work/apps/desktop/dist-app/kimi-code-win7-0.1.0+upstream-….exe`（01:43，148.6MB）。
+
+结果（同一棵树，全部用仓库里的工具）：
+- `win7 depends`：258 个二进制 **0 failing**；
+- `win7 graph`（**现在会跟前转件**：api-set → win7fixups → 系统表；见 §1i）：
+  app 链 0 unresolved、shell 链 0 unresolved，都**不需要 known-open 豁免**；
+- `win7 runcheck`：`bash.exe` 从**中性目录**启动 **PASS**（kit 已按 §1h 同时铺进 `resources/windows-bash/usr/bin`）；
+  `KimiCodeCommunity.exe` **FAIL**：立即自退，状态 `0x80000003`（STATUS_BREAKPOINT）。
+
+已经排除/确认的（都 measurable，别重复做）：
+- 把当前包里主程序的 KERNEL32 描述符**改回** kernel32（只改 Name 字段）→ 主程序**能活** ⇒ 失败与
+  「主程序的 kernel32 归属被改到 kit」这一步有关。
+- 但把**同样的改归属**应用到未处理的 pristine `electron.exe`（放进同一个 app 目录、加载同一个 app.asar、
+  用同一个 kit）→ **能活**。两者差别只剩 electron-builder 对主程序做的事：fuses（含 ASAR integrity）、
+  签名、改名、`app-update.yml`。⇒ 不是「改归属」单独致命，而是它与打包后处理（最可能是
+  ASAR integrity / fuses 或签名）叠加后才坏。
+- 因此下一步是**二分打包流水线**，不是继续猜 kit 的实现：
+  1) `KIMI_WIN7_TARGET` 不设 → 纯净上游产物（vanilla）跑 runcheck 基线；
+  2) 只开 `subsystem`；3) +`relink`；4) +`shimimports`（+kit 重建）。每一步之间用
+  `node tools/cli.mjs win7 runcheck --dir <tree>` 判定。命令模板：
+  `cd work/apps/desktop && env -u http_proxy KIMI_WIN7_ELECTRON_DIST=<abs> KIMI_WIN7_ROOT=<abs> KIMI_WIN7_KIT_DIR=<abs/compat/out> npx electron-builder -w --dir -c.npmRebuild=false`
+  （加 `KIMI_WIN7_TARGET=1` 才启用 win7 分支）。注意 `--dir` 的输出在 `work/apps/desktop/dist/`，
+  而仓库的 `build package` 走 `dist-app/`：两边路径不同，别把门禁指错目录。
+- 判据 (1) 的「图」这条在两条链上都已 0 unresolved（且前转目标也被验到）；判据 (2) 的真机 shell 仍待开机；
+  判据 (3) 现在**在构建主机上就有了可复现的应用失败**，比等真机更快。修好它之前，release 正文不能声称应用可用。

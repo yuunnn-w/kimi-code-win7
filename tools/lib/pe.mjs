@@ -78,19 +78,24 @@ export class PeFile {
     if (!dirRva) return [];
     const size = this.dv.getUint32(dirEntry + 4, true);
     const dir = this.rvaToOffset(dirRva);
+    if (dir + 40 > this.buf.length) return [];
     const nFunctions = this.dv.getUint32(dir + 20, true);
     const nNames = this.dv.getUint32(dir + 24, true);
     const funcs = this.rvaToOffset(this.dv.getUint32(dir + 28, true));
     const names = this.rvaToOffset(this.dv.getUint32(dir + 32, true));
     const nameOrdinals = this.rvaToOffset(this.dv.getUint32(dir + 36, true));
+    const read = (at, width) => {
+      if (at + width > this.buf.length || at < 0) return null;
+      return width === 4 ? this.dv.getUint32(at, true) : this.dv.getUint16(at, true);
+    };
     const out = [];
     for (let i = 0; i < nNames; i += 1) {
-      if (names + i * 4 + 4 > this.buf.length) break;
-      const name = this.cstring(this.rvaToOffset(this.dv.getUint32(names + i * 4, true)));
+      const nameRva = read(names + i * 4, 4);
+      if (nameRva === null) break;
+      const name = this.cstring(this.rvaToOffset(nameRva));
       if (!name) continue;
-      const slotAt = nameOrdinals + i * 2;
-      const slot = slotAt + 2 <= this.buf.length ? this.dv.getUint16(slotAt, true) : i;
-      const rva = slot < nFunctions ? this.dv.getUint32(funcs + slot * 4, true) : 0;
+      const slot = read(nameOrdinals + i * 2, 2) ?? i;
+      const rva = slot < nFunctions ? read(funcs + slot * 4, 4) ?? 0 : 0;
       // Per the format: an export RVA inside the export directory's own range is a forwarder string.
       let forward = null;
       if (rva >= dirRva && rva < dirRva + size) {

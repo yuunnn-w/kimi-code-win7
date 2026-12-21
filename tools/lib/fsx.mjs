@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export function resolveRepo(...parts) {
+  // A path someone typed on the command line is already a path. Joining it onto the repo root
+  // produced nonsense like D:/repo/C:/Users/…/a.json, which then failed as "missing manifest".
+  if (parts.length === 1 && path.isAbsolute(parts[0])) return parts[0];
   return path.join(repoRoot, ...parts);
 }
 

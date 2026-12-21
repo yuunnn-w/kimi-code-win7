@@ -5,12 +5,13 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { expandSteps } from '../tools/build/run.mjs';
 import { zipExtract } from '../tools/lib/zip.mjs';
+import { run as packageManifest } from '../tools/package/manifest.mjs';
 import { findAsar, readAsarFile, readAsarIndex } from '../tools/lib/asar.mjs';
 import { lintPatch, parsePatch, TOPICS } from '../tools/lib/patchset.mjs';
 import { PeFile } from '../tools/lib/pe.mjs';
@@ -463,6 +464,38 @@ test('the asar reader finds the index and the block area the way electron-builde
     const notAsar = path.join(dir, 'nope.asar');
     writeFileSync(notAsar, Buffer.from('MZ...not an archive'));
     assert.throws(() => readAsarIndex(notAsar), /not an asar archive/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('the package manifest reports exactly the files that differ between two trees', async () => {
+  // The claim this defends: "two builds of the same recipe produced the same package". Comparing
+  // directory copies is not a proof (a Windows cp -r silently drops hard links); comparing a
+  // fingerprint of every file is.
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'kimi-manifest-'));
+  try {
+    const a = path.join(dir, 'treeA');
+    const b = path.join(dir, 'treeB');
+    mkdirSync(path.join(a, 'resources'), { recursive: true });
+    mkdirSync(path.join(b, 'resources'), { recursive: true });
+    writeFileSync(path.join(a, 'same.cjs'), 'one');
+    writeFileSync(path.join(a, 'resources', 'only-a.dll'), 'two');
+    writeFileSync(path.join(b, 'same.cjs'), 'ONE');
+    writeFileSync(path.join(b, 'resources', 'only-b.node'), 'three');
+    const ma = path.join(dir, 'a.json');
+    const mb = path.join(dir, 'b.json');
+    const w1 = await packageManifest({ _: ['write'], '--dir': a, '--out': ma });
+    assert.equal(w1.files, 2);
+    await packageManifest({ _: ['write'], '--dir': b, '--out': mb });
+    const diff = await packageManifest({ _: ['compare'], '--a': ma, '--b': mb });
+    assert.equal(diff.identical, false);
+    assert.deepEqual(diff.changed, ['same.cjs']);
+    assert.deepEqual(diff.onlyA, ['resources/only-a.dll']);
+    assert.deepEqual(diff.onlyB, ['resources/only-b.node']);
+    const same = await packageManifest({ _: ['compare'], '--a': ma, '--b': ma });
+    assert.equal(same.identical, true, 'a tree is identical to itself');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

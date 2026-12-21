@@ -104,6 +104,12 @@ build-dist:
 package-install-check:
 	$(CLI) package install-check
 
+package-manifest:
+	$(CLI) package manifest write
+
+package-manifest-diff:
+	$(CLI) package manifest compare
+
 package-check:
 	$(CLI) package check --dir work/apps/desktop/dist-app/win-unpacked
 
@@ -158,4 +164,4 @@ test:
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor package-check package-install-check sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload
+.PHONY: help doctor package-check package-manifest package-manifest-diff package-install-check sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload

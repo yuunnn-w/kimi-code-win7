@@ -8,7 +8,9 @@
     "companion code reads them, upstream code never does.",
     "The import rewriting runs inside electron-builder's afterPack hook (patch 20-build/0001), because that is the only moment the packaged file set — Electron's binaries, the bundled shell runtime, the native helpers — exists together. A pre-packaging relink step would run against a directory that is not yet extracted.",
     "win7 graph is a gate, not a diagnostic: it walks the load chain the loader will walk. Import-table checks on single files missed a second-order gap (msys-2.0.dll -> kernel32!GetSystemTimePreciseAsFileTime) that this catches, and it caught a build where a restored file had not been re-patched.",
-    "Ordering matters: prepare:windows-bash regenerates the runtime from upstream's lock file, so any module we stage into it has to be staged afterwards."
+    "Ordering matters: prepare:windows-bash regenerates the runtime from upstream's lock file, so any module we stage into it has to be staged afterwards.",
+    "A step with \"uses\" inlines another recipe (tools/build/run.mjs). The build recipes use it for install so they stand on their own after a re-roll.",
+    "The packaging steps are named prebuilt-* upstream, so the renderer and the workspace packages have to be built by the recipe first. A recipe that skips them ships an app without UI and leaves alias rules unfired - caught by edition check-bundle, prevented by the step list."
   ],
   "env": {
     "KIMI_WIN7_TARGET": "1",
@@ -51,6 +53,10 @@
       }
     ],
     "app": [
+      {
+        "uses": "install",
+        "note": "work prepare re-rolls the tree, so a recipe that builds upstream code has to install first; pnpm no-ops when the graph is already there"
+      },
       {
         "cwd": "work",
         "cmd": [
@@ -107,6 +113,10 @@
     ],
     "dist": [
       {
+        "uses": "install",
+        "note": "work prepare re-rolls the tree, so a recipe that builds upstream code has to install first; pnpm no-ops when the graph is already there"
+      },
+      {
         "cwd": ".",
         "cmd": [
           "node",
@@ -148,8 +158,29 @@
         "cmd": [
           "npm",
           "run",
+          "build:renderer"
+        ],
+        "note": "dist:prebuilt-renderer packs the renderer that already exists; without this step a fresh tree ships an app with no window, and the renderer-side aliases (upgrade, planUsage) are never bundled, so check-bundle cannot prove them"
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
           "dist:prebuilt-renderer"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "package",
+          "check",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ],
+        "note": "content, not just loadability: the PE gates prove the binaries can load on Win7, this proves the application inside them has a UI and no commercial update feed"
       },
       {
         "cwd": ".",
@@ -248,9 +279,30 @@
         "cmd": [
           "npm",
           "run",
+          "build:renderer"
+        ],
+        "note": "dist:prebuilt-renderer packs the renderer that already exists; without this step a fresh tree ships an app with no window, and the renderer-side aliases (upgrade, planUsage) are never bundled, so check-bundle cannot prove them"
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
           "dist:prebuilt-renderer"
         ],
         "hint": "requires build:packages and build:renderer to have run once"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "package",
+          "check",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ],
+        "note": "content, not just loadability: the PE gates prove the binaries can load on Win7, this proves the application inside them has a UI and no commercial update feed"
       },
       {
         "cwd": ".",

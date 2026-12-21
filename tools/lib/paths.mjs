@@ -28,6 +28,7 @@ export const CONFIG = {
   auditWin7Surface: resolveRepo('config', 'win7-surface.json'),
   win7RunProbes: resolveRepo('config', 'win7-run-probes.json'),
   vendorManifest: resolveRepo('vendor', 'manifest.json'),
+  packageAssertions: resolveRepo('config', 'package-assertions.json'),
   reports: {
     sync: path.join(REPORTS_DIR, 'sync.json'),
     patchDrift: path.join(REPORTS_DIR, 'patch-drift.json'),

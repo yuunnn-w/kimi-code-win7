@@ -4,6 +4,12 @@
 // a network or an upstream checkout.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { expandSteps } from '../tools/build/run.mjs';
+import { zipExtract } from '../tools/lib/zip.mjs';
 import { lintPatch, parsePatch, TOPICS } from '../tools/lib/patchset.mjs';
 import { PeFile } from '../tools/lib/pe.mjs';
 import { verifyImplementations } from '../tools/kit/build.mjs';
@@ -280,3 +286,116 @@ test('the upstream-sync gate encodes both CI rules', async () => {
     'a prior success never suppresses',
   );
 });
+
+
+test('a build recipe can reuse another one, and nothing runs in work/ before the install', () => {
+  // The reason this is tested: `work prepare` re-rolls the tree, so node_modules is gone. A recipe
+  // that assumes an install happened fails inside an upstream script with ERR_MODULE_NOT_FOUND,
+  // which reads like an upstream breakage rather than a missing step of ours.
+  const config = {
+    recipes: {
+      leaf: [{ cwd: 'work', cmd: ['pnpm', 'install'] }],
+      mid: [{ uses: 'leaf' }, { cwd: 'work', cmd: ['pnpm', 'run', 'build:packages'] }],
+      top: [{ uses: 'mid' }, { cwd: '.', cmd: ['node', 'gate.mjs'] }],
+      loop: [{ uses: 'other' }],
+      other: [{ uses: 'loop' }],
+    },
+  };
+  assert.deepEqual(
+    expandSteps(config, 'top').map((step) => step.cmd.join(' ')),
+    ['pnpm install', 'pnpm run build:packages', 'node gate.mjs'],
+  );
+  assert.throws(() => expandSteps(config, 'loop'), /build recipe cycle: loop -> other -> loop/);
+  assert.throws(() => expandSteps(config, 'missing'), /unknown build recipe "missing"/);
+
+  const real = JSON.parse(readFileSync(new URL('../config/build.json', import.meta.url), 'utf8'));
+  for (const name of ['app', 'dist']) {
+    const steps = expandSteps(real, name);
+    const install = steps.findIndex((step) => step.cmd?.[0] === 'pnpm' && step.cmd[1] === 'install');
+    assert.ok(install >= 0, `recipe ${name} has to install the workspace before anything else`);
+    const earlier = steps.findIndex((step, index) => index < install && String(step.cwd).startsWith('work'));
+    assert.equal(earlier, -1, `recipe ${name} touches work/ at step ${earlier}, before the install`);
+  }
+});
+
+
+test('the zip reader extracts what a vendor artifact pins, and refuses to step outside the target', () => {
+  // Built here rather than downloaded: the point is the parser (local header vs central directory,
+  // stored and deflate, unsafe paths), and a fixture costs nothing to keep correct.
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'kimi-zip-'));
+  try {
+    const stored = Buffer.from('objs/x64/YY_Thunks_for_Win7.obj\0', 'utf8');
+    const text = 'export table\n'.repeat(40); // deflate: the real archives are mostly tables
+    const zip = zipFixture([
+      { name: 'objs/', method: 0, data: Buffer.alloc(0), directory: true },
+      { name: 'objs/x64/YY_Thunks_for_Win7.obj', method: 0, data: stored },
+      { name: 'Config/x64/6.1.7600.txt', method: 8, data: Buffer.from(text, 'utf8') },
+      { name: '../escape.txt', method: 0, data: Buffer.from('nope', 'utf8') },
+    ]);
+    const out = path.join(dir, 'vendor');
+    const result = zipExtract(zip, out, ['objs/x64/YY_Thunks_for_Win7.obj', 'Config/x64/6.1.7600.txt', 'YY.Depends.Analyzer.exe', '../escape.txt']);
+    assert.deepEqual(result.extracted.sort(), ['Config/x64/6.1.7600.txt', 'objs/x64/YY_Thunks_for_Win7.obj']);
+    assert.deepEqual(readFileSync(path.join(out, 'objs/x64/YY_Thunks_for_Win7.obj')), stored, 'stored entry bytes');
+    assert.equal(readFileSync(path.join(out, 'Config/x64/6.1.7600.txt'), 'utf8'), text, 'deflate entry bytes');
+    assert.ok(result.missing.includes('YY.Depends.Analyzer.exe'), 'a pinned name that moved is reported');
+    assert.ok(result.missing.some((m) => m.startsWith('../escape.txt')), 'zip-slip never writes outside the target');
+    assert.ok(!existsSync(path.join(dir, 'escape.txt')), 'and really did not write it');
+    assert.deepEqual(result.names, ['objs/', 'objs/x64/YY_Thunks_for_Win7.obj', 'Config/x64/6.1.7600.txt', '../escape.txt'], 'the entry list is what makes the next fix obvious');
+    // The manifest pins `Config/x64/` as a prefix because tools/win7/symbols.mjs reads that whole
+    // directory; naming each file would have to change every time YY-Thunks adds a Windows version.
+    const viaPrefix = zipExtract(zip, path.join(out, 'prefix'), ['objs/', 'Config/x64/']);
+    assert.deepEqual(viaPrefix.extracted, ['objs/x64/YY_Thunks_for_Win7.obj', 'Config/x64/6.1.7600.txt']);
+    assert.equal(readFileSync(path.join(out, 'prefix/Config/x64/6.1.7600.txt'), 'utf8'), text);
+    assert.deepEqual(viaPrefix.missing, []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** Smallest writer that produces what the reader is expected to parse. */
+function zipFixture(entries) {
+  const local = [];
+  const central = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name, 'utf8');
+    const raw = entry.directory ? Buffer.alloc(0) : entry.data;
+    const comp = entry.method === 8 ? zlib.deflateRawSync(raw) : raw;
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(0x0800, 6);
+    head.writeUInt16LE(entry.method, 8);
+    head.writeUInt32LE(0, 14); // crc: this reader takes sizes from the central directory
+    head.writeUInt32LE(comp.length, 18);
+    head.writeUInt32LE(raw.length, 22);
+    head.writeUInt16LE(name.length, 26);
+    local.push(head, name, comp);
+    const record = Buffer.alloc(46);
+    record.writeUInt32LE(0x02014b50, 0);
+    record.writeUInt16LE(20, 4);
+    record.writeUInt16LE(20, 6);
+    record.writeUInt16LE(0x0800, 8);
+    record.writeUInt16LE(entry.method, 10);
+    record.writeUInt32LE(0, 16);
+    record.writeUInt32LE(comp.length, 20);
+    record.writeUInt32LE(raw.length, 24);
+    record.writeUInt16LE(name.length, 28);
+    if (entry.directory) record.writeUInt32LE(0x10, 38);
+    record.writeUInt32LE(offset, 42);
+    central.push(record, name);
+    offset += head.length + name.length + comp.length;
+  }
+  const body = Buffer.concat(local);
+  const directory = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(directory.length, 12);
+  eocd.writeUInt32LE(body.length, 16);
+  const zip = Buffer.concat([body, directory, eocd]);
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'kimi-zip-src-')), 'a.zip');
+  writeFileSync(file, zip);
+  return file;
+}

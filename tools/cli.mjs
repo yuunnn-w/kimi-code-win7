@@ -53,6 +53,7 @@ const COMMANDS = {
   },
   "windows-bash": { group: { deps: { file: 'windows-bash/deps.mjs', summary: 'stage msys modules the bundled runtime imports but does not ship' },
       floor: { file: 'windows-bash/floor.mjs', summary: 'apply the measured Windows 7 floor for the bundled shell runtime' } } },
+  package: { group: { check: { file: 'package/check.mjs', summary: 'read the packed app.asar and assert what the shipped application contains' } } },
   vendor: { group: { fetch: { file: 'vendor/fetch.mjs', summary: 'fetch + sha256-verify third-party build artifacts' } } },
   lockfile: { file: 'lockfile/sync.mjs', summary: 'save | use the resolved lockfile of the patched tree' },
   release: { group: { prepare: { file: 'release/prepare.mjs', summary: 'assemble release notes/meta from the pin, series and kit' }, upload: { file: 'release/upload.mjs', summary: 'put the installer on the release and verify the asset size' } } },

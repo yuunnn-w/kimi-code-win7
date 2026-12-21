@@ -1,0 +1,94 @@
+{
+  "$comment": [
+    "What the shipped application must and must not contain, checked against the packed artifact",
+    "(win-unpacked + resources/app.asar) rather than the build directory. tools/package/check.mjs",
+    "runs it; `make build dist|package` runs that after packaging.",
+    "Every path and string here was measured on a build that passed the other gates, so this file is a",
+    "regression net, not a wish list: if a claim stops being true the build fails here, and the entry",
+    "says which product promise broke.",
+    "where: 'archive:<prefix>' searches entries inside resources/app.asar, 'dir:<path>' searches files",
+    "under the unpacked tree. Both are relative to --dir."
+  ],
+  "asar": "resources/app.asar",
+  "mustExist": [
+    {
+      "path": "KimiCodeCommunity.exe",
+      "minBytes": 100000,
+      "why": "the community product identity (00-edition/0003): the executable is named for this edition, not upstream's"
+    },
+    {
+      "path": "resources/app.asar",
+      "why": "the main process, preload workers and node_modules live in the archive"
+    },
+    {
+      "path": "resources/desktop-dist/index.html",
+      "why": "the window's document. electron-builder copies whatever desktop-dist/ holds ('{from: desktop-dist, to: desktop-dist}'), and the upstream packaging script is named dist:prebuilt-renderer - on a freshly re-rolled tree that directory is empty, and the app starts, writes logs, and shows nothing. This single line is why the build recipe builds the renderer before packaging."
+    },
+    {
+      "path": "resources/desktop-dist/assets",
+      "why": "the renderer chunks referenced by that document"
+    },
+    {
+      "path": "resources/windows-bash/usr/bin/bash.exe",
+      "why": "the bundled POSIX shell (the agent's Bash tool)"
+    },
+    {
+      "path": "win7fixups.dll",
+      "why": "the compat kit next to the executable, which is where the rewritten import tables point"
+    },
+    {
+      "path": "resources/windows-bash/usr/bin/win7fixups.dll",
+      "why": "the same kit beside the bundled shell - bash.exe's rewritten imports resolve through its own directory (20-build/0004)"
+    }
+  ],
+  "mustNotExist": [
+    {
+      "path": "resources/app-update.yml",
+      "why": "an update feed here means this build would poll a commercial release channel; 20-build/0006 sets publish:null and 00-edition/0004 guards initAutoUpdater"
+    }
+  ],
+  "mustBeInArchive": [
+    {
+      "path": "out/main.cjs",
+      "minBytes": 1000,
+      "why": "the \"main\" field of the packaged package.json points here. It is a thin loader (the bulk is in sibling out/*.cjs chunks the scan step reads), so the floor is small — but zero or a stub means the executable has nothing to run."
+    }
+  ],
+  "mustNotBeInArchive": [
+    {
+      "path": "app-update.yml",
+      "why": "same as above, in case the feed ends up inside the archive instead of beside it"
+    }
+  ],
+  "noStringsIn": [
+    {
+      "where": "archive:out/",
+      "extensions": [
+        ".cjs",
+        ".js",
+        ".mjs"
+      ],
+      "strings": [
+        "telemetry wired (cloud appender)",
+        "startPeriodicFlush",
+        "isCodeMembershipPlan"
+      ],
+      "why": "fingerprints of the modules the edition replaces (apps/desktop main telemetry + kap-server telemetry + app-core planUsage). They are unique enough to survive minification because they are log text and property names, so their absence proves the alias reached the shipped artifact - the substitution report alone only proves the bundler was asked."
+    },
+    {
+      "where": "dir:resources/desktop-dist/assets",
+      "extensions": [
+        ".js",
+        ".css"
+      ],
+      "strings": [
+        "telemetry wired (cloud appender)",
+        "startPeriodicFlush",
+        "isCodeMembershipPlan",
+        "limit5h",
+        "from=kimi_code_desktop"
+      ],
+      "why": "the renderer is where the plan/quota and upgrade surfaces live; none of them may survive. (The main process still carries some commercial strings from packages we deliberately do not replace - that is measured and documented in docs/decommercialization.md rather than asserted here.)"
+    }
+  ]
+}

@@ -12,13 +12,32 @@ async function buildVersions() {
   return { self, upstream };
 }
 
-export async function run(argv) {
-  const config = await readJson(resolveRepo('config', 'build.json'));
-  const name = argv._?.[0] ?? 'app';
+/**
+ * A step may name another recipe instead of a command (`{"uses": "kit"}`). Recipes stay readable
+ * when one has to stand on its own: `work prepare` re-rolls the tree, so node_modules is gone
+ * afterwards and a build that assumes it fails in an upstream script with ERR_MODULE_NOT_FOUND.
+ * Inlining the install recipe makes that impossible to hit, and pnpm no-ops when nothing changed.
+ */
+export function expandSteps(config, name, seen = []) {
   const recipe = config.recipes[name];
   if (!recipe) {
     fail(`unknown build recipe "${name}" (have: ${Object.keys(config.recipes).join(', ')})`);
   }
+  if (seen.includes(name)) {
+    fail(`build recipe cycle: ${[...seen, name].join(' -> ')}`);
+  }
+  const steps = [];
+  for (const step of recipe) {
+    if (step.uses) steps.push(...expandSteps(config, step.uses, [...seen, name]));
+    else steps.push(step);
+  }
+  return steps;
+}
+
+export async function run(argv) {
+  const config = await readJson(resolveRepo('config', 'build.json'));
+  const name = argv._?.[0] ?? 'app';
+  const recipe = expandSteps(config, name, []);
   const versions = await buildVersions();
   log(`recipe ${name}: ${recipe.length} step(s)`);
   log(`build identity: kimi-code-win7 ${versions.self} + upstream ${versions.upstream}`);

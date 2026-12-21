@@ -47,6 +47,7 @@ const COMMANDS = {
       shimimports: { file: 'win7/shimimports.mjs', summary: 're-attribute unresolvable import descriptors onto the kit module' },
       inspect: { file: 'win7/inspect.mjs', summary: 'print what a PE asks of the OS (subsystem floor, guard flags)' },
       graph: { file: 'win7/graph.mjs', summary: 'follow the load chain; report the import that cannot be satisfied' },
+      runcheck: { file: 'win7/runcheck.mjs', summary: 'start the images we rewrote and fail on a loader status code' },
       hostprobe: { file: 'win7/hostprobe.mjs', summary: 'drive the real Windows 7 machine over SSH and record the result' },
     },
   },

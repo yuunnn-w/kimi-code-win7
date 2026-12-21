@@ -1,5 +1,6 @@
 {
-  "$comment": [
+  "$comment": [      "Rule for every row the kit implements (kit: win7fixups): the implementation answers only where the system does not export the name. compat/src/win7fixups.c defers to the system export when one exists (kim_system / KIM_REAL), which keeps behaviour identical on newer Windows; KIMI_KIT_EMULATE_ONLY=1 forces our code so the smoke test still measures the emulation on any host.",
+
     "Windows 7 (6.1) API floor table. It drives tools/win7/imports.mjs, which reads the import",
     "tables of every PE file we ship and fails the build on anything not resolvable on Win7.",
     "",

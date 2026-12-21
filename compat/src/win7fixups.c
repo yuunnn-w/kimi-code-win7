@@ -380,54 +380,105 @@ __declspec(dllexport) BOOL WINAPI SetDefaultDllDirectories(DWORD DirectoryFlags)
     return TRUE;
 }
 
+/* Answer only where the system does not. If the loaded Windows exports the real function, call it:
+ * the emulations below exist for the versions that lack the primitive, and shadowing a working
+ * system implementation changes behaviour on newer systems (measured: a fail-open stub for
+ * GetProcessMitigationPolicy stopped the packaged application before it wrote any log). */
+static void *kim_system(const char *module, const char *name)
+{
+    HMODULE m = GetModuleHandleA(module);
+    if (m == NULL) m = LoadLibraryA(module);
+    return m != NULL ? (void *)GetProcAddress(m, name) : NULL;
+}
+
+/* KIMI_KIT_EMULATE_ONLY=1 keeps this DLL own code in charge even where the system exports the real
+ * function. The kit smoke test does exactly that: on a modern Windows the deferrals above would
+ * otherwise make the run measure the OS instead of the emulation Windows 7 needs. */
+static int kim_emulate_only(void)
+{
+    static int cached = -1;
+    if (cached < 0) {
+        WCHAR value[4];
+        cached = GetEnvironmentVariableW(L"KIMI_KIT_EMULATE_ONLY", value, 4) > 0 ? 1 : 0;
+    }
+    return cached;
+}
+
+#define KIM_REAL(slot, module, name) \
+    ((slot) != NULL ? (slot) : (kim_emulate_only() ? NULL : ((slot) = (typeof(slot))kim_system(module, name))))
+
 /* Process/thread information and mitigation policies: priority, memory priority, power
- * throttling, CFG simulation. Callers check the return value and carry on without them. */
+ * throttling, CFG simulation. Where the OS has the API it is used directly; the fail-open answer
+ * is only given to the versions that do not. */
+typedef BOOL (WINAPI *mitigation_get_t)(HANDLE, int, void *, SIZE_T);
+typedef BOOL (WINAPI *mitigation_set_t)(int, const void *, SIZE_T);
+typedef BOOL (WINAPI *info_t)(HANDLE, int, void *, DWORD);
+
 __declspec(dllexport) BOOL WINAPI GetProcessMitigationPolicy(HANDLE hProcess, int policy, void *buffer, SIZE_T length)
 {
-    (void)hProcess; (void)policy; (void)buffer; (void)length;
+    static mitigation_get_t real_;
+    mitigation_get_t f = KIM_REAL(real_, "kernel32", "GetProcessMitigationPolicy");
+    if (f != NULL) return f(hProcess, policy, buffer, length);
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 }
 
 __declspec(dllexport) BOOL WINAPI SetProcessMitigationPolicy(int policy, const void *buffer, SIZE_T length)
 {
-    (void)policy; (void)buffer; (void)length;
+    static mitigation_set_t real_;
+    mitigation_set_t f = KIM_REAL(real_, "kernel32", "SetProcessMitigationPolicy");
+    if (f != NULL) return f(policy, buffer, length);
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 }
 
 __declspec(dllexport) BOOL WINAPI GetProcessInformation(HANDLE hProcess, int class_, void *buffer, DWORD length)
 {
-    (void)hProcess; (void)class_; (void)buffer; (void)length;
+    static info_t real_;
+    info_t f = KIM_REAL(real_, "kernel32", "GetProcessInformation");
+    if (f != NULL) return f(hProcess, class_, buffer, length);
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 }
 
 __declspec(dllexport) BOOL WINAPI SetProcessInformation(HANDLE hProcess, int class_, void *buffer, DWORD length)
 {
-    (void)hProcess; (void)class_; (void)buffer; (void)length;
+    static info_t real_;
+    info_t f = KIM_REAL(real_, "kernel32", "SetProcessInformation");
+    if (f != NULL) return f(hProcess, class_, buffer, length);
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 }
 
 __declspec(dllexport) BOOL WINAPI SetThreadInformation(HANDLE hThread, int class_, void *buffer, DWORD length)
 {
-    (void)hThread; (void)class_; (void)buffer; (void)length;
+    static info_t real_;
+    info_t f = KIM_REAL(real_, "kernel32", "SetThreadInformation");
+    if (f != NULL) return f(hThread, class_, buffer, length);
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 }
 
-/* Virtual-memory hints (Win8.1+). Both are advisory; failing them keeps correctness. */
+/* Virtual-memory hints (Win8.1+): advisory, so failing them keeps correctness - but only on the
+ * systems that do not have them. */
+typedef BOOL (WINAPI *prefetch_t)(HANDLE, ULONG, void *, ULONG);
+typedef void (WINAPI *discard_t)(void *, SIZE_T);
+
 __declspec(dllexport) BOOL WINAPI PrefetchVirtualMemory(HANDLE hProcess, ULONG count, void *entries, ULONG flags)
 {
-    (void)hProcess; (void)count; (void)entries; (void)flags;
+    static prefetch_t real_;
+    prefetch_t f = KIM_REAL(real_, "kernel32", "PrefetchVirtualMemory");
+    if (f != NULL) return f(hProcess, count, entries, flags);
     SetLastError(ERROR_NOT_SUPPORTED);
     return FALSE;
 }
 
 __declspec(dllexport) void WINAPI DiscardVirtualMemory(void *address, SIZE_T size)
 {
-    (void)address; (void)size; /* no-op: the pages stay committed, which is always safe */
+    static discard_t real_;
+    discard_t f = KIM_REAL(real_, "kernel32", "DiscardVirtualMemory");
+    if (f != NULL) { f(address, size); return; }
+    /* no-op: the pages stay committed, which is always safe */
 }
 
 /* Package identity APIs (Win8+): this application is not packaged on any Windows, and on

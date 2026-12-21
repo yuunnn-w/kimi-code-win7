@@ -459,3 +459,29 @@ app with a forward-only kernel32: ALIVE → 主程序正常启动并打出自己
 `gh release upload` 换新资产。
 注意：`.cache/app-backup.exe` 是改归属后的包内主程序备份；实验把 `win-unpacked/KimiCodeCommunity.exe`
 改成了指向 `w7app.dll` 的诊断版本，**下一次 `build package` 会重生成**，别拿它当真产物。
+
+## 1m. 节点 2026-12-22 02:0x：实现开始「系统有就用系统的」；但主程序的 0x80000003 仍在（元凶还没抓到）
+
+已做（`compat/src/win7fixups.c`）：加了 `kim_system()` + `KIM_REAL(slot, module, name)` 的**延迟到系统导出**模式，
+并把 8 个「fail-open/建议性」实现改成先调用系统实现：`GetProcessMitigationPolicy`、`SetProcessMitigationPolicy`、
+`GetProcessInformation`、`SetProcessInformation`、`SetThreadInformation`、`PrefetchVirtualMemory`、`DiscardVirtualMemory`
+（以及紧随其后的同类可按同样模式继续）。同时加 `KIMI_KIT_EMULATE_ONLY=1` 强制走我们自己的实现 ——
+不然在新系统上 `kit-smoke` 测的是 OS 而不是我们的代码（这条规则也写进了 `config/win7-missing.json` 的 $comment）。
+
+验证：`make kit` 通过；`kit-smoke` 在两种模式（默认/强制仿真）都 PASS；`make check` 7/7、`node --test` 14/14；
+`win7 runcheck`：bash **PASS**、主程序仍 **0x80000003**。
+
+⇒ §1l 的结论仍成立（纯前转模块下主程序 ALIVE），但**元凶不在**这 8 个里。剩余可怀疑的 kit 实现（主程序描述符里由我们回答的名字）：
+`QueryInterruptTimePrecise`、`CompareObjectHandles`、`GetOverlappedResultEx`、`CreateFile2`、`SetThreadDescription`、
+`GetThreadDescription`、`GetCurrentThreadStackLimits`、`WaitOnAddress/WakeByAddressSingle/WakeByAddressAll`、
+`SetDefaultDllDirectories`、包身份三个（`GetCurrentPackageFullName/GetPackageFamilyName/GetPackagePathByFullName/GetPackagesByPackageFamily`）。
+
+下一轮顺序（都已工具化，不需要真机就能收敛）：
+1. 把同一模式机械地应用到上面剩余全部实现（每个函数三行：typedef 已在文件里成对出现，照抄即可）。
+2. `make kit` → `node tools/cli.mjs kit build --scan work/apps/desktop/dist-app/win-unpacked` →
+   把 `compat/out/win7fixups.dll` 拷进包（两处）→ `cp .cache/app-backup.exe <pkg>/KimiCodeCommunity.exe` →
+   `node tools/cli.mjs win7 runcheck --dir <pkg>`。**ALIVE 就是修好了**；仍失败就用「一半前转 + 一半走我们实现」的
+   二分模块（`w7part.dll` 思路见 §1l）把范围收窄到具体函数。
+3. 让 `tools/kit/smoke.mjs` 默认带 `KIMI_KIT_EMULATE_ONLY=1`（现在只有手工跑时才设）。
+4. 修好后：完整 `build package` 复跑门禁 → 删 `config/win7-known-open.json` 的 3 条 → 更新 verdict/CHANGELOG →
+   `gh release upload` 换资产 → 提交信息带 `[build-app]` 让 CI 独立复跑打包 → 真机复测（判据 2/3）。

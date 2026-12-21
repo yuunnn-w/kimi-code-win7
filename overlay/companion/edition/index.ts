@@ -84,6 +84,13 @@ export function identity() {
   return edition().identity;
 }
 
+/**
+ * Auto-update is the commercial release channel: an update from it replaces the application, so an
+ * edition that publishes its own artifacts decides whether the updater runs. A build with no edition
+ * manifest injected is not one of ours - there is no opinion here, and upstream behaviour stands.
+ */
 export function autoUpdateEnabled(): boolean {
-  return edition().channels.autoUpdate === true;
+  const manifest = edition();
+  if (manifest.id === 'unspecified') return true;
+  return manifest.channels.autoUpdate === true;
 }

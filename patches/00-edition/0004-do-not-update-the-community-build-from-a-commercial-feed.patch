@@ -1,0 +1,52 @@
+From c1898fc9a4cd844c6509446b3d008712b06e152a Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 02:14:52 +0800
+Subject: [PATCH 10/10] 00-edition/0004: do not update the community build from
+ a commercial feed
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+Upstream starts the auto-updater in every packaged build except Preview. The feed it points at is
+the commercial release channel - the generated resources/app-update.yml says
+provider: generic, url: https://code.kimi.com/kimi-code/desktop/, channel: latest - and an update
+installed from it replaces this application with the official one. Measured on the package this
+repository builds: the file is shipped and lifecycle.ts:322 calls initAutoUpdater unconditionally.
+
+The community edition publishes its own installer, so it does not run that updater at all: the call
+is guarded with autoUpdateEnabled() from @kimi-win7/edition, which reads the edition manifest
+(channels.autoUpdate: false). The accessor is edition-aware on purpose: a build with no manifest
+injected is not one of ours, and upstream behaviour must stand there.
+
+Upstream: not-required
+Topic: 00-edition
+Risk: medium
+Anchors: apps/desktop/src/main/app/lifecycle.ts#initAutoUpdater
+Verified: 2026-12-22 9d2c7ea
+---
+ apps/desktop/src/main/app/lifecycle.ts | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/src/main/app/lifecycle.ts b/apps/desktop/src/main/app/lifecycle.ts
+index 79b7dd1..b01efd4 100644
+--- a/apps/desktop/src/main/app/lifecycle.ts
++++ b/apps/desktop/src/main/app/lifecycle.ts
+@@ -27,6 +27,7 @@ import { killAllTerminals, waitForTerminalExits } from '../terminal/manager';
+ import { scheduleBrowserReceiptPruning } from '../browser/browser-receipts';
+ import { initScreenshot, shutdownScreenshot } from '../screenshot/controller';
+ import { initAutoUpdater } from '../release/updater';
++import { autoUpdateEnabled } from '@kimi-win7/edition';
+ import { isCanaryVersion, isPreviewVersion, windowsAppId } from '../release/release-channel';
+ import { parseLaunchArgs } from '../shell/jump-list';
+ import { handleDeepLink, extractDeepLink, registerDeepLinkScheme } from './deep-link';
+@@ -319,7 +320,10 @@ export function main(): void {
+         },
+       });
+     }
+-    if (!isPreviewVersion(app.getVersion())) {
++    if (!isPreviewVersion(app.getVersion()) && autoUpdateEnabled()) {
++      // The update feed is the commercial release channel (resources/app-update.yml -> code.kimi.com).
++      // Installing from it replaces this build with the official application, so the community
++      // edition - which publishes its own installer - does not run the updater at all.
+       initAutoUpdater({
+         confirmRestart: () => confirmUpdateRestart(getMainWindow()),
+         prepareSessionContinue,

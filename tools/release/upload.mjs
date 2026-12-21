@@ -7,6 +7,7 @@
 // error. node's fetch follows HTTP(S)_PROXY, streams the file, and reports the status, so the upload is
 // a step of the build instead of a hand-run command that may or may not have worked.
 import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -69,12 +70,13 @@ export async function run(argv) {
   const repo = repoFromRemote();
   const tag = `v${version}`;
   const size = statSync(name).size;
+  const localDigest = await sha256(name);
   const assetName = path.basename(name);
   const token = ghToken();
 
   const release = await (await api(token, `https://api.github.com/repos/${repo}/releases/tags/${tag}`)).json();
   const stale = (release.assets ?? []).filter((a) => a.name === assetName);
-  const same = stale.find((a) => a.size === size && a.state === 'uploaded');
+  const same = stale.find((a) => a.size === size && a.state === 'uploaded' && String(a.digest ?? '').replace(/^sha256:/, '') === localDigest);
   if (same && argv['--force'] !== true) {
     log(`${assetName}: already on ${tag} (${size} bytes, state=uploaded) - nothing to do (use --force to re-upload)`);
     return { ok: true, uploaded: false, id: same.id };
@@ -116,7 +118,11 @@ export async function run(argv) {
   const text = await response.text();
   if (!response.ok) fail(`upload failed: HTTP ${response.status}: ${text.slice(0, 300)}`);
   const asset = JSON.parse(text);
-  const ok = asset.size === size && asset.state === 'uploaded';
+  const remoteDigest = String(asset.digest ?? '').replace(/^sha256:/, '');
+  const ok =
+    asset.size === size && asset.state === 'uploaded' &&
+    (remoteDigest === '' || remoteDigest === localDigest);
+  if (remoteDigest) log(`sha256 ${localDigest}${remoteDigest === localDigest ? " == asset digest (byte-identical)" : ` != asset digest ${remoteDigest}`}`);
   // Only now is the previous asset dropped: an upload that fails or times out must not leave a
   // published release with no artifact at all.
   if (ok) {
@@ -132,6 +138,16 @@ export async function run(argv) {
   return { ok: true, uploaded: true, id: asset.id, size };
 }
 
+/** sha256 of a local file, streamed: these artifacts are ~150 MB. */
+function sha256(file) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    const stream = createReadStream(file);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
 function statSyncSafe(p) {
   try {
     return statSync(p).isFile();

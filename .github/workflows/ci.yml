@@ -12,6 +12,12 @@ on:
   # a commit whose message carried [build-app].
   workflow_dispatch:
 
+# A push must not stack up full builds of the same branch, and must not cancel the run whose
+# result is cited as evidence: the group is per event, so pushes cancel pushes, never a dispatch.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 permissions:
   contents: read
 

@@ -352,3 +352,23 @@ runcheck 两条探针通过（app 用 alive 12s）。若通过：
 - 更新 `reports/manual/win7-verdict.md`（02:2x 小节）与 `CHANGELOG.md` 的 0.1.0「验证」小节（数字按新构建）；
 - `gh release upload v0.1.0 dist/…-win-x64.exe --clobber`（不带代理）+ `node tools/cli.mjs release prepare --version 0.1.0`。
 真机两项判据仍待开机：`make win7-hostprobe`。
+
+## 1i. 节点 2026-12-22 01:4x：graph 现在会跟着前转件走；网络/CI 状态
+
+- `tools/lib/pe.mjs` 新增 `exportTable()`（名字 + 前转目标）。之前的 `exports()` 只读名字表，
+  所以 graph 把「前转到 OS 上不存在的名」也算通过。修一处**字段偏移错误**（`NumberOfFunctions` 在 +20、
+  `AddressOfFunctions` +28、`AddressOfNames` +32、`AddressOfNameOrdinals` +36；写错会把名字读成
+  `kernel32.Sleep` 这种前转串）→ 测试守着：生成的 api-set DLL 每一条都必须是 `forward.dll=win7fixups`
+  且名字本身不含点。
+- `tools/win7/graph.mjs` 的 `resolveExport()` 沿前转链解析（api-set → win7fixups → 系统表），
+  失败种类：`forward-not-on-windows-7` / `forward-symbol-not-exported` / `forward-module-missing` /
+  `forward-by-ordinal` / `forward-loop`，chain 里把跳过的模块也列出。合成链测试 + 真机产物都过：
+  `.cache/shellH` 的 bash 链仍然 **0 unresolved**（现在这条结论比之前强：连前转目标一起验）。
+- `node --test` 14/14、`make check` 7/7。**CI（`ci.yml` 的 `series` job，16 步）最近 5 次 push 全绿**
+  （github 直连可用，别再带代理）。`app` job（跑 `build dist` + `win7 depends` 并上传安装包 artifact）
+  只在提交信息含 `[build-app]` 或手动 dispatch 时跑 —— 本地包验证通过后，用带 `[build-app]` 的提交让 CI
+  独立复跑一次打包与门禁。
+- 打包卡住的经验：连续三次（pkg7/8/9）停在 electron-builder 的 “unpacking default Electron distribution”，
+  无 CPU、无网络、无 7za 进程 —— 怀疑是子进程等 stdin。已改为带 `< /dev/null` 跑（task `bash-9w7bxsbp`，
+  日志 `.cache/pkg10.log` 失败、`.cache/pkg11.log` 进行中）。若仍卡住：把 `work/apps/desktop/dist-app` 删掉、
+  单独跑 `npm run dist:prebuilt-renderer`（在 work/apps/desktop 下）取 stdout。

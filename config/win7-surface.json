@@ -1,0 +1,58 @@
+{
+  "$comment": [
+    "Windows 7 risk inventory. `tools/audit/surface.mjs --win7` scans the patched tree.",
+    "Patterns are a curated floor list, extended whenever a real failure is root-caused:",
+    "every entry here must map to a section of docs/win7-compat.md (add one if it does not).",
+    "  relink = handled by linking with YY-Thunks/VC-LTL5 (assets/) or by the VxKex layer",
+    "  gate   = runtime capability check in companion/win7 that must take the fallback path",
+    "  pin    = a version floor we must keep pinned (dependency or bundled toolchain)"
+  ],
+  "excludes": ["**/*.md", "**/CHANGELOG.md"],
+  "signals": [
+    {
+      "id": "win8-api-in-native-code",
+      "title": "Win8+ Win32 APIs referenced by native sources",
+      "decision": "relink",
+      "globs": ["**/*.{c,cpp,cc,h,hpp,m,mm,rs,def}", "packages/*/native/**", "apps/*/native/**"],
+      "patterns": ["GetSystemTimePreciseAsFileTime", "QueryInterruptTimePrecise", "WaitOnAddress|WakeByAddressSingle|WakeByAddressAll", "ProcessPrng", "GetQueuedCompletionStatusEx", "PdhAddEnglishCounterW", "CreatePseudoConsole|Conpty", "pathcch|PathCch_", "GetDpiForWindow|GetDpiForSystem|SetProcessDpiAwarenessContext", "CompareObjectHandles", "GetOverlappedResultEx", "SetThreadDescription", "CreateFile2", "FindFirstFileNameW|GetFileInformationByHandleEx", "GetSystemPowerInformation"]
+    },
+    {
+      "id": "native-artifacts",
+      "title": "native addons / prebuilt binaries that need a Win7-safe link",
+      "decision": "relink",
+      "patterns": ["binding\\.gyp", "prebuilds/", "node-gyp", "@electron/rebuild", "\\.node['\"]", "cl\\.exe", "x86_64-w64-mingw32"]
+    },
+    {
+      "id": "node-runtime-floor",
+      "title": "Node APIs newer than the Win7-capable runtime floor",
+      "decision": "gate",
+      "globs": ["**/*.{ts,mts,mjs,cjs,js}"],
+      "patterns": ["node:sqlite", "require\\(['\"]node:test", "crypto\\.hash\\(", "fs\\.glob\\(", "os\\.machineId", "Array\\.prototype\\.group", "\\bIterator\\.", "navigator\\.hardwareConcurrency"]
+    },
+    {
+      "id": "electron-api-floor",
+      "title": "Electron/Chromium APIs above the Win7-supported windowing set",
+      "decision": "gate",
+      "globs": ["apps/desktop/**", "packages/**"],
+      "patterns": ["webUtils", "setWindowDisplayAffinity", "DwmGetWindowAttribute", "titleBarOverlay|trafficLightPosition", "thickFrame", "setAlwaysOnTop\\([^)]*'screen-saver'", "transparent: true"]
+    },
+    {
+      "id": "bundled-shell-runtime",
+      "title": "bundled POSIX shell runtime (msys2 packages carry their own OS floor)",
+      "decision": "pin",
+      "patterns": ["msys2-runtime", "windows-bash-packages\\.lock\\.json", "mirror\\.msys2\\.org", "KIMI_SHELL_PATH"]
+    },
+    {
+      "id": "gpu-rendering",
+      "title": "GPU/ANGLE-dependent rendering (Win7 drivers are frequently the failure)",
+      "decision": "gate",
+      "patterns": ["addon-webgl", "webgl2", "WebGLRenderer", "@rive-app/canvas", "hardwareAcceleration"]
+    },
+    {
+      "id": "os-version-detection",
+      "title": "how the code learns the OS version (must use RtlGetVersion, not shimmed APIs)",
+      "decision": "gate",
+      "patterns": ["os\\.release\\(\\)", "GetVersionEx", "RtlGetVersion", "windows-build|windowsBuild", "win32 build"]
+    }
+  ]
+}

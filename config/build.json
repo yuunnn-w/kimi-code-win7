@@ -1,0 +1,185 @@
+{
+  "$comment": [
+    "Build recipes, executed by tools/build/run.mjs. Deliberately data: adding a target (the CLI",
+    "SEA, an arm64 build) must not require inventing a new script, and the upstream commands stay",
+    "visible here so a maintainer can see exactly what we run against the vendored tree.",
+    "Rule: steps that call tools/cli.mjs run from this repo's root; only upstream build steps run",
+    "under work/. KIMI_WIN7_TARGET / KIMI_EDITION are the only signals we pass to build scripts —",
+    "companion code reads them, upstream code never does.",
+    "The import rewriting runs inside electron-builder's afterPack hook (patch 20-build/0001), because that is the only moment the packaged file set — Electron's binaries, the bundled shell runtime, the native helpers — exists together. A pre-packaging relink step would run against a directory that is not yet extracted."
+  ],
+  "env": {
+    "KIMI_WIN7_TARGET": "1",
+    "KIMI_EDITION": "community",
+    "GYP_MSVS_VERSION": "2022",
+    "npm_config_registry": "https://registry.npmjs.org/"
+  },
+  "recipes": {
+    "install": [
+      {
+        "cwd": "work",
+        "cmd": [
+          "pnpm",
+          "install",
+          "--frozen-lockfile=false"
+        ]
+      }
+    ],
+    "kit": [
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "kit",
+          "build"
+        ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "win7",
+          "imports",
+          "--dir",
+          "compat/out",
+          "--report-only"
+        ]
+      }
+    ],
+    "app": [
+      {
+        "cwd": "work",
+        "cmd": [
+          "pnpm",
+          "run",
+          "build:packages"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "prepare:windows-bash"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "build:renderer"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "build"
+        ]
+      }
+    ],
+    "dist": [
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "kit",
+          "build"
+        ]
+      },
+      {
+        "cwd": "work",
+        "cmd": [
+          "pnpm",
+          "run",
+          "build:packages"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "prepare:windows-bash"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "dist:prebuilt-renderer"
+        ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "win7",
+          "imports",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "win7",
+          "depends",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ]
+      }
+    ],
+    "package": [
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "kit",
+          "build"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "dist:prebuilt-renderer"
+        ],
+        "hint": "requires build:packages and build:renderer to have run once"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "win7",
+          "imports",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "win7",
+          "depends",
+          "--dir",
+          "work/apps/desktop/dist-app/win-unpacked"
+        ]
+      }
+    ]
+  }
+}

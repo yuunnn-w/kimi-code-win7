@@ -1,0 +1,341 @@
+{
+  "$comment": [
+    "Windows 7 (6.1) API floor table. It drives tools/win7/imports.mjs, which reads the import",
+    "tables of every PE file we ship and fails the build on anything not resolvable on Win7.",
+    "",
+    "confidence: verified = stated in MS docs / reproduced by a tool; assumed = inferred, must be",
+    "confirmed by `make gate` (YY.Depends.Analyzer /Target:6.1.7600) or on the Win7 VM before the",
+    "entry is used as a release gate. Never promote an assumed entry to strategy=none.",
+    "",
+    "strategy: forward   = the name exists on Win7 under another host, our shim forwards it",
+    "          fallback  = semantics approximated (cost documented in `notes`)",
+    "          emulate   = we implement it ourselves in compat/src",
+    "          fail-open = return ERROR_NOT_SUPPORTED so callers take their legacy path",
+    "kit: win7fixups = implemented by compat/src/win7fixups.c; apiset = a generated stub DLL whose",
+    "     only job is to exist so the loader resolves the api-set name and finds our exports."
+  ],
+  "target": {
+    "version": "6.1",
+    "name": "Windows 7 SP1",
+    "arch": "x86_64"
+  },
+  "apiSetsNotOnWin7": [
+    {
+      "name": "api-ms-win-core-path-l1-1-0",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "verified",
+      "notes": "PathCch* family; the classic loader error for Node/Chromium builds on Win7."
+    },
+    {
+      "name": "api-ms-win-core-synch-l1-2-0",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "verified",
+      "notes": "WaitOnAddress/WakeByAddress*; Win8 added the set."
+    },
+    {
+      "name": "api-ms-win-core-processthreads-l1-1-1",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    },
+    {
+      "name": "api-ms-win-core-datetime-l1-1-1",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    },
+    {
+      "name": "api-ms-win-core-sysinfo-l1-2-0",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    },
+    {
+      "name": "api-ms-win-core-libraryloader-l1-2-0",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    },
+    {
+      "name": "api-ms-win-core-realtime-l1-1-1",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    },
+    {
+      "name": "api-ms-win-eventing-provider-l1-1-0",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed",
+      "notes": "ETW provider APIs (EventRegister/EventWrite); Win7 has the functions in advapi32 — prefer forward."
+    },
+    {
+      "name": "api-ms-win-core-file-l2-1-0",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    },
+    {
+      "name": "api-ms-win-core-delayload-l1-1-1",
+      "since": "6.2",
+      "kit": "apiset",
+      "confidence": "assumed"
+    }
+  ],
+  "functions": [
+    {
+      "name": "GetSystemTimePreciseAsFileTime",
+      "host": "kernel32",
+      "since": "6.2",
+      "strategy": "fallback",
+      "kit": "win7fixups",
+      "forwardTo": "GetSystemTimeAsFileTime",
+      "confidence": "verified",
+      "notes": "Resolution drops from ~1us to ~10-16ms. Only wall-clock callers are affected; monotonic timing in this codebase uses QPC."
+    },
+    {
+      "name": "QueryInterruptTimePrecise",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "Monotonic 100ns counter from QPC; the epoch differs from the real API, which is not contractual. Export dump: absent in 6.1/6.2/6.3, present in 10.0."
+    },
+    {
+      "name": "WaitOnAddress",
+      "host": "kernel32",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "Hashed critical section + condition variable. Correctness-critical: Chromium and Node's parking lot use this.",
+      "set": "api-ms-win-core-synch-l1-2-0"
+    },
+    {
+      "name": "WakeByAddressSingle",
+      "host": "kernel32",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "set": "api-ms-win-core-synch-l1-2-0"
+    },
+    {
+      "name": "WakeByAddressAll",
+      "host": "kernel32",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "set": "api-ms-win-core-synch-l1-2-0"
+    },
+    {
+      "name": "CompareObjectHandles",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "DuplicateHandle probe; reports equal only for the same handle or a duplicate of it. Export dump: absent through 6.3, present in 10.0."
+    },
+    {
+      "name": "GetOverlappedResultEx",
+      "host": "kernel32",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "WaitForSingleObjectEx on the overlapped event + GetOverlappedResult.",
+      "set": "kernel32"
+    },
+    {
+      "name": "CreateFile2",
+      "host": "kernel32",
+      "set": "api-ms-win-core-file-l1-2-0",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "CREATESTRUCT2 mapped onto CreateFileW; the security-assignment flags are not expressible and nothing in this stack sets them."
+    },
+    {
+      "name": "PathCchCopyW",
+      "host": "api-ms-win-core-path-l1-1-0",
+      "set": "api-ms-win-core-path-l1-1-0",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "apiset",
+      "confidence": "verified",
+      "notes": " Not in any host-DLL dump: provided through the api-set, which Win7 does not know."
+    },
+    {
+      "name": "PathCchCatW",
+      "host": "api-ms-win-core-path-l1-1-0",
+      "set": "api-ms-win-core-path-l1-1-0",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "apiset",
+      "confidence": "verified",
+      "notes": " Not in any host-DLL dump: provided through the api-set, which Win7 does not know."
+    },
+    {
+      "name": "PathCchLengthW",
+      "host": "api-ms-win-core-path-l1-1-0",
+      "set": "api-ms-win-core-path-l1-1-0",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "apiset",
+      "confidence": "assumed",
+      "notes": " Not in any host-DLL dump: provided through the api-set, which Win7 does not know."
+    },
+    {
+      "name": "PathCchRemoveFileSpec",
+      "host": "api-ms-win-core-path-l1-1-0",
+      "set": "api-ms-win-core-path-l1-1-0",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "apiset",
+      "confidence": "assumed",
+      "notes": " Not in any host-DLL dump: provided through the api-set, which Win7 does not know."
+    },
+    {
+      "name": "SetThreadDescription",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "Cosmetic (debugger thread names). No-op is safe."
+    },
+    {
+      "name": "GetThreadDescription",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified"
+    },
+    {
+      "name": "CreatePseudoConsole",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "ConPTY absent → companion/win7 reports terminal.conpty=false and the terminal takes the legacy pipe path. Must never surface to the user. ConPTY is Win10 1809+; api-set member, so the host dumps do not list it.",
+      "set": "api-ms-win-core-console-l1-2-0"
+    },
+    {
+      "name": "ResizePseudoConsole",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "set": "api-ms-win-core-console-l1-2-0",
+      "notes": " ConPTY is Win10 1809+; api-set member, so the host dumps do not list it."
+    },
+    {
+      "name": "ClosePseudoConsole",
+      "host": "kernel32",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "set": "api-ms-win-core-console-l1-2-0",
+      "notes": " ConPTY is Win10 1809+; api-set member, so the host dumps do not list it."
+    },
+    {
+      "name": "ProcessPrng",
+      "host": "bcryptprimitives.dll",
+      "since": "6.3",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "Imported from bcryptprimitives.dll by shipped native addons (@electron-internal/extract-zip). Implemented as RtlGenRandom, which lives in advapi32 on Win7."
+    },
+    {
+      "name": "PdhAddEnglishCounterW",
+      "host": "pdh",
+      "since": "6.0",
+      "strategy": "present",
+      "kit": "none",
+      "confidence": "verified",
+      "notes": "NOT a Win7 gap: present in the 6.0 and 6.1 export dumps. The Rust-Win7 guide lists it as Win8; that is wrong. Kept as a known non-issue so nobody re-adds it."
+    },
+    {
+      "name": "SetProcessDpiAwarenessContext",
+      "host": "user32",
+      "since": "10.0",
+      "strategy": "fallback",
+      "kit": "win7fixups",
+      "forwardTo": "SetProcessDPIAware",
+      "confidence": "verified",
+      "notes": "Per-monitor v2 → system DPI aware. The renderer must not assume per-monitor DPI."
+    },
+    {
+      "name": "GetDpiForWindow",
+      "host": "user32",
+      "since": "10.0",
+      "strategy": "fallback",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "GetDC + GetDeviceCaps(LOGPIXELSX)."
+    },
+    {
+      "name": "GetSystemMetricsForDpi",
+      "host": "user32",
+      "since": "10.0",
+      "strategy": "fallback",
+      "kit": "win7fixups",
+      "confidence": "assumed"
+    },
+    {
+      "name": "DwmGetWindowAttribute",
+      "host": "dwmapi",
+      "since": "6.0",
+      "strategy": "present",
+      "kit": "none",
+      "confidence": "verified",
+      "notes": "The function exists on Win7; only newer attribute values (DWMWA_CLOAKED, 8+) do not. Gate the attribute in code, never in the kit."
+    },
+    {
+      "name": "GetQueuedCompletionStatusEx",
+      "host": "kernel32",
+      "since": "6.0",
+      "strategy": "present",
+      "kit": "none",
+      "confidence": "verified",
+      "notes": "Vista+, so Win7 is fine. Listed here because the Rust guide's table wrongly marks it Win8 — keep as a known non-issue."
+    },
+    {
+      "name": "RtlGetVersion",
+      "host": "ntdll",
+      "since": "5.0",
+      "strategy": "present",
+      "kit": "none",
+      "confidence": "verified",
+      "notes": "The only trustworthy OS-version probe: GetVersionEx lies under compatibility shims."
+    },
+    {
+      "name": "SetConsoleCtrlHandler",
+      "host": "kernel32",
+      "since": "5.0",
+      "strategy": "present",
+      "kit": "none",
+      "confidence": "verified"
+    }
+  ],
+  "dllsNotOnWin7": [
+    {
+      "name": "bcryptprimitives.dll",
+      "since": "6.3",
+      "kit": "apiset",
+      "confidence": "verified",
+      "notes": "Newer Windows split ProcessPrng out of advapi32 into this DLL; Windows 7 has neither the DLL nor the export, so the app directory must carry a DLL of that name that forwards into win7fixups.dll. Found by scanning node_modules native addons (2026-12-21)."
+    }
+  ]
+}

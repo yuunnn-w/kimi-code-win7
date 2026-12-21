@@ -1,0 +1,120 @@
+# kimi-code-win7 — 稳定的动词入口。所有实现都在 tools/，这里只有一份。
+# 需要网络的动作（sync/bump）走 http(s)_proxy；本机代理示例：make sync PROXY=http://127.0.0.1:7890
+SHELL := /bin/sh
+NODE  := node
+CLI   := $(NODE) tools/cli.mjs
+PROXY ?=
+REF   ?=
+
+.DEFAULT_GOAL := help
+
+help:
+	@echo "make doctor          检查构建主机缺什么"
+	@echo "make sync            按 upstream.json 抓取上游到 .cache/（离线可跳过）"
+	@echo "make work            生成一次性工作树 work/ = pin + overlay + series"
+	@echo "make check           补丁契约 + overlay 规则 + series 可用 + 清单未变"
+	@echo "make patch-lint      只检查补丁元数据契约"
+	@echo "make patch-verify    对当前 pin 做三态验证（exact/3way/conflict）"
+	@echo "make reroll          用 work/ 的提交回写 patches/"
+	@echo "make bump-next       把 pin 试到最新上游 tag（默认不落地）"
+	@echo "make bump REF=<tag>  对指定 tag 试补丁；加 APPLY=1 才移动 pin 并 reroll"
+	@echo "make audit           商业面 / Win7 面清单，与 baseline 对比"
+	@echo "make kit             编译内置 Win7 兼容层到 compat/out/"
+	@echo "make build-dist      跑 config/build.json 的 dist 配方"
+	@echo "make gate            用 YY.Depends.Analyzer 检查产物是否 Win7-clean"
+	@echo "make vendor          下载并校验第三方构建工件（sha256）"
+	@echo "make clean           删除所有生成物（不动 upstream.json/patches/overlay）"
+
+doctor:
+	$(CLI) doctor
+
+sync: export https_proxy = $(PROXY)
+sync: export http_proxy = $(PROXY)
+	$(CLI) upstream sync
+
+work: sync
+	$(CLI) work prepare
+
+clean-work:
+	rm -rf work .cache/verify-work
+
+patch-lint:
+	$(CLI) patch lint
+
+patch-verify:
+	$(CLI) patch verify --fetch=false
+
+check:
+	$(CLI) check
+
+reroll:
+	$(CLI) patch reroll
+
+overlay-check:
+	$(CLI) overlay check
+
+stub-check:
+	$(CLI) edition check-stubs
+
+bump:
+	$(CLI) upstream bump --ref "$(REF)" $(if $(filter 1,$(APPLY)),--apply)
+
+bump-next:
+	$(CLI) upstream bump --next $(if $(filter 1,$(APPLY)),--apply)
+
+audit:
+	$(CLI) audit --edition
+	$(CLI) audit --win7
+
+audit-baseline:
+	$(CLI) audit --edition --update-baseline
+	$(CLI) audit --win7 --update-baseline
+
+kit:
+	$(CLI) kit build
+
+kit-smoke:
+	$(CLI) kit smoke
+
+build-install:
+	$(CLI) build install
+
+build-app:
+	$(CLI) build app
+
+build-dist:
+	$(CLI) build dist
+
+gate:
+	$(CLI) win7 depends
+
+win7-imports:
+	$(CLI) win7 imports
+
+win7-symbols:
+	$(CLI) win7 symbols
+
+win7-relink:
+	$(CLI) win7 relink --dir $(DIR)
+
+vendor:
+	$(CLI) vendor fetch
+
+lockfile-save:
+	$(CLI) lockfile --save
+
+lockfile-use:
+	$(CLI) lockfile --use
+
+release-notes:
+	$(CLI) release prepare $(if $(VERSION),--version $(VERSION))
+
+test:
+	$(NODE) --test tests/
+
+clean:
+	rm -rf work dist .cache/verify-work compat/out
+
+.PHONY: help doctor sync work clean-work patch-lint patch-verify check reroll overlay-check stub-check \
+        bump bump-next audit audit-baseline kit kit-smoke build-install build-app build-dist gate \
+        win7-imports win7-symbols vendor release-notes test clean

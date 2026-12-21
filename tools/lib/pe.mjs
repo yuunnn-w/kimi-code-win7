@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+// Minimal PE reader: enough to answer "what does this binary ask the OS for?".
+// No dependencies, because this runs in CI on the build host and against installed binaries.
+// Handles PE32/PE32+ import directories; delay imports and exports are left to the analyzer.
+import { readFile } from 'node:fs/promises';
+
+const IMAGE_FILE_MACHINE = {
+  0x8664: 'x64',
+  0x14c: 'x86',
+  0xaa64: 'arm64',
+};
+
+export class PeFile {
+  constructor(buf, path) {
+    this.buf = buf;
+    this.dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    this.path = path;
+  }
+
+  static async open(path) {
+    return new PeFile(await readFile(path), path);
+  }
+
+  get isPe() {
+    return this.buf.length > 0x40 && this.buf[0] === 0x4d && this.buf[1] === 0x5a && this.dv.getUint32(0x3c, true) + 4 < this.buf.length;
+  }
+
+  get ntHeader() {
+    const signatureOffset = this.dv.getUint32(0x3c, true);
+    if (this.buf[signatureOffset] !== 0x50 || this.buf[signatureOffset + 1] !== 0x45) {
+      throw new Error(`${this.path}: not a PE file (missing NT signature)`);
+    }
+    const fileHeader = signatureOffset + 4;
+    const machine = this.dv.getUint16(fileHeader, true);
+    const sections = this.dv.getUint16(fileHeader + 2, true);
+    const sizeOfOptionalHeader = this.dv.getUint16(fileHeader + 16, true);
+    const optional = fileHeader + 20;
+    const magic = this.dv.getUint16(optional, true);
+    const dataDirectoryOffset = optional + (magic === 0x20b ? 112 : 96);
+    return {
+      machine: IMAGE_FILE_MACHINE[machine] ?? `0x${machine.toString(16)}`,
+      magic: magic === 0x20b ? 'PE32+' : 'PE32',
+      sections,
+      sectionTable: optional + sizeOfOptionalHeader,
+      importRva: this.dv.getUint32(dataDirectoryOffset + 8, true),
+      importSize: this.dv.getUint32(dataDirectoryOffset + 12, true),
+    };
+  }
+
+  rvaToOffset(rva) {
+    const h = this.ntHeader;
+    for (let i = 0; i < h.sections; i += 1) {
+      const entry = h.sectionTable + i * 40;
+      const virtualAddress = this.dv.getUint32(entry + 12, true);
+      const virtualSize = this.dv.getUint32(entry + 8, true);
+      const rawPointer = this.dv.getUint32(entry + 20, true);
+      if (rva >= virtualAddress && rva < virtualAddress + Math.max(virtualSize, 8)) return rawPointer + (rva - virtualAddress);
+    }
+    return rva; // headers are mapped 1:1 for small RVAs
+  }
+
+  cstring(offset) {
+    let end = offset;
+    while (end < this.buf.length && this.buf[end] !== 0) end += 1;
+    return this.buf.subarray(offset, end).toString('latin1');
+  }
+
+  /** @returns {Array<{dll: string, functions: Array<{name?: string, ordinal?: number}>}>} */
+  imports() {
+    const h = this.ntHeader;
+    if (!h.importRva) return [];
+    const six4 = h.magic === 'PE32+';
+    const ordinalFlag = six4 ? 0x8000000000000000n : 0x80000000;
+    const thunkSize = six4 ? 8 : 4;
+    let desc = this.rvaToOffset(h.importRva);
+    const out = [];
+    for (let guard = 0; guard < 512; guard += 1) {
+      const originalFirstThunk = this.dv.getUint32(desc, true);
+      const nameRva = this.dv.getUint32(desc + 12, true);
+      const firstThunk = this.dv.getUint32(desc + 16, true);
+      if (!nameRva || (!originalFirstThunk && !firstThunk)) break;
+      const thunkRva = originalFirstThunk || firstThunk;
+      const functions = [];
+      for (let t = this.rvaToOffset(thunkRva), k = 0; k < 8192; t += thunkSize, k += 1) {
+        const value = six4 ? this.dv.getBigUint64(t, true) : BigInt(this.dv.getUint32(t, true));
+        if (value === 0n) break;
+        if (value & BigInt(ordinalFlag)) {
+          functions.push({ ordinal: Number(value & ~BigInt(ordinalFlag)) });
+          continue;
+        }
+        const by = this.rvaToOffset(Number(value & 0xffffffffn));
+        functions.push({ name: this.cstring(by + 2) });
+      }
+      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), functions });
+      desc += 20;
+    }
+    return out;
+  }
+}
+
+export function flattenImports(imports) {
+  const map = new Map();
+  for (const entry of imports) {
+    const key = entry.dll.toLowerCase();
+    if (!map.has(key)) map.set(key, new Set());
+    for (const fn of entry.functions) map.get(key).add(fn.name ?? `#${fn.ordinal}`);
+  }
+  return map;
+}

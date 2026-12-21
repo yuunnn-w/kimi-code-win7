@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+// `make release-notes VERSION=0.1.0` — assemble the release body from data this repo already
+// keeps, instead of hand-writing notes that drift away from what shipped. A release of a patch
+// project is identified by a pair: our version and the upstream version + commit.
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { exists, fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
+import { shortSha } from '../lib/git.mjs';
+import { COMPAT_DIR, DIST_DIR, REPORTS_DIR } from '../lib/paths.mjs';
+import path from 'node:path';
+import { readActiveSeries, parsePatch } from '../lib/patchset.mjs';
+import { readUpstream } from '../lib/upstream.mjs';
+
+export function upstreamVersionOf(pin) {
+  return pin.replace(/^kimi-code(-desktop)?@/, '');
+}
+
+export async function gather(version) {
+  const doc = await readUpstream();
+  const rootPkg = await readJson(resolveRepo('package.json'));
+  const series = await readActiveSeries();
+  const patches = [];
+  for (const rel of series) {
+    const parsed = await parsePatch(rel);
+    patches.push({
+      rel,
+      subject: parsed.subject,
+      upstream: parsed.trailers.Upstream ?? 'not-required',
+      verified: parsed.trailers.Verified ?? null,
+      files: parsed.files,
+    });
+  }
+  const byTopic = {};
+  for (const p of patches) byTopic[p.rel.split('/')[0]] = (byTopic[p.rel.split('/')[0]] ?? 0) + 1;
+
+  const drift = (await exists(path.join(REPORTS_DIR, 'patch-drift.json'))) ? await readJson(path.join(REPORTS_DIR, 'patch-drift.json')) : null;
+  const kit = (await exists(path.join(COMPAT_DIR, 'out', 'manifest.json'))) ? await readJson(path.join(COMPAT_DIR, 'out', 'manifest.json')) : null;
+  const edition = await readJson(resolveRepo('overlay', 'companion', 'edition', 'edition.json'));
+
+  const artifacts = [];
+  const searchDirs = [DIST_DIR, resolveRepo('work', 'apps', 'desktop', 'dist-app')];
+  const seen = new Set();
+  for (const base of searchDirs) for (const name of await readdir(base).catch(() => [])) {
+    if (/\.(exe|msi|zip|7z)$/i.test(name) && !seen.has(name)) {
+      seen.add(name);
+      artifacts.push(path.relative(resolveRepo('.'), path.join(base, name)).replace(/\\/g, '/'));
+    }
+  }
+  return {
+    version: version ?? rootPkg.version,
+    upstream: { repository: doc.repository, tag: doc.tracking.pin, commit: doc.tracking.commit, version: upstreamVersionOf(doc.tracking.pin) },
+    edition: { id: edition.id, featuresOff: Object.entries(edition.features).filter(([, v]) => v === false).map(([k]) => k) },
+    patches,
+    byTopic,
+    drift,
+    kit,
+    artifacts,
+    generatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+  };
+}
+
+export function render(data) {
+  const lines = [];
+  lines.push(`# kimi-code-win7 ${data.version} — built against Kimi Code Desktop ${data.upstream.version}`);
+  lines.push('');
+  lines.push(`上游 / Upstream: [\`${data.upstream.tag}\`](${data.upstream.repository}/releases/tag/${encodeURIComponent(data.upstream.tag)}) — commit \`${data.upstream.commit}\`.`);
+  lines.push('');
+  lines.push('社区版（去除商业功能）+ Windows 7 支持，兼容层内置于安装包，不需要安装任何第三方组件。');
+  lines.push('Community edition (commercial surfaces removed) + Windows 7 support. The compatibility layer ships inside the installer; nothing else has to be installed.');
+  lines.push('');
+
+  lines.push(`## 补丁集 / Patch series (${data.patches.length})`);
+  for (const p of data.patches) lines.push(`- \`${p.rel}\` — ${p.subject}  · upstream: ${p.upstream}`);
+  lines.push('');
+  lines.push(`按主题: ${Object.entries(data.byTopic).map(([k, v]) => `${k} × ${v}`).join(', ')}`);
+  if (data.drift) lines.push(`漂移检查 / drift: ${data.drift.exact} exact, ${data.drift.drifted} need 3-way, ${data.conflicts ?? data.drift.conflicts.length} conflicts (against ${shortSha(data.drift.commit)})`);
+  lines.push('');
+
+  lines.push('## 关闭的商业面 / Disabled commercial surfaces');
+  for (const f of data.edition.featuresOff) lines.push(`- ${f}`);
+  lines.push('');
+
+  if (data.kit) {
+    lines.push(`## Windows 7 兼容层 / compat kit (${data.kit.files.length} 文件)`);
+    for (const file of data.kit.files) lines.push(`- \`${file.file}\` (${file.kind}${file.exports?.length ? `, ${file.exports.length} symbols` : ''})`);
+    lines.push(`目标 / target: Windows ${data.kit.target?.version} ${data.kit.target?.name ?? ''} ${data.kit.target?.arch ?? ''}`.trimEnd());
+    lines.push('');
+  }
+
+  if (data.artifacts.length) {
+    lines.push('## 产物 / Artifacts');
+    for (const a of data.artifacts) lines.push(`- \`${a}\``);
+  } else {
+    lines.push('## 产物 / Artifacts');
+    lines.push('- 本次未附带安装包：安装包构建未在该构建主机完成（见 CHANGELOG 的「已知缺失」）。');
+    lines.push('- No installer attached to this release: the package build did not complete on the build host (see CHANGELOG “known gaps”).');
+  }
+  lines.push('');
+  lines.push('## 尚未验证 / Not yet verified');
+  lines.push('- 未在真实 Windows 7 SP1 x64 上运行过（判定与后备路径：`docs/adr/0004-electron-floor-ladder.md`）。');
+  lines.push('- Not yet run on real Windows 7 hardware (see `docs/adr/0004-electron-floor-ladder.md`).');
+  lines.push('');
+  lines.push('许可：Modified MIT（保留 Anthropic 使用权），上游代码仍为其自身的 MIT 许可 — 见 `LICENSE`。');
+  lines.push('');
+  lines.push('Generated by `tools/release/prepare.mjs`; the numbers above come from `upstream.json`, `patches/`, `reports/` and `compat/out/manifest.json`.');
+  return `${lines.join('\n')}\n`;
+}
+
+export async function run(argv) {
+  const data = await gather(argv['--version']);
+  if (data.patches.length === 0) fail('the series is empty — nothing to release');
+  await mkdir(DIST_DIR, { recursive: true });
+  const notes = render(data);
+  const notesFile = path.join(DIST_DIR, 'release-notes.md');
+  await writeFile(notesFile, notes, 'utf8');
+  await writeFile(path.join(DIST_DIR, 'release-meta.json'), `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  log(`release notes: dist/release-notes.md (${data.patches.length} patches, upstream ${data.upstream.version})`);
+  const assets = data.artifacts.map((a) => `"${resolveRepo(a)}"`).join(' ');
+  log('');
+  log(`gh release create v${data.version} --target=$(git rev-parse HEAD) ${assets || '/* no binaries */'} --title "v${data.version} (Kimi Code Desktop ${data.upstream.version})" --notes-file dist/release-notes.md`);
+  return { ok: true, data, notesFile };
+}

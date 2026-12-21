@@ -1,0 +1,148 @@
+{
+  "$comment": [
+    "Commercial-surface inventory. `tools/audit/surface.mjs --edition` scans the patched tree for",
+    "these signals and diffs the result against reports/baseline/edition-surface.json, so an",
+    "upstream bump that ADDS a paywall, a quota widget or a telemetry call shows up as a red row.",
+    "Every signal names the mechanism we use to neutralise it (see docs/decommercialization.md):",
+    "  alias  = build-time module replacement by companion/build (no upstream line edited)",
+    "  flag   = value read from companion/edition manifest at build or runtime",
+    "  patch  = needs an entry in patches/00-edition/",
+    "  watch  = intentionally left alone; report only."
+  ],
+  "excludes": [
+    "**/*.md",
+    "**/*.test.ts",
+    "**/test/**",
+    "**/tests/**",
+    "**/*.snap",
+    "**/CHANGELOG.md"
+  ],
+  "signals": [
+    {
+      "id": "account-oauth",
+      "title": "Kimi account / OAuth session",
+      "decision": "flag",
+      "patterns": [
+        "@moonshot-ai/kimi-code-account",
+        "OAuthManager|oauth-manager",
+        "oauthLoginCards",
+        "getOAuthRegion",
+        "loadOrCreateAccessToken|accessToken"
+      ]
+    },
+    {
+      "id": "plan-usage-quota",
+      "title": "plan / usage / quota surfaces",
+      "decision": "alias",
+      "patterns": [
+        "planUsage",
+        "managed-usage",
+        "\\bquota\\b",
+        "usageSummary",
+        "activitySummary",
+        "rate_limit|rateLimit"
+      ]
+    },
+    {
+      "id": "upgrade-prompts",
+      "title": "forced upgrade / model migration prompts",
+      "decision": "alias",
+      "patterns": [
+        "ForcedUpgradeDialog",
+        "openUpgrade\\(",
+        "upgradeRequired",
+        "resolveUpgradeRegion",
+        "setUpgradeRegionProbe"
+      ]
+    },
+    {
+      "id": "business-membership",
+      "title": "business membership state",
+      "decision": "alias",
+      "patterns": [
+        "BusinessMembershipRevoked",
+        "business-membership",
+        "acknowledgeBusinessMembershipRevoked",
+        "membershipRevoked"
+      ]
+    },
+    {
+      "id": "telemetry",
+      "title": "product telemetry / crash reporting",
+      "decision": "alias",
+      "patterns": [
+        "@moonshot-ai/kimi-telemetry",
+        "telemetry-events",
+        "createTelemetry|bootstrapTelemetry",
+        "systemMetrics"
+      ]
+    },
+    {
+      "id": "feedback-survey",
+      "title": "user feedback / survey upload",
+      "decision": "alias",
+      "patterns": [
+        "managed-feedback",
+        "globalFeedbackTarget",
+        "FeedbackDialog|components/feedback",
+        "survey-controller"
+      ]
+    },
+    {
+      "id": "auto-update-channel",
+      "title": "auto-update and release channels",
+      "decision": "flag",
+      "patterns": [
+        "electron-updater",
+        "app-update\\.yml",
+        "updaterCacheDirName",
+        "KIMI_DESKTOP_CANARY|KIMI_DESKTOP_PREVIEW",
+        "update-check|checkForUpdates"
+      ]
+    },
+    {
+      "id": "managed-catalog",
+      "title": "managed model catalog / provider registry",
+      "decision": "watch",
+      "patterns": [
+        "refreshProviderModels",
+        "custom-registry",
+        "provider_registries",
+        "models\\.dev",
+        "client-configs"
+      ]
+    },
+    {
+      "id": "remote-control",
+      "title": "cloud remote control / devices",
+      "decision": "flag",
+      "patterns": [
+        "@moonshot-ai/remote-control",
+        "rcDevices",
+        "remoteControl"
+      ]
+    },
+    {
+      "id": "marketplace",
+      "title": "plugin / skill marketplace",
+      "decision": "watch",
+      "patterns": [
+        "marketplace",
+        "plugin-membership",
+        "installTrust|trust level"
+      ]
+    },
+    {
+      "id": "commercial-branding",
+      "title": "commercial brand strings and endpoints",
+      "decision": "flag",
+      "patterns": [
+        "https://kimi\\.com",
+        "https://code\\.kimi\\.com",
+        "api\\.moonshot\\.ai",
+        "DESKTOP_DISPLAY_NAME",
+        "\\bpricing\\b"
+      ]
+    }
+  ]
+}

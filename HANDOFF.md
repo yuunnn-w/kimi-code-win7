@@ -715,3 +715,14 @@ run 50867832775（含重跑）：series success；app **failure**。两次日志
 - 本地上传已停止（24 KB/s 传不完）。中止没有留下 incomplete 资产；v0.1.0 目前 assets 为空，等由 CI 发布。
 - 真机仍不可达（ssh 超时）。
 - 下一轮顺序：1) 读 50873229090 的 app 结论与（若失败）DEBUG 日志定位点；2) 解决后再触发一次带发布步骤的 [build-app]，让 CI 生成并核对资产；3) 真机开机后 make win7-hostprobe（判据 2/3）。
+## 1ad. 节点 2026-12-22 03:3x：CI app job 第三次失败，但这次知道停在哪了
+run 50873229090（含 DEBUG=electron-builder）：series success；app **failure**。步骤状态显示失败点是 build the installer。
+带调试日志后能定位到最后输出：
+- • node modules collection complete packageName=kimi-code-app depCount=111
+- • collected node modules pm=npm …（此后没有任何输出，进程非零退出）
+更早一行："npm list returned non-zero exit code, but it MIGHT be expected (npm/npm#17624)"。
+也就是说：三次都死在**收集 node modules 之后**（前两次连这一步都看不到），而本地同一条命令 exit=0。差异在 runner 环境（pnpm 装的树 + electron-builder 按 npm 检测；也可能是 asar/copy 阶段被系统终止）。
+下一步（不要靠猜改配置）：把 CI 的 build dist 换成显式 ？——先别。正确的下一步是**取证**：给那一步加  之外，把 electron-builder 的 stdout/stderr 落盘并上传为 artifact（即使 job 失败也能看到尾部），
+或者更省事：用 /usr/bin/bash: line 1: run:: command not found +  上传该日志。拿到真正的尾部错误再改配置。
+
+同时：本地重新发起一次 release upload（链路此刻可能已恢复；工具现在会报进度，且不会先删旧资产）。日志 .cache/upload7.log。

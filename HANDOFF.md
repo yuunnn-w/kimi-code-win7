@@ -900,3 +900,34 @@ ok yy-thunks-objs            ← 这一行是错的：一个什么都没解压�
   2. 真机开机后 `node tools/cli.mjs win7 hostprobe`（现在这份包才是该测的：**它有 UI**）。
   3. 剩余 4 个 declared 面按 §1an 的归因方法先找落点（remote-control 在 apps/desktop 有 147 处命中，
      `renderer/lib/settingsTabs.ts` 是干净的数据模块；business-membership 主要在 CLI/vscode，desktop 只有 5 处 → 别照搬）。
+
+## 1ap. 节点 2026-12-22 04:3x：**CI 在干净 runner 上把整套门禁跑绿了**，只有我那条 publish 步骤写错
+
+run `50886457012`（headSha 454b5f2，含 build:renderer + package-check + 修好的 vendor）：
+
+- `series`：**success**（16 步全过）。
+- `app`：`upstream sync`→`work prepare`→`lockfile use`→`build install`→**`build the installer` 成功**→
+  transcript 上传成功→**`vendor fetch` 成功**→**`win7 depends` 成功**（这就是之前三次失败的那一步；
+  自己的 zip 读取器 + `--frozen` 无关，纯粹是解压真的发生了）→`build dist` 配方 exit 0
+  ⇒ 在干净 runner 上复现了：imports/depends/**两条 graph 链**/**package check**/**check-bundle 4/4**。
+  唯一红的是我自己写的一步：`VERSION=$(node -p ...)` 是 bash，而 windows runner 默认 shell 是 **pwsh**，
+  于是「not recognized as a name of a cmdlet」，工具根本没跑。**这条不是产品缺陷，是我方步骤的写法错误。**
+
+已修（`d84b422`）：`release upload` 自己从 `package.json` 读版本（`--version` 仍可覆盖），
+CI 步骤变成一条命令；本地验证了两件事：YAML 解析通过、`node tools/cli.mjs release upload` 无参数时
+正确报告「已在 v0.1.0，148,628,423 字节，逐字节一致 → no-op」（这条 no-op 路径本身要核对 size/state/digest，
+它顺带再次确认了发布物与本地构建一致）。
+
+本轮还加了**终端能力探针**（不是版本横幅）：`win7 runcheck` 里用包内 `KimiCodeCommunity.exe` 以
+`ELECTRON_RUN_AS_NODE=1` 加载包内 node-pty（从 `process.execPath` 解析，中性 cwd 仍然成立），
+真的 spawn 一个 pty 并读回输出 ⇒ 构建主机 `PTY_OK`、4/4 通过；真机侧同一个动作写进
+`tests/smoke/win7/probe.cmd` 的 `terminal` 步骤（hostprobe 的步骤表已加入），批处理引号形式已在本机
+用同样的行干跑过（TERM_OK / exit=0 / winpty 0.4.4-dev），只差目标机没开机。
+
+### 状态与下一步
+- 判据 (4) 的 CI 半边：现在等 run `50889635838`（headSha d84b422：多了 PTY 探针 + 修好的 publish 步骤）。
+  若全绿：把「CI 复现同一套门禁，资产由 CI 核对后发布」写进 verdict/CHANGELOG（带 run 链接），并核对
+  CI 是否替换了 v0.1.0 的资产（它一定会与本地 148,628,423 不同或相同；两种情况都要看 digest 是否被核对过）。
+- 判据 (2)(3)：真机仍关机（本轮又试了两次，连接超时）。开机后第一件事是 `make win7-hostprobe`
+  （现在会跑 terminal 步骤），并且**必须**用这次带 UI 的包测。
+- 提交：`8ef3d29`（terminal 探针）、`d84b422`（release upload 的版本与 CI 步骤）。工作区干净。

@@ -18,7 +18,10 @@
    `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
 3. CI 的 app job 之前红在 `win7 depends`：根因是 `vendor fetch` 用宿主的 `Expand-Archive`，它报错却退出 0，
    于是「成功」但什么都没解压。现在 `.zip` 由本仓库自己的读取器解压，钉住的路径取不出来就失败。
-   **CI 全绿仍未确认**（要在修好之后重跑一次 dispatch）。
+   **CI 已在干净 runner 上把整套门禁跑绿**（run `50886457012`：`build the installer` → `vendor fetch` → `win7 depends`
+   → `build dist` 配方 exit 0，也就是 imports / depends / 两条 graph 链 / `package check` / `check-bundle 4/4` 在 CI 上成立）；
+   那次唯一红的是我方 publish 步骤的写法（`VERSION=$(…)` 是 bash，runner 默认 shell 是 pwsh）。已修（版本从 `package.json` 读），
+   一条完整绿的 run 待 `50889635838`（这次还会跑新增的 pty 探针）。
 4. 去商业化：`telemetry` 面按实测落点接线（desktop 主进程 + kap-server 两条 cloud appender 都被替换，
    且已由 `package-check` 在发布字节里证明），`config/edition-surface.json` 里 implemented 的有
    `plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry`；

@@ -9,17 +9,8 @@
     "the real-host shell step would tell us.",
     "missingModules: sonames the upstream package set never bundled (dumper.exe needs zlib and zstd). They are staged during afterPack, because upstream's predist hook regenerates the runtime from its lock file and would otherwise discard them."
   ],
-  "replaces": [
-    {
-      "module": "msys-2.0.dll",
-      "package": "msys2-runtime-3.3",
-      "provides": [
-        "usr/bin/msys-2.0.dll"
-      ],
-      "reason": "3.6.x imports ntdll!RtlWaitOnAddress / RtlWakeAddressSingle and kernel32!PrefetchVirtualMemory; 3.3.6 imports none of them and keeps the same 5.2 subsystem floor.",
-      "note": "msys2-runtime 3.3.x does not ship msys-atomic-1.dll; listing only what it provides."
-    }
-  ],
+  "replaces": [],
+  "$replaces": "Empty on purpose. The measured floor for the bundled runtime is msys2-runtime 3.3.6 (it imports no Win8+ API and keeps the same 5.2 subsystem floor), and staging it over the bundle is what `make windows-bash-floor` would do — but that is a version downgrade, and the decision (docs/adr/0005-bundled-shell-floor.md) is to keep upstream's pinned runtime and absorb its gaps: `win7 shimimports` re-attributes the two import descriptors, `make kit` generates the forwarders. Run `make windows-bash-floor` only if that binary path is ever disproven on real hardware, and record what made you do it.",
   "missingModules": [
     "msys-z.dll",
     "msys-zstd-1.dll"

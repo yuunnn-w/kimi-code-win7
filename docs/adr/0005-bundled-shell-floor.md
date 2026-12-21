@@ -12,14 +12,29 @@
 真机上的对应现象：内置 shell 的 `ls/grep/sed/tar/which/cygpath/cat` 全部可用，
 而 `bash.exe`/`sh.exe` 因为链接 `msys-2.0.dll` 得到 `STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139)`。
 
-决定（已收回）：先试过把内置 shell 的 runtime 降到 3.3.x，**这个方向被否决**，理由见下面的「为什么不降版本」。现在保持上游钉住的最新版本（3.6.11-4），把缺口放在我们这一侧解决：导入迁移（已实现，见 `tools/win7/shimimports.mjs` 的新增节回退），必要时从上游源码构建。
-理由：那是 msys2 自己放弃 Win7 支持的位置；对一个第三方运行时做导入表搬移（它的 `.idata`
-只有 1.5 KB 空余，需要 6.7 KB，而节表后没有插入新节头的位置）是在替别人维护一个 unsupported
-配置。降低版本是一条可复核的 lock 变化，功能面（bash/grep/sed/tar）不缩水。
+决定：**不降版本，缺口由我们这一侧在二进制层吸收。** 保持上游 lock 钉住的 3.6.11-4。
+曾把 runtime 降到 3.3.x 并实现了替换机制（`config/windows-bash-win7.json` 的 `replaces`），
+方向已收回：那是替第三方运行时维护它自己已经放弃的配置；而模型与工具链的行为都是按新版本写的，
+降版本等于直接降低 Agent 能力。
 
-下一步（未做）：`tools/windows-bash/` 增加 `--override msys2-runtime=3.3.6-16` 一类的固定来源
-（下载 + sha256 记入 vendor/manifest.json + 覆盖 stage 目录里的 msys-2.0.dll 等），
-重新打包，并在真机上跑 `probe.cmd shell` 期望 `SHELL_OK`。
+2026-12-22 实测：三条缺口不需要降版本也不需要换运行时 —— 把 msys-2.0.dll 的 kernel32/ntdll
+两条 import descriptor **改归属**到 `win7fixups.dll`（数组、地址、槽位置一字未动），
+其余名字由 kit 生成转发导出。构建主机上 `bash.exe` 报出 5.3.15 并执行文件/管道/sleep 全部通过；
+打包链路的 `win7 graph` 对 shell 链 0 unresolved，不再需要 known-open 豁免。
+机制与它的限制写在 `docs/win7-compat.md`「第三层的另一半」。
+
+尚未启用的一条路（只有真机证明这条二进制链路不成立时才做）：从上游源码构建 3.6.11-4。
+`vendor/downloads/msys2-runtime-3.6.11-4.src.tar.zst` 的 sha256 已核对与上游 lock 的 sourceSha256 一致，
+解包在 `vendor/downloads/rt-src/msys2-runtime/`。
+
+### 为什么不是「把导入表搬个地方」（测量记录，免得重新发明）
+
+| 做法 | 结果 |
+| --- | --- |
+| 逐字节复制导入目录到我们为它腾出的位置，只改 data directory | 镜像拒绝加载（0xC0000135） |
+| 追加一个新的节头 | Cygwin 系运行时拒绝加载 |
+| 只扩大某个节的 raw 范围（零填充 VA 变文件支撑），不动目录指针 | 正常 |
+| 该镜像 `.idata` 里真正的死空间 | 42 字节（拆分描述符需要 ~3.5 KB） |
 
 ## 背景
 

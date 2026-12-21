@@ -276,3 +276,19 @@ Release 资产需要换成这次构建（上一次上传因 URL 里 `+` 的编�
 2. 构建主机上跑一次包内的 `bash.exe` 与主程序（能起就有证据；主程序若仍崩，取 WER dump）；
 3. 真机（开机后）`make win7-hostprobe`：判据 (2)(3) 只有真机能定；
 4. 网络恢复：`git push --force-with-lease` + 重传 Release 资产 + 刷新正文。
+
+### 1f-续（同一轮的补充，读这里就够）
+
+- **按序号导入**：整条描述符改归属对「按 ordinal 导入」不成立（序号空间属于原模块）。改成**逐描述符跳过并报告**，
+  不再整镜像拒绝。真实案例：`KimiCodeCommunity.exe` 的 WS2_32 描述符 54 项里 25 项按序号 →
+  `ws2_32!GetAddrInfoExCancel` 改为 relink 原位改名（`strategy: fallback`, `forwardTo: WSAGetLastError`，
+  理由写在 `config/win7-missing.json` 行内）。`shimPlan()` 现在跳过任何 relink 能处理的行（`strategy: fallback` + `forwardTo`）。
+- **那次「旧策略」的包**（task `bash-xrvl166p`，01:4x 构建）用真门禁复验过：shell 链 **0 unresolved**（不需要豁免），
+  app 链 **13 unresolved**（因为那次构建里 KimiCodeCommunity.exe 被整镜像拒绝）→ 说明：(a) 新机制对 shell 成立；
+  (b) 门禁真的会抓出来。**必须重跑一次带 ordinal-skip 修复的构建**，两条链都 0 才算 (1) 达成。
+- **值得记下的一条假设（未证实）**：真机上应用 0xC0000005 且无日志，发生在使用「拆描述符/搬数组」策略打出的包上 ——
+  那个策略会改变 `__imp_X` 的槽位对应关系，正是本次发现的问题。也就是说应用崩溃可能是我们自己的补丁造成的，
+  而不是上游/Electron。重打包后先在**构建主机**跑 `win-unpacked/KimiCodeCommunity.exe`（`--version` 之类），
+  再上真机；若构建主机上原版能跑而打过包的不能跑，就是自证的。
+- `config/windows-bash-win7.json` 的 `replaces` 清空并写明原因（3.3 下限仍记录在 ADR-0005，作为真机失败时的备选）。
+  `make windows-bash-floor` 不在打包链路里。

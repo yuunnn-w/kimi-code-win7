@@ -73,14 +73,11 @@ export async function run(argv) {
   const token = ghToken();
 
   const release = await (await api(token, `https://api.github.com/repos/${repo}/releases/tags/${tag}`)).json();
-  const existing = (release.assets ?? []).find((a) => a.name === assetName);
-  if (existing) {
-    if (existing.size === size && argv['--skip-existing'] !== false && existing.state === 'uploaded') {
-      log(`${assetName}: already on ${tag} (${size} bytes, state=uploaded) - nothing to do`);
-      return { ok: true, uploaded: false, id: existing.id };
-    }
-    await api(token, `https://api.github.com/repos/${repo}/releases/assets/${existing.id}`, { method: 'DELETE' });
-    log(`removed the previous ${assetName} (${existing.size} bytes)`);
+  const stale = (release.assets ?? []).filter((a) => a.name === assetName);
+  const same = stale.find((a) => a.size === size && a.state === 'uploaded');
+  if (same && argv['--force'] !== true) {
+    log(`${assetName}: already on ${tag} (${size} bytes, state=uploaded) - nothing to do (use --force to re-upload)`);
+    return { ok: true, uploaded: false, id: same.id };
   }
 
   const url = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`;
@@ -120,6 +117,15 @@ export async function run(argv) {
   if (!response.ok) fail(`upload failed: HTTP ${response.status}: ${text.slice(0, 300)}`);
   const asset = JSON.parse(text);
   const ok = asset.size === size && asset.state === 'uploaded';
+  // Only now is the previous asset dropped: an upload that fails or times out must not leave a
+  // published release with no artifact at all.
+  if (ok) {
+    for (const a of stale) {
+      if (a.id === asset.id) continue;
+      await api(token, `https://api.github.com/repos/${repo}/releases/assets/${a.id}`, { method: 'DELETE' });
+      log(`removed the superseded asset ${a.id} (${a.size} bytes)`);
+    }
+  }
   log(`${ok ? 'uploaded' : 'UPLOADED BUT NOT CONFIRMED'}: ${assetName} ${size} bytes -> ${tag} (asset ${asset.id}, state=${asset.state}, size=${asset.size})`);
   log(`download: ${asset.browser_download_url}`);
   if (!ok) fail(`the uploaded asset does not match (${asset.size} of ${size} bytes, state=${asset.state})`);

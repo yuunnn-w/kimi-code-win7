@@ -191,7 +191,11 @@ test('a forwarded export is read as a forward, not as a name', async (t) => {
   const nodePath = await import('node:path');
   const kit = nodePath.resolve('compat/out/api-ms-win-core-synch-l1-2-0.dll');
   if (!fs.existsSync(kit)) {
-    t.skip('run `make kit` first');
+    // The kit only generates a forwarder DLL for a module some *packaged* image imports, so this
+    // fixture appears and disappears with the scan input. Coverage of forward-reading itself belongs
+    // in a self-contained fixture (a .def compiled by the test); until then this is a skip with a
+    // reason, not a pass.
+    t.skip('no generated forwarder in compat/out on this scan input — see the note; build with a tree that imports api-ms-win-core-synch-l1-2-0 to exercise it');
     return;
   }
   const table = new PeFile(fs.readFileSync(kit), kit).exportTable();

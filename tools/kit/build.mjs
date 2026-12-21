@@ -45,13 +45,19 @@ async function scanDirs(argv) {
   const found = [];
   for (const c of candidates) if (await exists(c)) found.push(c);
   const packaged = resolveRepo('dist', 'win-unpacked');
-  if (found.length && (await exists(packaged))) return found;
+  if (found.length && (await exists(packaged))) return { dirs: found, advisory: [] };
   // Until a real package exists, also pre-scan the Node runtime on this host: Pre-scan the Node runtime on this host: the app embeds a runtime of the
   // same vintage, so the api-sets it asks for are the set the kit must cover anyway. This is a
   // stand-in, and the log says so; it is never used once dist/ exists.
   const host = path.dirname(process.execPath);
   log(`no dist/win-unpacked yet; pre-scanning the host Node runtime (${host}) as a stand-in`);
-  return [...found, host];
+  // The stand-in stays advisory: it decides nothing about what the kit generates or whether the
+  // build passes. A host binary is not in the package - the app embeds its own runtime - and letting
+  // its import table reach the generator put api-set forwarders into the shipped tree that no
+  // packaged image asks for, and made the recipe red over whatever Node this machine happens to have.
+  // That is also why a workstation package and a CI one differed. afterPack re-scans the real
+  // package, and only that scan is authoritative.
+  return { dirs: found, advisory: [host] };
 }
 
 /** Table rows claiming an implementation must actually exist in the C source. */
@@ -96,10 +102,11 @@ export async function run(argv) {
   const implementationProblems = await verifyImplementations(table);
   for (const p of implementationProblems) log(`TABLE/SOURCE MISMATCH: ${p}`);
 
-  const dirs = await scanDirs(argv);
+  const { dirs, advisory } = await scanDirs(argv);
   if (!dirs.length) log('no built binaries to scan yet (run `make work` and build first); using the table as the only input');
   const merged = { needsKit: [], absentDlls: [] };
-  for (const dir of dirs) {
+  for (const dir of [...dirs, ...advisory]) {
+    const isAdvisory = advisory.includes(dir);
     let report;
     try {
       ({ report } = await collectImports(dir, table));
@@ -107,9 +114,13 @@ export async function run(argv) {
       log(`skipped ${dir}: ${error.message}`);
       continue;
     }
+    log(`scanned ${dir} (${report.binaries} PE file(s))${isAdvisory ? ' [advisory: not part of the package]' : ''}`);
+    if (isAdvisory) {
+      if (report.unhandled.length) log(`  advisory, not covered either (no action taken): ${report.unhandled.map((u) => u.name).join(', ')}`);
+      continue;
+    }
     merged.needsKit.push(...report.needsKit);
     merged.absentDlls = [...new Set([...merged.absentDlls, ...report.absentDlls])];
-    log(`scanned ${dir} (${report.binaries} PE file(s))`);
     if (report.unhandled.length) {
       log(`UNCOVERED: ${report.unhandled.map((u) => u.name).join(', ')} — add a row to config/win7-missing.json and implement it`);
     }

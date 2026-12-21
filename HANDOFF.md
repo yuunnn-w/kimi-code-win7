@@ -998,3 +998,19 @@ gh run download 50893325430 -n build-dist-log -D .cache/artlog         # 然后�
 # 'package-check: the shipped artifact is what we say it is'、以及 'depends: … 0 failing'（带分析器，不是 fallback）
 ```
 真机（判据 2、3）仍关机，本轮又试过两次超时。
+
+## 1as. 节点 2026-12-22 05:5x：新增「真的装一遍」门禁（安装包是交付物，win-unpacked 不是）
+
+`package install-check`：把发出去的 .exe **静默装进临时目录** → 核对装出来的 `KimiCodeCommunity.exe`
+与构建出来的字节大小一致 → 对**装出来的目录树**重跑同一套 `config/package-assertions.json` 断言（655 条）→
+再卸载。构建主机实测：安装成功、断言全绿、`Uninstall KimiCodeCommunity.exe` exit 0。
+两个真实细节：NSIS 的 `/D=` 必须是最后一个参数且不带引号；卸载器返回时目录还没释放（EPERM），
+所以清理重试且**绝不决定结论**（`problems` 先判定）。
+
+产物查找统一到 `tools/lib/artifact.mjs`（`dist/` 与 `work/apps/desktop/dist-app/`，按 mtime）：
+CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、只看一个目录。现在「发出去的」和
+「装来验证的」一定是同一个文件。配方 `dist`/`package` 在 `package check` 之后加这一步。
+
+已推送 `32fa5e4`。CI run `50893325430`（d094117）不含 install-check（那是下一条 run 的事），
+但它含**修好的步骤顺序与 `shell: bash`** —— 这条才是判据 (4) 的 CI 证据；核对方法见 §1ar 的 grep 清单
+（两次 `win7 graph`、`win7-runcheck: 4/4`、`check-bundle: 4 rule(s), 0 did not fire`、带分析器的 `depends`）。

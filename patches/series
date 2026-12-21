@@ -1,9 +1,10 @@
 # The patch series: the only place upstream source is edited.
-# Order is authoritative. `!` disables an entry without deleting it (for a workaround kept for
-# provenance). Everything listed here must pass `make check`; see patches/README.md for the
-# contract (topics, trailers, size limits) and docs/upstream-sync-runbook.md for the bump flow.
+# Order is the application order, not a topic sort: 00-edition/0003 shares anchors with
+# 10-win7/0001 and 20-build/0001, and placing it last is what makes the stack apply cleanly.
+# `!` disables an entry without deleting it. See patches/README.md for the contract.
 00-edition/0001-register-companion-packages.patch
 00-edition/0002-apply-edition-plugin-to-bundles.patch
 10-win7/0001-apply-win7-degradation-plan.patch
 20-build/0001-win7-installer-shape.patch
 20-build/0002-only-built-dependencies.patch
+00-edition/0003-separate-product-identity.patch

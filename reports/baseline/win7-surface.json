@@ -272,12 +272,12 @@
           "samples": [
             {
               "file": "pnpm-lock.yaml",
-              "line": 9411,
+              "line": 9426,
               "match": "node-gyp"
             },
             {
               "file": "pnpm-lock.yaml",
-              "line": 9415,
+              "line": 9430,
               "match": "node-gyp"
             }
           ]
@@ -496,7 +496,7 @@
           "samples": [
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 152,
+              "line": 184,
               "match": ".node'"
             }
           ]
@@ -566,10 +566,21 @@
               "match": ".node'"
             }
           ]
+        },
+        {
+          "file": "pnpm-workspace.yaml",
+          "count": 1,
+          "samples": [
+            {
+              "file": "pnpm-workspace.yaml",
+              "line": 44,
+              "match": "binding.gyp"
+            }
+          ]
         }
       ],
-      "hits": 73,
-      "fileCount": 22
+      "hits": 74,
+      "fileCount": 23
     },
     {
       "id": "electron-api-floor",
@@ -769,7 +780,7 @@
             },
             {
               "file": "pnpm-lock.yaml",
-              "line": 6350,
+              "line": 6365,
               "match": "addon-webgl"
             }
           ]
@@ -801,7 +812,7 @@
             },
             {
               "file": "apps/desktop/package.json",
-              "line": 60,
+              "line": 63,
               "match": "@rive-app/canvas"
             }
           ]

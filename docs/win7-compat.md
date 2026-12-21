@@ -146,5 +146,11 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 2. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）对安装包内**每个** PE 输出空报告
    （分析器与导出转储由 `make vendor` 取回，已固定 sha256）。
 3. `make win7-symbols`：API 表与真实导出转储不矛盾。
-3. 真机 Win7 SP1 x64 smoke：启动、登录（BYOK）、发消息、编辑文件、跑 shell 命令、打开终端、
-   截图、退出后无 SxS 错误。矩阵写在 `tests/smoke/win7/`。
+3. 真机 Win7 SP1 x64 smoke：启动、BYOK 发消息、编辑文件、跑 shell 命令、打开终端、截图、
+   退出后无 SxS 错误；矩阵见 `tests/smoke/win7/checklist.md`。
+
+真机不是手工流程：`node tools/cli.mjs win7 hostprobe`（`make win7-hostprobe`）通过 SSH 驱动
+`tests/smoke/win7/probe.cmd`，依次做 snapshot → 静默安装 → 用 Task Scheduler 在交互会话里启动
+（Windows 上 SSH 会话是 session 0，GUI 进程不会出现在桌面上，这一步是必须的）→ 对比官方/社区
+两处状态 → 收集应用日志，结果写入 `reports/manual/win7-hostprobe-*.md`。`WIN7_HOST` / `WIN7_DEST`
+环境变量可改目标机器与目录。

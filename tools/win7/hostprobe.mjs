@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+// `make win7-hostprobe …` — drive the Windows 7 machine over SSH from this repo.
+//
+// The point is that the real-host test is a repeatable command with a recorded output, not a
+// notebook. Everything it does is non-destructive and needs no admin: it snapshots the identity
+// surfaces (userData, engine home, uninstall entries, protocol handlers), installs the community
+// build into its own directory, launches it in the interactive session through Task Scheduler
+// (an SSH session on Windows is session 0, where a GUI process cannot appear), and collects what
+// the app wrote.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fail, log, resolveRepo, timestamp } from '../lib/fsx.mjs';
+import { REPORTS_DIR } from '../lib/paths.mjs';
+
+const HOST = process.env.WIN7_HOST ?? 'azusa@192.168.0.107';
+const DEST = process.env.WIN7_DEST ?? 'D:\\Code\\kimi-code-win7';
+
+function sh(cmd) {
+  const r = spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15', HOST, cmd], {
+    encoding: 'latin1', // the Win7 console answers in the system codepage; keep bytes readable
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  if (r.error) fail(`ssh failed: ${r.error.message}`);
+  return `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+}
+
+function copy(local, remote) {
+  const r = spawnSync('scp', ['-o', 'BatchMode=yes', '-O', local, `${HOST}:${remote}`], { stdio: 'inherit' });
+  if (r.status !== 0) fail(`scp failed for ${local}`);
+}
+
+function probe(step) {
+  return sh(`"${DEST}\\probe.cmd" ${step}`);
+}
+
+const STEPS = ['snapshot', 'install', 'launch', 'fingerprint', 'collect', 'cleanup'];
+
+export async function run(argv) {
+  const action = argv._?.[0] ?? 'all';
+  const installer = argv['--installer']
+    ? resolveRepo(argv['--installer'])
+    : findInstaller();
+
+  log(`host: ${HOST}  dest: ${DEST}`);
+  const sections = [];
+  const record = (name, text) => {
+    sections.push({ name, text });
+    log(`\n----- ${name} -----\n${text}`);
+  };
+
+  if (action === 'check' || action === 'all') {
+    record('facts', sh('ver & echo arch=%PROCESSOR_ARCHITECTURE% & echo sp=%SERVICEPACKMAJORVERSION%'));
+  }
+  if (action === 'push' || action === 'all') {
+    sh(`if not exist "${DEST}" mkdir "${DEST}"`);
+    copy(resolveRepo('tests', 'smoke', 'win7', 'probe.cmd'), `${DEST.replace(/\\Code.*$/, '')}\\Windows\\Temp\\probe.cmd`.replace('Windows\\Temp', 'Temp'));
+    copy(resolveRepo('tests', 'smoke', 'win7', 'probe.cmd'), `${DEST}\\probe.cmd`);
+    if (installer) {
+      log(`uploading ${path.basename(installer)} (${Math.round(statSync(installer).size / 1e6)} MB) — a few minutes on a LAN`);
+      copy(installer, `${DEST}\\installer.exe`);
+    } else {
+      log('no installer found under dist/ — skipping upload (build first, or pass --installer)');
+    }
+  }
+  if (action === 'probe' || action === 'all') {
+    for (const step of STEPS) record(step, probe(step));
+  }
+  if (action === 'run') {
+    const step = argv['--step'];
+    if (!STEPS.includes(step)) fail(`--step must be one of ${STEPS.join(' | ')}`);
+    record(step, probe(step));
+  }
+
+  const out = path.join(REPORTS_DIR, 'manual', `win7-hostprobe-${new Date().toISOString().slice(0, 10)}.md`);
+  mkdirSync(path.dirname(out), { recursive: true });
+  const body = [
+    `# Windows 7 host probe — ${timestamp()}`,
+    '',
+    `host \`${HOST}\` · dest \`${DEST}\` · installer \`${installer ? path.basename(installer) : 'none'}\``,
+    '',
+    ...sections.flatMap((s) => [`## ${s.name}`, '', '```', s.text, '```', '']),
+  ].join('\n');
+  writeFileSync(out, body, 'utf8');
+  log(`\nreport: ${path.relative(resolveRepo('.'), out).replace(/\\/g, '/')}`);
+  return { ok: true, host: HOST, sections: sections.length, report: out };
+}
+
+function findInstaller() {
+  const dir = resolveRepo('dist');
+  if (!existsSync(dir)) return null;
+  const names = readdirSync(dir).filter((f) => /-win-x64\.exe$/.test(f));
+  return names.length ? path.join(dir, names[0]) : null;
+}

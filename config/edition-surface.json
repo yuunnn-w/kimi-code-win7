@@ -184,8 +184,11 @@
         "DESKTOP_DISPLAY_NAME",
         "\\bpricing\\b"
       ],
-      "status": "declared",
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "status": "implemented",
+      "evidence": "patch 00-edition/0003: productName, AppUserModelID, userData dir, engine home (.kimi-code-community), NSIS GUID and URL scheme all come from companion/edition/edition.json; verified by the Windows 7 host probe (reports/manual/)",
+      "patches": [
+        "00-edition/0003-separate-product-identity.patch"
+      ]
     }
   ]
 }

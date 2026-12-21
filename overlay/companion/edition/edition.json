@@ -16,9 +16,15 @@
   },
   "identity": {
     "productName": "KimiCodeCommunity",
+    "displayName": "Kimi Code Community",
     "windowsAppId": "dev.kimi-code-win7.community",
+    "nsisGuid": "6f0c1a4e-2d7b-4c9a-8f1e-6c2b0a9d4e31",
     "userDataDirName": "KimiCodeCommunity",
-    "homepageUrl": "https://github.com/MoonshotAI/kimi-code",
+    "homeDirName": ".kimi-code-community",
+    "upstreamProductName": "kimi-code-desktop",
+    "mshPlatform": "kimi_code_community_win7",
+    "protocolScheme": "kimi-code-community",
+    "homepageUrl": "https://github.com/yuunnn-w/kimi-code-win7",
     "docsUrl": "https://moonshotai.github.io/kimi-code/",
     "pricingUrl": null,
     "cdnBase": null
@@ -55,5 +61,15 @@
         "window.dwm": "no animations, non-composited shadow"
       }
     }
+  },
+  "identityNotes": {
+    "$comment": [
+      "Complete separation from the official desktop: a different product name, app user model id,",
+      "installer GUID, Electron userData directory, engine home directory (.kimi-code-community) and",
+      "deep-link scheme. Nothing is inherited or migrated implicitly; if a user wants their provider",
+      "config, they copy config.toml themselves — documented in README.",
+      "The fallback values in index.ts keep upstream's identity when no edition is defined (tests, dev",
+      "without the plugin), so upstream behaviour is unchanged outside a community build."
+    ]
   }
 }

@@ -940,12 +940,12 @@
           "samples": [
             {
               "file": "pnpm-lock.yaml",
-              "line": 189,
+              "line": 198,
               "match": "@moonshot-ai/kimi-code-account"
             },
             {
               "file": "pnpm-lock.yaml",
-              "line": 315,
+              "line": 324,
               "match": "@moonshot-ai/kimi-code-account"
             }
           ]
@@ -3344,12 +3344,12 @@
           "samples": [
             {
               "file": "pnpm-lock.yaml",
-              "line": 333,
+              "line": 342,
               "match": "@moonshot-ai/remote-control"
             },
             {
               "file": "pnpm-lock.yaml",
-              "line": 1303,
+              "line": 1318,
               "match": "@moonshot-ai/remote-control"
             }
           ]
@@ -5933,12 +5933,12 @@
           "samples": [
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 74,
+              "line": 89,
               "match": "app-update.yml"
             },
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 75,
+              "line": 90,
               "match": "app-update.yml"
             }
           ]
@@ -6066,7 +6066,7 @@
             },
             {
               "file": "pnpm-lock.yaml",
-              "line": 7487,
+              "line": 7502,
               "match": "electron-updater"
             }
           ]
@@ -6206,12 +6206,12 @@
           "samples": [
             {
               "file": "pnpm-lock.yaml",
-              "line": 324,
+              "line": 333,
               "match": "@moonshot-ai/kimi-telemetry"
             },
             {
               "file": "pnpm-lock.yaml",
-              "line": 525,
+              "line": 534,
               "match": "@moonshot-ai/kimi-telemetry"
             }
           ]
@@ -6880,7 +6880,7 @@
           "samples": [
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 144,
+              "line": 176,
               "match": "https://code.kimi.com"
             }
           ]
@@ -6913,7 +6913,7 @@
           "samples": [
             {
               "file": "apps/desktop/src/shared/identity.ts",
-              "line": 15,
+              "line": 23,
               "match": "DESKTOP_DISPLAY_NAME"
             }
           ]

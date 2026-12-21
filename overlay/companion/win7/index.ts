@@ -109,7 +109,9 @@ export function detectHost(options: { platform: string; release: string; plan?: 
 /** Electron main process: `app.commandLine`, called before the first window exists. */
 export function applyCommandLine(host: HostCapabilities, commandLine: { appendSwitch: (name: string, value?: string) => void }): void {
   for (const entry of host.commandLineSwitches) {
-    const [name, ...rest] = entry.replace(/^--/, '').split('=');
-    commandLine.appendSwitch(name, rest.join('=') || undefined);
+    const body = entry.replace(/^--/, '');
+    const eq = body.indexOf('=');
+    if (eq === -1) commandLine.appendSwitch(body);
+    else commandLine.appendSwitch(body.slice(0, eq), body.slice(eq + 1));
   }
 }

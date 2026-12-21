@@ -1,0 +1,187 @@
+From 561808f58879f2cfc044761c80b13e828d800da6 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Mon, 21 Dec 2026 22:12:08 +0800
+Subject: [PATCH 6/6] 00-edition/0003: make the community build a different
+ product
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+A patch distribution of someone else's desktop app must not behave like a second
+install of it. Both apps would otherwise share the app-user-model id, the
+%APPDATA% userData directory, the engine home directory (~/.kimi-code: config,
+sessions, logs, MCP state), the uninstall registry entry and the kimi-code://
+handler — so installing this one would change the state of the official one, and
+uninstalling either could remove what the other needs.
+
+Everything here goes through seams upstream already owns: app.setName, the
+KIMI_CODE_HOME environment variable, and the edition manifest. With no edition
+defined, identity() resolves to upstream's own constants, so upstream tests and a
+plain dev build behave exactly as before.
+
+Not done on purpose: no implicit migration from ~/.kimi-code. Two products with
+separate state is the requirement; copying config.toml across is a documented,
+user-initiated step.
+
+Upstream: not-required
+Topic: 00-edition
+Risk: medium
+Anchors: apps/desktop/src/shared/identity.ts#DESKTOP_*, apps/desktop/src/main/app/index.ts#app.setName, apps/desktop/electron-builder.config.cjs#appId
+Verified: 2026-12-21 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 15 ++++++++++----
+ apps/desktop/src/main/app/deep-link.ts   |  7 +++++--
+ apps/desktop/src/main/app/index.ts       | 15 ++++++++++++++
+ apps/desktop/src/shared/identity.ts      | 25 ++++++++++++++++++++----
+ 4 files changed, 52 insertions(+), 10 deletions(-)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 8510cfd..61e066a 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -18,6 +18,10 @@ const iconChannel = preview ? 'preview' : canary ? 'canary' : null;
+ // because the Windows loader searches the application directory first; that is how the api-set
+ // forwarders get loaded without registering, injecting or hooking anything system-wide.
+ const win7 = process.env.KIMI_WIN7_TARGET === '1';
++// The community build is a different product: different name, appId, installer GUID (so the
++// uninstall entry never collides) and URL scheme. Values live in the edition manifest.
++const edition = require('../../companion/edition/edition.json');
++const idn = win7 ? edition.identity : null;
+ const win7KitDir = process.env.KIMI_WIN7_KIT_DIR;
+ if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_KIT_DIR (run `make kit`)');
+ 
+@@ -129,9 +133,9 @@ function injectLinuxMetainfo(context) {
+ }
+ 
+ module.exports = {
+-  appId: preview ? 'com.kimi.code.desktop.preview' : canary ? 'com.kimi.code.desktop.canary' : 'com.kimi.code.desktop',
+-  productName: preview ? 'Kimi Code Preview' : canary ? 'Kimi Code Canary' : 'Kimi Code',
+-  copyright: 'Copyright © Moonshot AI',
++  appId: idn?.windowsAppId ?? (preview ? 'com.kimi.code.desktop.preview' : canary ? 'com.kimi.code.desktop.canary' : 'com.kimi.code.desktop'),
++  productName: idn?.productName ?? (preview ? 'Kimi Code Preview' : canary ? 'Kimi Code Canary' : 'Kimi Code'),
++  copyright: idn ? `Copyright © Moonshot AI (upstream); ${edition.id} patch set` : 'Copyright © Moonshot AI',
+ 
+   afterPack: async (context) => {
+     await embedTahoeIconCatalog(context);
+@@ -140,7 +144,9 @@ module.exports = {
+     injectLinuxMetainfo(context);
+   },
+ 
+-  protocols: preview
++  protocols: idn
++    ? [{ name: idn.displayName, role: 'Viewer', schemes: [idn.protocolScheme] }]
++    : preview
+     ? []
+     : canary
+       ? [{ name: 'Kimi Code Canary', role: 'Viewer', schemes: ['kimi-code-canary'] }]
+@@ -240,6 +246,7 @@ module.exports = {
+   },
+ 
+   nsis: {
++    ...(idn ? { guid: idn.nsisGuid } : {}),
+     include: preview ? 'build/installer.nsh' : canary ? 'build/installer-canary.nsh' : 'build/installer-stable.nsh',
+     oneClick: false,
+     perMachine: false,
+diff --git a/apps/desktop/src/main/app/deep-link.ts b/apps/desktop/src/main/app/deep-link.ts
+index 672fd6f..515f39b 100644
+--- a/apps/desktop/src/main/app/deep-link.ts
++++ b/apps/desktop/src/main/app/deep-link.ts
+@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
+ 
+ import { app } from 'electron';
+ 
++import { DESKTOP_PROTOCOL_SCHEME } from '../../shared/identity';
+ import { e2eWindowMode } from './e2e-mode';
+ import { log, redactUrlForLog } from '../diagnostics/log';
+ import {
+@@ -11,8 +12,10 @@ import {
+   isPreviewVersion,
+ } from '../release/release-channel';
+ 
+-export const DEEP_LINK_SCHEME = 'kimi-code';
+-export const CANARY_DEEP_LINK_SCHEME = 'kimi-code-canary';
++// kimi-code-win7: the scheme comes from the edition, so a community install never registers
++// itself as the handler for the official product's links (and vice versa).
++export const DEEP_LINK_SCHEME = DESKTOP_PROTOCOL_SCHEME;
++export const CANARY_DEEP_LINK_SCHEME = `${DEEP_LINK_SCHEME}-canary`;
+ 
+ const SESSION_PATH = /^\/([A-Za-z0-9_-]{1,128})$/;
+ const PR_PATH = /^\/([1-9]\d{0,8})$/;
+diff --git a/apps/desktop/src/main/app/index.ts b/apps/desktop/src/main/app/index.ts
+index a3bf5fd..6079e9c 100644
+--- a/apps/desktop/src/main/app/index.ts
++++ b/apps/desktop/src/main/app/index.ts
+@@ -1,5 +1,8 @@
+ import { app } from 'electron';
++import { homedir } from 'node:os';
++import { join } from 'node:path';
+ 
++import { identity } from '@kimi-win7/edition';
+ import { applyCommandLine, hostCapabilities, win7Diagnostics } from '@kimi-win7/win7-compat/host';
+ 
+ import { startCrashReporter } from '../diagnostics/crash-reporter';
+@@ -16,6 +19,18 @@ import {
+   logRuntimeEnvironmentBootIssue,
+ } from './runtime-environment';
+ 
++// kimi-code-win7: a community build must not share state with the official desktop — not the
++// app-user-model id, not the window/notifications identity, not %APPDATA%, and not the engine home
++// directory where config.toml, sessions and logs live. Upstream already owns those seams
++// (app.setName, KIMI_CODE_HOME), so this is configuration, not new semantics.
++// It is the first statement in the process on purpose: logging, crash reporting and the engine
++// bootstrap all read these paths, and Electron rejects a userData change once the app is ready.
++const community = identity();
++if (!process.env['KIMI_CODE_HOME']) process.env['KIMI_CODE_HOME'] = join(homedir(), community.homeDirName);
++app.setName(community.productName);
++app.setPath('userData', join(app.getPath('appData'), community.userDataDirName));
++app.setAppUserModelId(community.windowsAppId);
++
+ const DEV_RELAUNCH_EXIT_CODE = 75;
+ 
+ if (!app.isPackaged && process.env['KIMI_DESKTOP_DEV_SUPERVISOR'] === '1') {
+diff --git a/apps/desktop/src/shared/identity.ts b/apps/desktop/src/shared/identity.ts
+index 59d962b..6cdd1d4 100644
+--- a/apps/desktop/src/shared/identity.ts
++++ b/apps/desktop/src/shared/identity.ts
+@@ -1,18 +1,35 @@
+ import type { ClientKind } from '@moonshot-ai/kimi-code-sdk';
+ 
+-export const DESKTOP_PRODUCT_NAME = 'kimi-code-desktop';
++import { identity } from '@kimi-win7/edition';
+ 
+-export const DESKTOP_MSH_PLATFORM = 'kimi_code_desktop';
++// kimi-code-win7: the community build must be a different product, not a second install of the
++// same one. Every value below is taken from the edition manifest; with no edition defined (upstream
++// tests, a dev build without the plugin) they resolve to upstream's own constants, so this file
++// changes behaviour only inside a community build.
++const id = identity();
++
++export const DESKTOP_PRODUCT_NAME = id.productName;
++
++export const DESKTOP_MSH_PLATFORM = id.mshPlatform;
+ 
+ export const DESKTOP_CLIENT_KIND = 'desktop' satisfies ClientKind;
+ 
+ export const DESKTOP_UI_MODE = 'desktop';
+ 
+-export const DESKTOP_WINDOWS_APP_ID = 'com.kimi.code.desktop';
++export const DESKTOP_WINDOWS_APP_ID = id.windowsAppId;
+ 
+ export const DESKTOP_WINDOWS_DEV_APP_ID = `${DESKTOP_WINDOWS_APP_ID}.dev`;
+ 
+-export const DESKTOP_DISPLAY_NAME = 'Kimi Code';
++export const DESKTOP_DISPLAY_NAME = id.displayName;
++
++/** Engine home directory; `.kimi-code` is upstream's own default, and KIMI_CODE_HOME is upstream's seam. */
++export const DESKTOP_HOME_DIR_NAME = id.homeDirName;
++
++/** Deep-link / custom URL scheme. */
++export const DESKTOP_PROTOCOL_SCHEME = id.protocolScheme;
++
++/** Electron userData directory name, kept distinct from the official desktop. */
++export const DESKTOP_USER_DATA_DIR_NAME = id.userDataDirName;
+ 
+ export const DESKTOP_REPLY_STYLE_GUIDE =
+   "Your text replies render as Markdown in the Kimi Code desktop app's chat interface — full Markdown is supported, including headings, tables, and math. Use Markdown that reads well there: short paragraphs, `-` bullets for lists, backticks for code, commands, paths, and identifiers, and fenced blocks for multi-line code; a table is fine when the content is genuinely tabular. Do not use emoji unless the user does first or asks for it. Default to prose; reach for a list only when the content is genuinely a set of items or steps. File paths render as clickable links that open a preview at the given line — when you point to a specific code location, cite it as a full workspace-relative path with a line number, like `path/to/file.ts:42`. When you refer to a file outside the current workspace — another repository, a clone under `/tmp`, or any other location — cite its absolute path (like `/tmp/proj-b/package.json`) instead of a relative one, because relative links always resolve against the workspace and would open the wrong file or nothing at all.";

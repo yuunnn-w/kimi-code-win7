@@ -85,11 +85,17 @@ build-install:
 build-app:
 	$(CLI) build app
 
+typecheck:
+	$(CLI) build typecheck
+
 build-dist:
 	$(CLI) build dist
 
 gate:
 	$(CLI) win7 depends
+
+win7-hostprobe:
+	$(CLI) win7 hostprobe $(if $(STEP),run --step $(STEP),all)
 
 win7-imports:
 	$(CLI) win7 imports
@@ -119,5 +125,5 @@ clean:
 	rm -rf work dist .cache/verify-work compat/out
 
 .PHONY: help doctor sync work clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check \n
-        bump bump-next audit audit-baseline kit kit-smoke build-install build-app build-dist gate \
+        bump bump-next audit audit-baseline kit kit-smoke build-install build-app build-dist typecheck gate \
         win7-imports win7-symbols vendor release-notes test clean

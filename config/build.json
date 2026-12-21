@@ -207,6 +207,25 @@
           "check-bundle"
         ]
       }
+    ],
+    "typecheck": [
+      {
+        "cwd": "work",
+        "cmd": [
+          "pnpm",
+          "run",
+          "build:packages"
+        ]
+      },
+      {
+        "cwd": "work/apps/desktop",
+        "cmd": [
+          "npm",
+          "run",
+          "typecheck"
+        ],
+        "hint": "tsc + vue-tsc over the desktop app, which pulls in the companion packages through their exports maps"
+      }
     ]
   }
 }

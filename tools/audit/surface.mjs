@@ -88,6 +88,8 @@ async function checkStatusClaims(config, scanResults, kind) {
   const aliases = await readJson(resolveRepo('overlay', 'companion', 'build', 'aliases.json'));
   const edition = await readJson(resolveRepo('overlay', 'companion', 'edition', 'edition.json'));
   const aliasPaths = new Set(aliases.replacements.map((r) => r.upstreamPath));
+  const { readActiveSeries } = await import('../lib/patchset.mjs');
+  const series = new Set(await readActiveSeries());
   const findings = [];
   const scanned = new Map(scanResults.map((entry) => [entry.id, entry]));
   for (const signal of config.signals) {
@@ -102,8 +104,9 @@ async function checkStatusClaims(config, scanResults, kind) {
       const matched = scanned.get(signal.id)?.files ?? [];
       const byAlias = matched.some((f) => aliasPaths.has(f.file));
       const byFeature = (signal.features ?? []).some((key) => edition.features[key] === false);
-      if (!byAlias && !byFeature) {
-        findings.push(`${signal.id}: claims "implemented" but no alias rule matches its files and no feature key is off`);
+      const byPatch = (signal.patches ?? []).some((rel) => series.has(rel));
+      if (!byAlias && !byFeature && !byPatch) {
+        findings.push(`${signal.id}: claims "implemented" but no alias rule matches its files, no feature key is off, and no patch in the series backs it`);
       }
     }
     if (!signal.evidence) findings.push(`${signal.id}: an "implemented" claim needs an evidence line (what proves it) or a pointer to the gap`);

@@ -15,8 +15,7 @@
 - 许可证：**MITNC-1.0（MIT + NO CLAUDE）** —— MIT 式条款对所有人开放，Anthropic, PBC 及其关联方、
   人员、爬虫与训练/评测管线不获得任何权利；上游代码仍按其自身 MIT 许可，范围写清在
   `LICENSE`、`README`、`SECURITY.md`。
-- 补丁工程骨架：`upstream.json` pin、`patches/series`（5 条补丁：`00-edition` ×2、`10-win7` ×1、
-  `20-build` ×2）、`overlay/companion/**`、零依赖的 `tools/` CLI、`Makefile` 稳定动词。
+- 补丁工程骨架：`upstream.json` pin、`patches/series`（6 条补丁：`00-edition` ×3、`10-win7` ×1、`20-build` ×2）、`overlay/companion/**`、零依赖的 `tools/` CLI、`Makefile` 稳定动词。
 - 去商业化机制：特性矩阵（`companion/edition/edition.json` → `__KIMI_EDITION__`）+
   构建期整模块替换（`companion/build/aliases.json` + `stubs/{upgrade,planUsage}.ts`），
   并对每条规则做导出面校验（`make stub-check`）与**生效证明**：插件在打包时写出
@@ -25,6 +24,13 @@
   DPI 近似、`ProcessPrng`，ConPTY 明确返回不支持）；由真实导入表扫描生成的 api-set 前转件，
   以及**整 DLL 缺失**时的前转（`bcryptprimitives.dll`）；导入表原地重写（`make win7-relink`，
   在 `afterPack` 内执行）处理「直接从 kernel32/user32 请求 Win7 没有的函数」这类前转件覆盖不了的情况。
+- 与官方 desktop 完全分开的产品身份（`00-edition/0003`，决策见 `docs/adr/0007-community-product-identity.md`）：
+  产品名与可执行文件 `KimiCodeCommunity`、AppUserModelID `dev.kimi-code-win7.community`、
+  `%APPDATA%\KimiCodeCommunity`、引擎主目录 `~/.kimi-code-community`（走上游自带的 `KIMI_CODE_HOME` 接缝）、
+  `kimi-code-community://` 协议、独立卸载 GUID。不做隐式迁移：需要 provider 配置时用户自己复制一次。
+- 真机测试工具化：`make win7-hostprobe` 通过 SSH 驱动 `tests/smoke/win7/probe.cmd`
+  （snapshot → 静默安装 → 用 Task Scheduler 在交互会话启动 → 官方/社区状态对比 → 收集日志），
+  结果写入 `reports/manual/`。
 - 维护性工具：`upstream sync/bump` 与三态漂移分级（exact / 3way / conflict）、`audit`
   （11 个商业面 + 7 个 Win7 风险面信号，带提交进仓库的 baseline 与「已实现必须有证据」自检）、
   `overlay check`、`edition check-stubs`、`win7 imports/depends/symbols/relink`、
@@ -57,6 +63,8 @@
   判定与后备路径见 `docs/adr/0004-electron-floor-ladder.md`，真机清单在 `tests/smoke/win7/checklist.md`。
 - 商业面只处理了两处（升级/定价入口、套餐与配额）。账户登录、遥测、反馈上传、企业成员、
   自动更新检查在矩阵与清单里已声明但未接线（`docs/decommercialization.md` 的状态列）。
+- 一条补丁（`00-edition/0003`）与 `20-build/0001` 共用插入点，因此漂移分级里它显示为 `3way`
+  （可自动合，不是冲突）。已写进 `patches/README.md`。
 - 内置 POSIX shell 的 msys2 版本组合未在 Win7 上选定（`msys-2.0.dll` 的 Win8+ 导入已被重写，
   整套运行库的行为仍需真机确认，见 `docs/adr/0005-*`）。
 - 社区版目前与官方 desktop 共用产品标识：`productName`、AppUserModelID、`userData` 目录都来自上游

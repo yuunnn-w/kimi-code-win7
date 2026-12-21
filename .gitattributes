@@ -9,6 +9,7 @@ series  text eol=lf
 *.c     text eol=lf
 *.h     text eol=lf
 *.md    text eol=lf
+*.cmd   text eol=crlf
 Makefile text eol=lf
 
 # third-party binaries if we ever commit one (see assets/README.md: default is vendor/, not here)

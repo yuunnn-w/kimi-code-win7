@@ -44,6 +44,14 @@ make release-notes VERSION=0.1.0        # release body carrying both version num
 make bump-next                          # try the newest upstream tag without moving the pin
 ```
 
+The community build shares no state with the official desktop: separate product name, executable,
+AppUserModelID, `%APPDATA%` directory, engine home (`~/.kimi-code-community`), URL scheme and
+uninstall entry. Nothing is migrated implicitly — copy your provider config once if you want it:
+
+```
+copy %USERPROFILE%\.kimi-code\config.toml %USERPROFILE%\.kimi-code-community\config.toml
+```
+
 ## Layout
 
 | Path | What it is |

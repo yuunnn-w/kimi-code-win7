@@ -1,0 +1,93 @@
+@echo off
+REM kimi-code-win7 — Windows 7 host probe. Runs on the target machine (cmd.exe, no dependencies,
+REM no admin rights). Driven by `node tools/cli.mjs win7 hostprobe …`; every step prints one
+REM section so the collected log can be read as evidence afterwards.
+setlocal
+set ROOT=%~dp0
+set INSTALLDIR=%LOCALAPPDATA%\Programs\KimiCodeCommunity
+set COMMUNITY_HOME=%USERPROFILE%\.kimi-code-community
+set OFFICIAL_HOME=%USERPROFILE%\.kimi-code
+set OFFICIAL_USERDATA=%APPDATA%\kimi-code-app
+set COMMUNITY_USERDATA=%APPDATA%\KimiCodeCommunity
+
+if "%~1"=="" goto usage
+if /i "%~1"=="snapshot" goto snapshot
+if /i "%~1"=="install" goto install
+if /i "%~1"=="launch" goto launch
+if /i "%~1"=="fingerprint" goto fingerprint
+if /i "%~1"=="collect" goto collect
+if /i "%~1"=="cleanup" goto cleanup
+goto usage
+
+:snapshot
+echo == [snapshot] identity surfaces that must not be shared ==
+if exist "%OFFICIAL_HOME%" (echo OFFICIAL_HOME present: %OFFICIAL_HOME%) else (echo OFFICIAL_HOME absent)
+if exist "%COMMUNITY_HOME%" (echo COMMUNITY_HOME present: %COMMUNITY_HOME%) else (echo COMMUNITY_HOME absent)
+echo -- uninstall entries mentioning Kimi --
+reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall" /s /f "Kimi" /d 2>nul | findstr /i "DisplayName"
+echo -- protocol handlers --
+if exist "%OFFICIAL_HOME%" (reg query "HKCU\Software\Classes\kimi-code" >nul 2>nul && echo kimi-code registered) || echo kimi-code not registered in HKCU
+reg query "HKCU\Software\Classes\kimi-code-community" >nul 2>nul && echo kimi-code-community registered || echo kimi-code-community not registered
+goto end
+
+:install
+echo == [install] silent per-user install of the community build ==
+if not exist "%ROOT%installer.exe" (echo MISSING installer.exe & exit /b 2)
+start "" /wait "%ROOT%installer.exe" /S
+echo installer_exit=%ERRORLEVEL%
+if exist "%INSTALLDIR%\KimiCodeCommunity.exe" (echo OK exe: %INSTALLDIR%\KimiCodeCommunity.exe) else (echo MISSING exe under %INSTALLDIR%)
+echo -- compat kit next to the exe --
+dir /b "%INSTALLDIR%\*.dll" 2>nul | findstr /i "win7fixups api-ms bcryptprimitives"
+goto end
+
+:launch
+echo == [launch] run in the interactive session (SSH is session 0 on Windows) ==
+schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\"" /sc once /st 00:00 /f >nul
+schtasks /run /tn kimi-win7-probe >nul
+timeout /t 45 /nobreak >nul
+tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
+echo -- is the compat kit loaded into the process? --
+tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups api-ms-win-core-synch bcryptprimitives"
+goto end
+
+:fingerprint
+echo == [fingerprint] official vs community state ==
+call :stat "%OFFICIAL_HOME%" OFFICIAL_HOME
+call :stat "%COMMUNITY_HOME%" COMMUNITY_HOME
+call :stat "%OFFICIAL_USERDATA%" OFFICIAL_USERDATA
+call :stat "%COMMUNITY_USERDATA%" COMMUNITY_USERDATA
+goto end
+
+:stat
+if not exist "%~1" (
+  echo %~2: absent
+  goto :eof
+)
+set CNT=0
+for /f %%c in ('dir /a-d /s /b "%~1\*" 2^>nul ^| find /c /v ""') do set CNT=%%c
+for %%f in ("%~1") do echo %~2: files=%CNT% last_written=%%~tf
+goto :eof
+
+:collect
+echo == [collect] what the app wrote on this host ==
+if not exist "%COMMUNITY_HOME%" (echo MISSING community home — the app did not start or did not use it& goto end)
+for /r "%COMMUNITY_HOME%\logs" %%f in (*.log) do (
+  echo ---- %%f
+  type "%%f"
+)
+goto end
+
+:cleanup
+echo == [cleanup] ==
+taskkill /im KimiCodeCommunity.exe /f /t >nul 2>nul
+schtasks /delete /tn kimi-win7-probe /f >nul 2>nul
+echo done
+goto end
+
+:usage
+echo usage: probe.cmd snapshot ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
+exit /b 1
+
+:end
+endlocal
+exit /b 0

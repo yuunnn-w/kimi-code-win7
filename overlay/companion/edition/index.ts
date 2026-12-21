@@ -9,21 +9,46 @@
  *      correctness on Windows 7 belongs in companion/win7 as a capability, never here.
  */
 
+export interface Identity {
+  productName: string;
+  displayName: string;
+  windowsAppId: string;
+  nsisGuid: string;
+  userDataDirName: string;
+  homeDirName: string;
+  upstreamProductName: string;
+  mshPlatform: string;
+  protocolScheme: string;
+  homepageUrl: string;
+  docsUrl: string;
+  pricingUrl: string | null;
+  cdnBase: string | null;
+}
+
+/** Upstream values, used whenever no edition is defined (upstream tests, dev without the plugin). */
+const UPSTREAM_IDENTITY: Identity = {
+  productName: 'kimi-code-desktop',
+  displayName: 'Kimi Code',
+  windowsAppId: 'com.kimi.code.desktop',
+  nsisGuid: '00000000-0000-0000-0000-000000000000',
+  userDataDirName: 'Kimi Code',
+  homeDirName: '.kimi-code',
+  upstreamProductName: 'kimi-code-desktop',
+  mshPlatform: 'kimi_code_desktop',
+  protocolScheme: 'kimi-code',
+  homepageUrl: 'https://kimi.com/code',
+  docsUrl: 'https://moonshotai.github.io/kimi-code/',
+  pricingUrl: 'https://www.kimi.com/code',
+  cdnBase: null,
+};
+
 export interface EditionManifest {
   id: string;
   upstreamProduct: string;
   displayName: string;
   edition: string;
   channels: { autoUpdate: boolean; releaseNotesFeed: boolean };
-  identity: {
-    productName: string;
-    windowsAppId: string;
-    userDataDirName: string;
-    homepageUrl: string;
-    docsUrl: string;
-    pricingUrl: string | null;
-    cdnBase: string | null;
-  };
+  identity: Identity;
   features: Record<string, boolean>;
   platform: Record<string, unknown>;
 }
@@ -41,15 +66,7 @@ const FALLBACK: EditionManifest = {
   displayName: 'Kimi Code',
   edition: 'unknown',
   channels: { autoUpdate: false, releaseNotesFeed: false },
-  identity: {
-    productName: 'KimiCode',
-    windowsAppId: 'com.kimi.code.desktop',
-    userDataDirName: 'Kimi Code',
-    homepageUrl: 'https://github.com/MoonshotAI/kimi-code',
-    docsUrl: 'https://moonshotai.github.io/kimi-code/',
-    pricingUrl: null,
-    cdnBase: null,
-  },
+  identity: { ...UPSTREAM_IDENTITY },
   features: {},
   platform: {},
 };

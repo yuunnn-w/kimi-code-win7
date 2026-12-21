@@ -43,6 +43,7 @@ const COMMANDS = {
       depends: { file: 'win7/depends.mjs', summary: 'run YY.Depends.Analyzer over every shipped binary' },
       symbols: { file: 'win7/symbols.mjs', summary: 'verify the API table against real Windows export dumps' },
       relink: { file: 'win7/relink.mjs', summary: 'retarget unresolvable imports in prebuilt PEs (in-place)' },
+      hostprobe: { file: 'win7/hostprobe.mjs', summary: 'drive the real Windows 7 machine over SSH and record the result' },
     },
   },
   vendor: { group: { fetch: { file: 'vendor/fetch.mjs', summary: 'fetch + sha256-verify third-party build artifacts' } } },
@@ -98,7 +99,8 @@ async function main() {
     return 2;
   }
   let file;
-  let positional = [maybeSub, ...rest].filter(Boolean);
+  let positional = rest;
+  // For group commands the sub-command is the selector, not an argument: pass the rest through.
   if (entry.file) {
     file = entry.file;
     positional = argv.slice(1);

@@ -789,3 +789,4 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 
 环境提醒（反复用到）：git push 需要 `env http_proxy=http://127.0.0.1:7890 https_proxy=... git -c http.version=HTTP/1.1 push`；
 gh/node 直连可用时就别带代理；打包必须 `KIMI_WIN7_ELECTRON_DIST=<解包好的 electron dist>`（GitHub release-asset 主机时通时不通）。
+- CI run 50877913230 的 app job 步骤位置（04:2x）：前 7 步 success（checkout/setup-node/pnpm 全局安装/upstream sync/work prepare/lockfile use），当前在 **build install**（干净 runner 上整个 workspace 的 pnpm 安装，慢是预期），后面才是 build the installer → transcript → vendor fetch → win7 depends → publish → artifact。结论还没到，不去猜。

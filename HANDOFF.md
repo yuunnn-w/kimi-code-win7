@@ -571,3 +571,20 @@ win7-runcheck: 2/2 image(s) load and run
 - 修法与陷阱已写进 `docs/decommercialization.md` 的 `auto-update-channel` 行：在调用点加判断，但 `companion/edition` 的 FALLBACK 也是
   `autoUpdate:false` —— 直接用 `autoUpdateEnabled()` 会让**纯上游构建**关掉自动更新（补丁必须在没有本版清单时保持上游行为）。
   需要的是「只有注入了本版清单时才改变行为」的判断（例如按 `edition().id` 是否等于 'unspecified' 分支，或给 companion 增加一个显式的 ${bt}autoUpdateAllowed()${bt}）。
+
+## 1r. 节点 2026-12-22 02:4x：Release 资产已上传并核对；自动更新缺陷已修（等编译验证）
+
+- `release upload`（新工具）成功：assets 里现在是
+  `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`，
+  size=148,632,991、state=uploaded，工具自己核对过（`gh api .../releases/tags/v0.1.0` 也确认）。
+  ⇒ 判据 (4) 的「资产」半边完成；正文用 `release prepare` 生成、已不带未验证声明。
+- 新补丁 `00-edition/0004-do-not-update-the-community-build-from-a-commercial-feed.patch`（series 现在 10 条）：
+  `initAutoUpdater` 调用点加 `autoUpdateEnabled()` 判断；`companion/edition` 的判断改成 **edition-aware**
+  （没注入本版清单时返回 true ⇒ 纯上游构建行为不变）。补丁 subject 起初 82 字符被 `patch-lint` 拦下
+  （≤80），改短并同步重命名 patch 文件与 series 条目 —— 契约是硬约束，工具会自己拦住手写口误。
+- 正在验证：`node tools/cli.mjs build app`（task `bash-fc80wky5`，日志 `.cache/buildapp-autoupdate.log`）——
+  这是 TS 侧的编译证据。`make check` 已 7/7、`node --test` 14/14。
+- CI：run `50866393417` 的 `series` job success（16 步，含 kit 自检与冒烟）；`app` job（完整打包 + 门禁 + artifact）
+  当时仍 in_progress —— 那个 run 是**上一个提交**，不包含 00-edition/0004。要拿到含新补丁的 CI 复证，
+  需要再推一个带 `[build-app]` 的提交（等 build app 绿了再做，别把已知编译失败的树推去跑长 job）。
+- 判据仍未满足的只剩：(2) 真机 shell、(3) 真机应用 —— 都需要那台 Win7 开机；工具与取证路径已就绪。

@@ -68,6 +68,12 @@ goto end
 :start
 echo == [start] direct launch with file logging (session-0 safe) ==
 if exist "%ROOT%launch.out" del "%ROOT%launch.out"
+reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpFolder /t REG_EXPAND_SZ /d "%ROOT%dumps" /f >nul
+reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpType /t REG_DWORD /d 2 /f >nul
+reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpCount /t REG_DWORD /d 6 /f >nul
+if not exist "%ROOT%dumps" mkdir "%ROOT%dumps"
+del /q "%ROOT%dumps\*.dmp" 2>nul
+
 start "" "%INSTALLDIR%\KimiCodeCommunity.exe" --enable-logging --disable-gpu --no-sandbox
 ping -n 50 127.0.0.1 >nul
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
@@ -96,7 +102,7 @@ goto :eof
 
 :events
 echo == [events] recent Application-log entries about this app ==
-wevtutil qe Application /c:12 /rd:true /f:text 2>nul | findstr /i /c:"Source:" /c:"KimiCode" /c:"APPCRASH" /c:"SideBySide" /c:"Application Hang" /c:"exception code"
+wevtutil qe Application /c:20 /rd:true /f:text 2>nul | findstr /i /c:"Source:" /c:"KimiCode" /c:"APPCRASH" /c:"SideBySide" /c:"Application Hang" /c:"exception code" /c:"Faulting application" /c:"Faulting module" /c:"Application error"
 goto end
 
 :shell
@@ -116,6 +122,10 @@ for %%t in (ls grep sed tar which cygpath cat) do (
 exit /b 0
 
 :collect
+echo == [collect] crash evidence ==
+if not exist "%ROOT%dumps" (echo no LocalDumps folder - the app did not crash, or WER did not write)
+if exist "%ROOT%dumps" (echo ---- dumps
+ dir /b /o-d "%ROOT%dumps\*.dmp" 2>nul)
 echo == [collect] what the app wrote on this host ==
 if exist "%APPDATA%\KimiCodeCommunity\chrome_debug.log" (echo ---- chrome_debug.log (tail)
  powershell -NoProfile -Command "Get-Content -Tail 40 \"%APPDATA%\KimiCodeCommunity\chrome_debug.log\"" 2>nul)

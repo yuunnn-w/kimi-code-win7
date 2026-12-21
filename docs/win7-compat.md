@@ -207,9 +207,11 @@ Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须�
    退出后无 SxS 错误；矩阵见 `tests/smoke/win7/checklist.md`。
 
 真机不是手工流程：`node tools/cli.mjs win7 hostprobe`（`make win7-hostprobe`）通过 SSH 驱动
-`tests/smoke/win7/probe.cmd`，依次做 snapshot → 静默安装 → 用 Task Scheduler 在交互会话里启动
-（Windows 上 SSH 会话是 session 0，GUI 进程不会出现在桌面上，这一步是必须的）→ 对比官方/社区
-两处状态 → 收集应用日志，结果写入 `reports/manual/win7-hostprobe-*.md`。`WIN7_HOST` / `WIN7_DEST`
+`tests/smoke/win7/probe.cmd`，依次做：snapshot（身份面是否与官方版隔离）→ 静默安装 → `kit`（兼容层在真机上的
+行为）→ `shell`（内置 bash 版本 + 真实命令 + 辅助工具）→ `start`（直接启动 + `--enable-logging`，并打开 WER
+LocalDumps 以便崩溃留下 dump 与故障模块）→ `launch`（用 Task Scheduler 投到交互会话：Windows 上 SSH 是 session 0，
+GUI 进程不会出现在桌面上）→ fingerprint → `events`（Application 日志里的 APPCRASH/故障模块）→
+`collect`（dump 列表 + 应用自己写的日志）→ cleanup。结果写入 `reports/manual/win7-hostprobe-*.md`。`WIN7_HOST` / `WIN7_DEST`
 环境变量可改目标机器与目录。
 
 ### 扫描器自己的两个已知不足（真机跑出来的）

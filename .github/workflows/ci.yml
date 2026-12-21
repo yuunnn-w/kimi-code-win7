@@ -1,7 +1,8 @@
 name: ci
 
-# Everything here runs offline against the pinned upstream commit already in .cache,
-# so a pull request never depends on upstream being reachable.
+# The jobs build the pinned upstream source; nothing here talks to the Kimi service, and a pull
+# request never depends on upstream publishing anything. It does use the network for sources: the
+# pinned upstream commit, the msys2 package index, and Electron when no local copy is given.
 on:
   push:
     branches: [main]

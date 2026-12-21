@@ -42,12 +42,14 @@ jobs:
         run: node tools/cli.mjs check
       - name: stub surfaces
         run: node tools/cli.mjs edition check-stubs
-      - name: tool tests
-        run: node --test "tests/**/*.test.mjs"
       - name: compat kit
         run: node tools/cli.mjs kit build
       - name: kit must be self-sufficient on Win7
         run: node tools/cli.mjs win7 imports --dir compat/out --report-only
+      - name: tool tests
+        # after the kit: one test reads forwarded exports out of compat/out/win7fixups.dll, which only
+        # exists once the kit is built. Skipping is honest; exercising it is better.
+        run: node --test "tests/**/*.test.mjs"
       - name: kit runtime smoke
         run: node tools/cli.mjs kit smoke
 

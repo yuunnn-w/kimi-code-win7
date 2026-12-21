@@ -325,3 +325,30 @@ Release 资产需要换成这次构建（上一次上传因 URL 里 `+` 的编�
    `CHANGELOG.md` 0.1.0 里「导入描述符拆分」的措辞改成「描述符改归属 + 生成转发」，
    然后 `gh release upload v0.1.0 dist/…-win-x64.exe --clobber` + `node tools/cli.mjs release prepare --version 0.1.0`。
 4. 真机（仍关机）：`make win7-hostprobe`（判据 (2)(3) 只能由它定）。
+
+## 1h. 节点 2026-12-22 02:1x：runcheck 抓到两个静态门禁全绿也存在的问题（都已修）
+
+pkg6 那次构建（task `bash-lyoxqx5m`）的静态门禁全部通过：`win7 imports` 未覆盖 0、`depends` 255 个 0 failing、
+`win7 graph` 对 **KimiCodeCommunity.exe 与 bash.exe 两条链都 0 unresolved**。紧接着新加的 `win7 runcheck` 报了两条 FAIL：
+
+1. `KimiCodeCommunity.exe` 启动后自己退出，状态 **0x80000003（STATUS_BREAKPOINT）**。
+   A/B（同一目录、同一个 app.asar，只把 re-attribution 应用到 pristine electron.exe）→ 活的 ⇒ 不是描述符改归属本身，
+   而是**名字字符串的放置**：旧逻辑在 .rdata 里找「没被导入结构引用的洞」，而 MSVC 的 .rdata 是密的，洞也是别人的数据。
+   修：只允许占用**节的 VirtualSize 之外的文件支撑尾巴**（这些字节今天根本不进镜像），要求全零、只把 VirtualSize 抬高、
+   不超过下一个节的 RVA。实测每个受影响镜像都有 ≥16 字节的这种空间（`.rdata`/`.eh_fram`/`_RDATA`/`.idata` 尾部…）。
+2. `resources/windows-bash/usr/bin/bash.exe` → **0xC0000135**：`win7fixups.dll` 只在应用根目录。
+   加载器按**被启动 exe 的目录**找隐式依赖；当前目录恰好是应用根时才「碰巧」能加载（这就是第一次探针假装通过的原因）。
+   修：afterPack 把 kit 同时铺到 `resources/windows-bash/usr/bin`；runcheck 的探针改为从**中性目录**（os.tmpdir）启动，
+   需要自身目录的用 `"cwd":"app"`。
+
+顺带：`windows-bash deps/floor` 改用 node fetch（系统 curl 走 schannel，经过本机代理时 TLS 握手失败；直连正常），
+并把索引缓存到 `vendor/downloads/msys2-index.html`（gitignored）；**跑构建不要带代理**：
+`env -u http_proxy -u https_proxy node tools/cli.mjs build package`。真机探针现在会开 WER LocalDumps（HKCU）、
+抓 Application 日志里的故障模块行、并列出 dump —— 判据 (3) 需要的是崩溃点，不只是「进程不在」。
+
+正在跑：`build package`（task `bash-88visjk9`，日志 `.cache/pkg7.log`，无代理），期望两条 graph 链 0 unresolved +
+runcheck 两条探针通过（app 用 alive 12s）。若通过：
+- 删 `config/win7-known-open.json` 的 3 条（先跑 `win7 graph --known-open false` 作证据）；
+- 更新 `reports/manual/win7-verdict.md`（02:2x 小节）与 `CHANGELOG.md` 的 0.1.0「验证」小节（数字按新构建）；
+- `gh release upload v0.1.0 dist/…-win-x64.exe --clobber`（不带代理）+ `node tools/cli.mjs release prepare --version 0.1.0`。
+真机两项判据仍待开机：`make win7-hostprobe`。

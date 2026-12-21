@@ -853,3 +853,50 @@ ok yy-thunks-objs            ← 这一行是错的：一个什么都没解压�
 2. 跑一次完整 `build dist`（`work prepare` 之后 win-unpacked 已被清空，所有门禁需要重跑）→ `win7 graph`/`runcheck`/`edition check-bundle` 全绿 → 提交 + push（带代理）。
 3. 触发 CI dispatch（新 HEAD）。这次 app job 应当在 `win7 depends` 之前拿到真实的分析器；若还红，看 `build-dist-log` 与那一步的日志。
 4. 真机仍关机：判据 (2)(3) 无新证据，对外文案保持「构建主机已验证 / 真机未复测」。
+
+## 1ao. 节点 2026-12-22 04:1x：**发出去的 0.1.0 安装包没有界面**（我方配方的缺陷，已修+新门禁），资产已替换
+
+发现路径：给 telemetry 接第二条上传路径时，`build dist` 的 `edition check-bundle` 报
+`nothing replaced packages/app-core/src/lib/{upgrade,planUsage}.ts`。查配方才知道上游脚本叫
+`dist:prebuilt-renderer`（`{from:'desktop-dist',to:'desktop-dist'}` 只搬已经在的东西），我们的 `dist`/`package`
+**从来没构建 renderer**。在一棵刚 re-roll 的树上实测：打包 exit=0、`win7 imports/depends/graph/runcheck` 全绿、
+主进程 alive 并写日志，而 `resources/app.asar` 4463 个条目里 **0 个 html**。⇒ 之前所有「应用能启动」的证据
+都不包含「有 UI」。这条推翻了 02:5x 那次复现的完整度含义（不是 Win7 的问题；构建主机的 runcheck 也看不见）。
+
+已做（都有证据）：
+- `config/build.json`：`dist`/`package` 在打包前加 `npm run build:renderer`；`app`/`dist`/`package` 第一步 `{"uses":"install"}`
+  （`tools/build/run.mjs` 支持内联另一个配方 + 环检测）。测试：`a build recipe can reuse another one…`。
+- 新门禁 **`make package-check`** = `tools/package/check.mjs` + `config/package-assertions.json`（数据）+
+  自己的 asar 读取器 `tools/lib/asar.mjs`（EOCD 三段 pickle、块偏移 = `8+align4(headerBytes)`、逐条 SHA256 抽查）。
+  **实测**：4463 条目 / 25,866,549 packed bytes 与容量精确相等；5 条 index hash 抽查通过；
+  断言集 655 条全绿（UI 文档、两处 `win7fixups.dll`、`out/main.cjs` 在；`app-update.yml` 在包外与归档内都不在；
+  `out/*.cjs` 29 个文件与 `resources/desktop-dist/assets` 616 个文件里 `startPeriodicFlush`/`isCodeMembershipPlan`/
+  `limit5h`/`from=kimi_code_desktop`/`telemetry wired (cloud appender)` 均不存在）。
+  诚实边界：主进程里仍有 `limit5h`/`www.kimi.ai`（来自我们没有替换的包），只记录不假装干净（见 `docs/decommercialization.md`）。
+- **完整构建（含新配方）exit=0**：`win7 graph` 两条链 0 unresolved、`win7 depends` 0 failing、`runcheck 3/3`、
+  `check-bundle 4/4 fired`（两条遥测别名都触发，requester 明确）。`.cache/build-dist-tel2.log`。
+  注意：`package check` 这一步**还没有在任何配方里跑过**（我是在同一 win-unpacked 上单独跑的）；CI 这次会替我们跑。
+- telemetry 面：`config/edition-surface.json` → implemented（evidence 写的是上面两条证明，不是意图）。
+  `docs/decommercialization.md` 的行同步；`docs/architecture.md` 加了不变量 8/9。
+- vendor/CI 根因与修复见 §1an（自己的 zip 读取器；真实归档 13,848,065 字节解出 7 份版本表 + 6 个 obj + analyzer，
+  `win7 symbols` 「49 rows checked against 6.1, 6.2, 10.0 — no contradictions」；`make doctor` 现在问用这些文件的工具在哪找）。
+- `release upload` 的缺陷：同名不同字节时 GitHub 返回 422 already_exists ⇒ 一个已被替换的构建**永远发不出去**。
+  改成先传 `*.swapping` → 核对 size/state/digest → 删旧 → PATCH 改名（失败则删掉新资产保住旧的）。
+  **已实测**：新资产 `148,628,423` 字节 `sha256 cee31089015c832814b6e6400466ca4c6a9b87fc92159a632646f817edfa07e8`，
+  远端 digest 与本地逐字节一致（`state=uploaded`），旧资产 917367701 已删除。
+
+已提交并推送：`d994e69`(vendor/zip) `098df12`(recipes+package-check) `a14a0ba`(telemetry) `be2aafb`(release swap) `454b5f2`(verdict 标注)。
+`make check` 7/7、`node --test` 16/16、release 正文已用 `release prepare` 重新生成（含新 size/digest 与被替换构建的标注）。
+
+### 现在的确切状态
+- 判据 (1)：成立（最新构建上复现）。判据 (2)(3)：**仍未复测**，真机自 02:5x 关机。判据 (4)：`make check`/`node --test` 绿；
+  **CI 正在跑 run `50886457012`**（这次含 `package check`；`win7 depends` 的前置已修）。判据 (5)：本轮把三处过度声明改掉了
+  （verdict 顶部重写、CHANGELOG 加「修正」小节、旧资产记录标注为已被替换）。
+- 从这里继续：
+  1. `timeout 120 env -u http_proxy -u https_proxy gh run view 50886457012 --json status,conclusion,jobs -q '{status,conclusion,jobs:[.jobs[]|{name,conclusion,failed:[.steps[]|select(.conclusion=="failure")|.name]}]}'`
+     失败 → `gh run download 50886457012 -n build-dist-log -D .cache/artlog` 读 `.cache/artlog/ci-build-dist.log`。
+     绿 → 记下 run 链接，并把「CI 也复现同一套门禁（含 package check）」写进 verdict 与 CHANGELOG；
+     然后核对 CI 是否替换了资产（`gh api .../releases/tags/v0.1.0` 的 digest 必须等于它自己报告的构建）。
+  2. 真机开机后 `node tools/cli.mjs win7 hostprobe`（现在这份包才是该测的：**它有 UI**）。
+  3. 剩余 4 个 declared 面按 §1an 的归因方法先找落点（remote-control 在 apps/desktop 有 147 处命中，
+     `renderer/lib/settingsTabs.ts` 是干净的数据模块；business-membership 主要在 CLI/vscode，desktop 只有 5 处 → 别照搬）。

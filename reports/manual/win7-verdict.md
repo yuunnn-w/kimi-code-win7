@@ -212,3 +212,32 @@ bash 从中性目录执行命令）。新增的直接证据：`work/apps/desktop
 （刚证明它是确定的），只能是两台机器安装的依赖不同。为了把它变成可核对的事，CI 现在把
 `reports/package-manifest.json` 作为 artifact 发布（`.github/workflows/ci.yml` 的 `fingerprint the packaged tree` 步骤）：
 下一次 CI 绿之后，把它的清单与本地这份对照，就有文件级答案，而不是猜测。
+
+
+## CI 与本机两个包的差异，落到文件名（2026-12-22 08:0x）
+
+CI run **`50901217155` 全绿**（第二次全绿，且这条在配方内跑了 `package install-check`，并发布
+`reports/package-manifest.json`）。用它发布的清单与本机清单对照（`package manifest compare`）：
+**本机 7256 个文件，CI 7332 个：只有 7 项在本地、83 项只在 CI、19 项内容不同。**
+
+只在 CI（即那 +76 文件 / +15.6 MB 的来源，全部指向同一件事——**CI 上有 C++ 工具链，node-pty 是源码编译的**）：
+
+```
+node-pty/build/Release/conpty.node  conpty_console_list.node  pty.node …
+node-pty/build/Release/*.iobj *.ipdb *.exp *.lib   ← MSVC 中间产物也被打进包（.iobj 1.98 MB、.ipdb 0.84 MB）
+node-pty/bin/win32-x64-150/node-pty.node            ← 按 Node ABI 版本号再存一份
+```
+而本机的 node-pty 走的是上游发好的 **prebuild**（`prebuilds/win32-x64/`），所以没有 `build/Release/` 这一整套。
+
+只在本地：`api-ms-win-core-synch-l1-2-0.dll`、`bcryptprimitives.dll`（根目录与 `resources/windows-bash/usr/bin/` 各一份）、
+`resources/default_app.asar`、`version`。前两者是我们生成的整-DLL 前转件；**它们为什么只在本地出现，这次没查到原因**
+——我用一次性脚本去扫「谁 import 了这两个模块名」，脚本用错了 PE 读取 API，异常被 catch 吞掉，
+所以那次「没找到 import 者」的输出**不算证据**，不写进结论。要查就用 `win7 imports`/`symbols` 这类正式工具，别用临时脚本。
+
+内容不同的 19 项主要是 renderer chunk 的哈希名与其引用（同尺寸）、以及几个 native 二进制的 PE 时间戳。
+
+**能下的结论**：本项目的生成物（改写过导入表的 PE、`win7fixups.dll`、内置 shell）在同机上逐字节确定；
+两个机器的**文件集合**差异来自「构建机是否编译原生插件」这个外部因素，不是流水线的随机性。
+**因此真机要测的对象必须是 CI 发布的那一份**（用户装到的就是它：它带的是源码编译的 node-pty）。
+**还不能下的结论**：本地为何多两个 api-set 前转件、CI 少 `default_app.asar`/`version` 的原因；以及这些差异是否会影响 Win7 行为
+（两棵树各自都通过了 `imports/depends/graph/runcheck`，所以没有已知故障）。下一步若要查，从 `win7 imports` 的报告入手。

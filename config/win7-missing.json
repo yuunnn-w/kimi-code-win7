@@ -207,7 +207,7 @@
       "since": "10.0",
       "strategy": "fail-open",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "notes": "Cosmetic (debugger thread names). No-op is safe."
     },
     {
@@ -216,7 +216,7 @@
       "since": "10.0",
       "strategy": "fail-open",
       "kit": "win7fixups",
-      "confidence": "verified"
+      "confidence": "assumed"
     },
     {
       "name": "CreatePseudoConsole",
@@ -273,7 +273,7 @@
       "strategy": "fallback",
       "kit": "win7fixups",
       "forwardTo": "SetProcessDPIAware",
-      "confidence": "verified",
+      "confidence": "assumed",
       "notes": "Per-monitor v2 → system DPI aware. The renderer must not assume per-monitor DPI."
     },
     {
@@ -282,7 +282,7 @@
       "since": "10.0",
       "strategy": "fallback",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "notes": "GetDC + GetDeviceCaps(LOGPIXELSX)."
     },
     {
@@ -401,7 +401,7 @@
     {
       "name": "DiscardVirtualMemory",
       "host": "kernel32.dll",
-      "since": "6.2",
+      "since": "10.0",
       "strategy": "fallback",
       "kit": "win7fixups",
       "confidence": "verified",
@@ -492,11 +492,10 @@
       "name": "GetAddrInfoExW",
       "host": "ws2_32.dll",
       "since": "6.2",
-      "strategy": "emulate",
-      "kit": "win7fixups",
+      "strategy": "present",
+      "kit": "none",
       "confidence": "verified",
-      "appliedBy": "shimimports",
-      "notes": "Found by comparing every image in the package against the real Windows 7 export table. Imported by the app itself (Chromium async DNS). Windows 7 only has the synchronous getaddrinfo, so we complete it inline: same ADDRINFO layout, no overlapped handle needed."
+      "notes": "Windows 7 DOES export GetAddrInfoExW (verified against the 6.1 export dump); only GetAddrInfoExCancel is Win8+. Corrected by `make win7 symbols`, which compares our claims to the real tables - the row as written would have made the kit shadow a working system API."
     },
     {
       "name": "GetAddrInfoExCancel",
@@ -514,7 +513,7 @@
       "since": "6.2",
       "strategy": "emulate",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "appliedBy": "shimimports",
       "notes": "Found by comparing every image in the package against the real Windows 7 export table. msvcrt data accessor; returns static storage. Imported by the bundled gawk helper tools."
     },
@@ -524,7 +523,7 @@
       "since": "6.2",
       "strategy": "emulate",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "appliedBy": "shimimports",
       "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
     },
@@ -534,7 +533,7 @@
       "since": "6.2",
       "strategy": "emulate",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "appliedBy": "shimimports",
       "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
     },
@@ -544,7 +543,7 @@
       "since": "6.2",
       "strategy": "emulate",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "appliedBy": "shimimports",
       "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
     },
@@ -554,7 +553,7 @@
       "since": "6.2",
       "strategy": "emulate",
       "kit": "win7fixups",
-      "confidence": "verified",
+      "confidence": "assumed",
       "appliedBy": "shimimports",
       "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
     }

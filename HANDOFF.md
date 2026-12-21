@@ -1087,3 +1087,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   2) `make reroll` 要求先在 `patches/series` 列出新条目才会写出新补丁；
   3) `work prepare` 会把 work/ 重建，**未回写的手工 commit 会丢**——先 reroll/写补丁，再重建。
 - 另外：在同一个 Bash 调用里用 `&` 起后台任务会干扰后续命令（我第一次 `git add` 因此失败）；要后台就用工具的 run_in_background。
+
+**更正（09:0x，同一节点）**：§1az 里「多余前转件来自打包前的 extraFiles 拷贝」这个因果**已被对照实验否定**——去掉它之后三次构建的清单完全一致（7256 文件，四个前转件路径都在），所有门禁仍绿。20-build/0007 因此是**中性**的重复机制清理（仍值得保留），而那些文件是 afterPack 自己放的；「为什么 CI 那份没有它们」仍是开着的真问题，下一步诊断（把 afterPack 的铺放集合写进 reports/）见 `reports/manual/win7-verdict.md` 的「撤回一条因果判断」一节。

@@ -327,6 +327,136 @@
       "strategy": "present",
       "kit": "none",
       "confidence": "verified"
+    },
+    {
+      "name": "SetDefaultDllDirectories",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fallback",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. no-op: the app directory is already first in the search order"
+    },
+    {
+      "name": "GetProcessMitigationPolicy",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. callers check the return value"
+    },
+    {
+      "name": "SetProcessMitigationPolicy",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. CFG-emulation and ACG policies cannot be set on Win7"
+    },
+    {
+      "name": "GetProcessInformation",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. priority / memory-priority hints unavailable"
+    },
+    {
+      "name": "SetProcessInformation",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. priority / memory-priority hints unavailable"
+    },
+    {
+      "name": "SetThreadInformation",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. power-throttling hint unavailable"
+    },
+    {
+      "name": "PrefetchVirtualMemory",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. adimitive only"
+    },
+    {
+      "name": "DiscardVirtualMemory",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fallback",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. no-op: pages stay committed, which is always safe"
+    },
+    {
+      "name": "GetCurrentPackageFullName",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. not a packaged app; returns APPMODEL_ERROR_NO_PACKAGE"
+    },
+    {
+      "name": "GetPackageFamilyName",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. not a packaged app"
+    },
+    {
+      "name": "GetPackagePathByFullName",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. not a packaged app"
+    },
+    {
+      "name": "GetPackagesByPackageFamily",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. no packages; returns ERROR_PACKAGE_NOT_FOUND"
+    },
+    {
+      "name": "GetCurrentThreadStackLimits",
+      "host": "kernel32.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. read StackBase/StackLimit from the TEB via NtQueryInformationThread"
     }
   ],
   "dllsNotOnWin7": [

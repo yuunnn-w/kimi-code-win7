@@ -10,6 +10,15 @@ import { PeFile, flattenImports } from '../lib/pe.mjs';
 import { CONFIG } from '../lib/paths.mjs';
 import { loadWin7Table } from '../lib/win7table.mjs';
 
+async function loadWin7Exports() {
+  try {
+    const { availableVersions, loadExports } = await import('./symbols.mjs');
+    return availableVersions().includes('6.1') ? await loadExports('6.1') : null;
+  } catch {
+    return null;
+  }
+}
+
 /** DLLs present on a clean Windows 7 x64 that a modern binary may legitimately link. */
 const WIN7_SYSTEM_DLLS = new Set([
   'advapi32.dll', 'bcrypt.dll', 'cfgmgr32.dll', 'comctl32.dll', 'comdlg32.dll', 'credui.dll',
@@ -47,6 +56,15 @@ export async function collectImports(dir, tableArg) {
     ...table.apiSetsNotOnWin7.map((s) => s.name.toLowerCase()),
     ...(table.dllsNotOnWin7 ?? []).map((d) => d.name.toLowerCase()),
   ]);
+  // The curated table says what we intend to do about a gap; it is not the definition of a gap.
+  // When the real Windows 7 export dump is available (make vendor), it decides — which is how
+  // 13 kernel32 imports the table had never heard of became visible on hardware.
+  const win7Exports = await loadWin7Exports();
+  const knownHostFor = (name) => {
+    if (!win7Exports) return null;
+    for (const [dll, set] of win7Exports) if (set.has(name)) return dll;
+    return null;
+  };
 
   const files = await walk(dir);
   if (!files.length) fail(`no PE files under ${dir}`);
@@ -54,6 +72,7 @@ export async function collectImports(dir, tableArg) {
   // dependency; flagging those as unknown hides the real gaps.
   const shipped = new Set(files.map((f) => path.basename(f).toLowerCase()));
 
+  const shippedDll = (dll) => shipped.has(String(dll).toLowerCase());
   const perBinary = [];
   const missing = new Map();
   const unknownDlls = new Map();
@@ -77,6 +96,15 @@ export async function collectImports(dir, tableArg) {
       }
       for (const name of names) {
         total += 1;
+        if (win7Exports && !shippedDll(dll)) {
+          const host = knownHostFor(name);
+          if (host) continue;                       // present on Windows 7 (possibly under another host DLL)
+          if (isCrtSet(dll)) { findings.push({ kind: 'needs-crt-floor', dll, name }); continue; }
+          if (byFunction.has(name)) continue;       // already covered by a policy row below
+          findings.push({ kind: 'missing-on-win7', dll, name });
+          record(missing, { name, host: dll, strategy: 'undefined', kit: 'unknown', confidence: 'verified' });
+          continue;
+        }
         const known = byFunction.get(name);
         if (known) {
           if (known.strategy !== 'present') {
@@ -184,7 +212,7 @@ export async function run(argv) {
   for (const m of merged.needsKit.filter((x) => x.strategy !== 'undefined')) {
     log(`    ${m.name.padEnd(34)} ${m.strategy.padEnd(9)} via ${m.host}${m.confidence === 'assumed' ? '   [assumed — confirm on Win7]' : ''}`);
   }
-  log(`  UNHANDLED (no row in config/win7-missing.json): ${merged.unhandled.length}`);
+  log(`  NOT ON WINDOWS 7 and without a policy row: ${merged.unhandled.length}`);
   for (const m of merged.unhandled) log(`    ${m.name.padEnd(34)} via ${m.host}   ← add a table row + an implementation under compat/`);
   log(`  UCRT importers (rebuild with static CRT / VC-LTL5): ${merged.ucrtImporters.length}`);
   for (const f of merged.ucrtImporters) log(`    ${f}`);
@@ -207,7 +235,7 @@ export async function run(argv) {
     for (const w of await emitDefs(plan, path.resolve(argv['--emit-def']))) log(`wrote ${path.basename(w.file)} (${w.names.length} forwarders)`);
   }
   log('report: reports/win7-imports.json');
-  if (merged.unhandled.length && argv['--report-only'] !== true) {
+  if (merged.unhandled.length && !argv['--report-only']) {
     fail(`${merged.unhandled.length} imported symbol(s) have no Win7 resolution — the compat kit is incomplete`);
   }
   return merged;

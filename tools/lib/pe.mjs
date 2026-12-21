@@ -113,6 +113,33 @@ export class PeFile {
     }
     return out;
   }
+
+  /** Delay-loaded imports: same shape as imports(), from the Delay Import directory. */
+  delayImports() {
+    const h = this.ntHeader;
+    if (!h.delayImportRva) return [];
+    const six4 = h.magic === 'PE32+';
+    let dir = this.rvaToOffset(h.delayImportRva);
+    const out = [];
+    for (let guard = 0; guard < 256 && dir + 32 <= this.buf.length; guard += 1, dir += 32) {
+      const nameRva = this.dv.getUint32(dir + 4, true);
+      const moduleRva = this.dv.getUint32(dir + 8, true); // INT (names)
+      const importRva = this.dv.getUint32(dir + 12, true); // IAT
+      if (!nameRva || (!moduleRva && !importRva)) break;
+      const functions = [];
+      const size = six4 ? 8 : 4;
+      for (let t = this.rvaToOffset(moduleRva), k = 0; k < 4096; t += size, k += 1) {
+        const value = six4 ? this.dv.getBigUint64(t, true) : BigInt(this.dv.getUint32(t, true));
+        if (value === 0n) break;
+        const unpickleable = six4 ? (value & 0x8000000000000000n) !== 0n : (value & 0x80000000) !== 0n;
+        if (unpickleable) continue;
+        const at = this.rvaToOffset(Number(value & 0xffffffffn));
+        functions.push({ name: this.cstring(at + 2) });
+      }
+      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), functions, delay: true });
+    }
+    return out;
+  }
 }
 
 export function flattenImports(imports) {

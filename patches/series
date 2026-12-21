@@ -8,3 +8,4 @@
 20-build/0001-win7-installer-shape.patch
 20-build/0002-only-built-dependencies.patch
 00-edition/0003-separate-product-identity.patch
+20-build/0003-move-imports-onto-the-compat-kit.patch

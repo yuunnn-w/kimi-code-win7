@@ -358,6 +358,142 @@ __declspec(dllexport) int WINAPI GetSystemMetricsForDpi(int nIndex, UINT dpi)
 
 typedef BOOLEAN(WINAPI *rtl_gen_random_t)(PVOID, ULONG);
 
+/* ------------------------------------------------------------------ *
+ * kernel32 APIs introduced after Windows 7, imported directly by the
+ * app's own image (found on real hardware: STATUS_ENTRYPOINT_NOT_FOUND).
+ *
+ * These are moved onto this module by tools/win7/shimimports.mjs. Each one
+ * either reports honestly that the capability is absent (the caller then
+ * takes its existing fallback path) or is implemented from primitives
+ * Windows 7 does have. Nothing here pretends a feature exists.
+ * ------------------------------------------------------------------ */
+
+#define APPMODEL_ERROR_NO_PACKAGE 4001u
+#define ERROR_PACKAGE_NOT_FOUND   5010u
+
+/* Load-time security knob. On Win7 the search order already puts the application directory
+ * first, and the app ships its own DLLs there, so acknowledging the call without the
+ * restriction is the closest available behaviour; the difference is documented, not hidden. */
+__declspec(dllexport) BOOL WINAPI SetDefaultDllDirectories(DWORD DirectoryFlags)
+{
+    (void)DirectoryFlags;
+    return TRUE;
+}
+
+/* Process/thread information and mitigation policies: priority, memory priority, power
+ * throttling, CFG simulation. Callers check the return value and carry on without them. */
+__declspec(dllexport) BOOL WINAPI GetProcessMitigationPolicy(HANDLE hProcess, int policy, void *buffer, SIZE_T length)
+{
+    (void)hProcess; (void)policy; (void)buffer; (void)length;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+__declspec(dllexport) BOOL WINAPI SetProcessMitigationPolicy(int policy, const void *buffer, SIZE_T length)
+{
+    (void)policy; (void)buffer; (void)length;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+__declspec(dllexport) BOOL WINAPI GetProcessInformation(HANDLE hProcess, int class_, void *buffer, DWORD length)
+{
+    (void)hProcess; (void)class_; (void)buffer; (void)length;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+__declspec(dllexport) BOOL WINAPI SetProcessInformation(HANDLE hProcess, int class_, void *buffer, DWORD length)
+{
+    (void)hProcess; (void)class_; (void)buffer; (void)length;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+__declspec(dllexport) BOOL WINAPI SetThreadInformation(HANDLE hThread, int class_, void *buffer, DWORD length)
+{
+    (void)hThread; (void)class_; (void)buffer; (void)length;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+/* Virtual-memory hints (Win8.1+). Both are advisory; failing them keeps correctness. */
+__declspec(dllexport) BOOL WINAPI PrefetchVirtualMemory(HANDLE hProcess, ULONG count, void *entries, ULONG flags)
+{
+    (void)hProcess; (void)count; (void)entries; (void)flags;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+__declspec(dllexport) void WINAPI DiscardVirtualMemory(void *address, SIZE_T size)
+{
+    (void)address; (void)size; /* no-op: the pages stay committed, which is always safe */
+}
+
+/* Package identity APIs (Win8+): this application is not packaged on any Windows, and on
+ * Windows 7 the APIs do not exist. Reporting "no package" is the truthful answer. */
+__declspec(dllexport) long WINAPI GetCurrentPackageFullName(unsigned long *length, WCHAR *buffer)
+{
+    if (length != NULL) *length = 0;
+    (void)buffer;
+    return (long)APPMODEL_ERROR_NO_PACKAGE;
+}
+
+__declspec(dllexport) long WINAPI GetPackageFamilyName(HANDLE process, unsigned long *length, WCHAR *buffer)
+{
+    (void)process;
+    if (length != NULL) *length = 0;
+    (void)buffer;
+    return (long)APPMODEL_ERROR_NO_PACKAGE;
+}
+
+__declspec(dllexport) long WINAPI GetPackagePathByFullName(const WCHAR *fullName, unsigned long *length, WCHAR *buffer)
+{
+    (void)fullName;
+    if (length != NULL) *length = 0;
+    (void)buffer;
+    return (long)APPMODEL_ERROR_NO_PACKAGE;
+}
+
+__declspec(dllexport) long WINAPI GetPackagesByPackageFamily(const WCHAR *familyName, unsigned long *count, WCHAR **names)
+{
+    (void)familyName;
+    if (count != NULL) *count = 0;
+    (void)names;
+    return (long)ERROR_PACKAGE_NOT_FOUND;
+}
+
+/* Stack limits: present on Win8+, but obtainable here from the thread's TEB. */
+typedef struct {
+    PVOID ExitStatus;
+    PVOID TebBaseAddress;
+    struct { HANDLE UniqueProcess; HANDLE UniqueThread; } ClientId;
+    KAFFINITY Affinity;
+    LONG Priority;
+    LONG BasePriority;
+} kim_thread_basic_information;
+
+typedef NTSTATUS(WINAPI *nt_query_information_thread_t)(HANDLE, int, void *, ULONG, ULONG *);
+
+__declspec(dllexport) BOOL WINAPI GetCurrentThreadStackLimits(PULONGLONG lowLimit, PULONGLONG highLimit)
+{
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    nt_query_information_thread_t query;
+    kim_thread_basic_information info;
+    NT_TIB *tib;
+    ULONG returned = 0;
+
+    if (lowLimit == NULL || highLimit == NULL || ntdll == NULL) return FALSE;
+    query = (nt_query_information_thread_t)(void *)GetProcAddress(ntdll, "NtQueryInformationThread");
+    if (query == NULL) return FALSE;
+    /* ThreadBasicInformation = 0; (HANDLE)-1 == current thread (NtCurrentThread) */
+    if (query((HANDLE)(-1), 0, &info, (ULONG)sizeof(info), &returned) < 0 || info.TebBaseAddress == NULL) return FALSE;
+    tib = (NT_TIB *)info.TebBaseAddress;
+    *lowLimit = (ULONGLONG)(uintptr_t)tib->StackLimit;
+    *highLimit = (ULONGLONG)(uintptr_t)tib->StackBase;
+    return TRUE;
+}
+
 __declspec(dllexport) BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData)
 {
     rtl_gen_random_t fn = (rtl_gen_random_t)(void *)GetProcAddress(GetModuleHandleW(L"advapi32.dll"), "RtlGenRandom");

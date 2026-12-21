@@ -1,0 +1,44 @@
+From ca11e8f9bd175a60921ab6a8d74992a3242f667a Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Mon, 21 Dec 2026 23:18:52 +0800
+Subject: [PATCH 7/7] 20-build/0003: move unresolvable imports onto the compat
+ kit
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+The real-machine test separated two different failures. After lowering the image
+floor, the app still refused with STATUS_ENTRYPOINT_NOT_FOUND: the main
+executable statically imports 13 kernel32 functions Windows 7 does not export
+(package APIs, mitigation/process/thread information, virtual-memory hints,
+SetDefaultDllDirectories). No app-directory DLL can satisfy an import that is
+attributed to kernel32, and in-place name substitution only works when an
+equivalent name exists in the same module.
+
+So the packaged image is edited: those thunks move to a descriptor for
+win7fixups.dll, which implements all 13. The change is one line here because
+the mechanism lives in tools/win7/shimimports.mjs, which re-parses the image
+after writing and fails the build if the result does not match the plan.
+
+Upstream: not-required
+Topic: 20-build
+Risk: medium
+Anchors: apps/desktop/electron-builder.config.cjs#prepareImagesForWindows7
+Verified: 2026-12-21 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 46c163f..6313398 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -114,7 +114,8 @@ async function prepareImagesForWindows7(context) {
+   const load = async (name) => import(pathToFileURL(require('node:path').join(root, 'tools/win7', name)).href);
+   const floors = await (await load('subsystem.mjs')).run({ _: ['set'], '--dir': context.appOutDir, '--floor': '6.1' });
+   const imports = await (await load('relink.mjs')).run({ '--dir': context.appOutDir });
+-  console.log(`[afterPack] win7 images: ${floors.changed} subsystem floor(s) lowered, ${imports.changes} import(s) retargeted`);
++  const moved = await (await load('shimimports.mjs')).run({ _: [], '--dir': context.appOutDir });
++  console.log(`[afterPack] win7 images: ${floors.changed} floor(s) lowered, ${imports.changes} import(s) retargeted, ${moved.changed} import(s) moved to the kit`);
+ }
+ 
+ const LINUX_METAINFO_TEMPLATE = 'com.kimi.code.desktop.metainfo.xml';

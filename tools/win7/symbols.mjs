@@ -48,8 +48,11 @@ export async function loadExports(version) {
     }
     if (current === null) continue;
     const eq = trimmed.indexOf('=');
-    const name = eq === -1 ? trimmed : trimmed.slice(eq + 1);
+    if (eq === -1) continue;
+    const ord = trimmed.slice(0, eq);
+    const name = trimmed.slice(eq + 1);
     if (name) byDll.get(current).add(name);
+    if (/^\d+$/.test(ord)) byDll.get(current).add(`#${ord}`);   // ordinal imports, as the PE reader names them
   }
   return byDll;
 }

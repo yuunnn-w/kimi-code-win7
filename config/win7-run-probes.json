@@ -6,7 +6,8 @@
     "STATUS_ACCESS_VIOLATION...) are what a moved ImportAddressTable produces.",
     "probe: 'exec' must print `expect` on stdout; 'alive' must still be running after `waitMs`",
     "(a GUI process has nothing to print) and is then killed.",
-    "OpenConsole (the ConPTY host) is not probed: launched by itself it either fails to load or segfaults depending on the console handles it inherits, so a standalone run says nothing about the product. Windows 7 has no ConPTY at all - the terminal path there is winpty-agent, which is probed below."
+    "OpenConsole (the ConPTY host) is not probed: launched by itself it either fails to load or segfaults depending on the console handles it inherits, so a standalone run says nothing about the product. Windows 7 has no ConPTY at all - the terminal path there is winpty-agent, which is probed below.",
+    "A probe may set env (ELECTRON_RUN_AS_NODE=1 runs the packaged Electron as node: that is how the .node addons can be loaded and used, not just inspected)."
   ],
   "probes": [
     {
@@ -31,6 +32,19 @@
         "--version"
       ],
       "expect": "winpty version"
+    },
+    {
+      "image": "KimiCodeCommunity.exe",
+      "probe": "exec",
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1"
+      },
+      "args": [
+        "-e",
+        "const path=require('path');const r=require(path.join(path.dirname(process.execPath),'resources/app.asar.unpacked/node_modules/node-pty'));try{const t=r.spawn(process.env.ComSpec||'cmd.exe',['/c','echo KIMI_PT_PROBE']);let o='';t.onData(d=>{o+=d;if(o.includes('KIMI_PT_PROBE')){console.log('PTY_OK');process.exit(0);}});setTimeout(()=>{console.log('PTY_TIMEOUT');process.exit(1);},9000);}catch(e){console.log('PTY_FAIL '+e.message);process.exit(2);}"
+      ],
+      "expect": "PTY_OK",
+      "why": "loads the shipped node-pty addon inside the shipped runtime and runs a real pty: this is the terminal capability, not a --version banner. On Windows 7 this exercises the winpty path (ConPTY does not exist there); on the build host it exercises whichever backend that OS picks. Resolved from process.execPath so the probe still runs from a neutral cwd."
     }
   ]
 }

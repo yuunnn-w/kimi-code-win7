@@ -13,7 +13,8 @@
 2. 替换后的 v0.1.0 资产 = 这次完整通过全部门禁的构建：`148,628,423` 字节，
    `sha256 cee31089015c832814b6e6400466ca4c6a9b87fc92159a632646f817edfa07e8`。同一构建在构建主机上：
    `win7 imports` 未覆盖 0、`win7 depends` 0 failing、`win7 graph` 对 `KimiCodeCommunity.exe` 与
-   `resources/windows-bash/usr/bin/bash.exe` 两条链 0 unresolved、`win7 runcheck` 3/3、
+   `resources/windows-bash/usr/bin/bash.exe` 两条链 0 unresolved、`win7 runcheck`（现在多一条真实 pty 探针：
+   用包内 exe 以 `ELECTRON_RUN_AS_NODE=1` 加载包内 node-pty 并 spawn 出 `PTY_OK` —— 在发布物里测终端能力本身）、
    `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
 3. CI 的 app job 之前红在 `win7 depends`：根因是 `vendor fetch` 用宿主的 `Expand-Archive`，它报错却退出 0，
    于是「成功」但什么都没解压。现在 `.zip` 由本仓库自己的读取器解压，钉住的路径取不出来就失败。

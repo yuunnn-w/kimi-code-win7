@@ -20,6 +20,7 @@ if /i "%~1"=="fingerprint" goto fingerprint
 if /i "%~1"=="collect" goto collect
 if /i "%~1"=="events" goto events
 if /i "%~1"=="shell" goto shell
+if /i "%~1"=="terminal" goto terminal
 if /i "%~1"=="cleanup" goto cleanup
 goto usage
 
@@ -121,6 +122,21 @@ for %%t in (ls grep sed tar which cygpath cat) do (
 )
 exit /b 0
 
+:terminal
+echo == [terminal] the shipped node-pty addon, inside the shipped runtime ==
+REM This is the terminal capability itself. On Windows 7 the apps path is node-pty -> winpty
+REM (ConPTY does not exist there). Running it through the packaged executable with
+REM ELECTRON_RUN_AS_NODE=1 loads the .node addon with the ABI it will really have, from the path
+REM the app will really use. A zero exit means a pty was spawned and read.
+set ELECTRON_RUN_AS_NODE=1
+"%INSTALLDIR%\KimiCodeCommunity.exe" -e "const p=require('path');try{const r=require(p.join(p.dirname(process.execPath),'resources/app.asar.unpacked/node_modules/node-pty'));const t=r.spawn(process.env.ComSpec||'cmd.exe',['/c','echo KIMI_PT_PROBE']);let o='';t.onData(function(d){o+=d;if(o.indexOf('KIMI_PT_PROBE')>=0){console.log('TERM_OK');process.exit(0);}});setTimeout(function(){console.log('TERM_TIMEOUT');process.exit(1);},15000);}catch(e){console.log('TERM_FAIL '+e.message);process.exit(2);}"
+set EC=%ERRORLEVEL%
+set ELECTRON_RUN_AS_NODE=
+echo terminal probe exit=%EC% (0 = a pty really ran)
+echo -- the winpty backend Windows 7 has to fall back to --
+"%INSTALLDIR%\resources\app.asar.unpacked\node_modules\node-pty\prebuilds\win32-x64\winpty-agent.exe" --version 2>&1
+exit /b 0
+
 :collect
 echo == [collect] crash evidence ==
 if not exist "%ROOT%dumps" (echo no LocalDumps folder - the app did not crash, or WER did not write)
@@ -144,7 +160,7 @@ echo done
 goto end
 
 :usage
-echo usage: probe.cmd snapshot | shell ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
+echo usage: probe.cmd snapshot | shell ^| terminal ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
 exit /b 1
 
 :end

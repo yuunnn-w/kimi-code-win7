@@ -188,7 +188,11 @@ Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须�
   从自己的目录启动会 **STATUS_DLL_NOT_FOUND**：它需要的一份 DLL 只在应用根目录。把那批根目录 DLL
   （d3dcompiler_47 / ffmpeg / libEGL / libGLESv2 之一）复制到它旁边后它能正常启动。
 - 为什么这不阻塞 Windows 7：Win7 没有 ConPTY，终端走的是 winpty 路径；
-  `winpty-agent.exe --version` 现在是 runcheck 的探针之一（3/3 通过，含它）。
+  `winpty-agent.exe --version` 是 runcheck 的探针之一。更强的那条也是：**用包内可执行文件以
+  `ELECTRON_RUN_AS_NODE=1` 加载包内的 node-pty，并真的 spawn 一个 pty 读到输出（`PTY_OK`）** ——
+  这才是在发布物里测「终端能力」，而不是测一个 `--version` 横幅；`.node` addon 用的 ABI、解析路径
+  都和应用运行时一致。真机侧同一个动作在 `tests/smoke/win7/probe.cmd` 的 `terminal` 步骤里
+  （`make win7-hostprobe` 会跑；批处理写法已在构建主机上用同样的引号干跑过，只差目标机没开机）。
 - 为什么仍然记下来：这说明上游包里的 ConPTY 辅助程序在任何 Windows 上都可能起不来，
   属于上游打包问题；要把它纳入门禁，必须先修打包（把需要的 DLL 放到它旁边），否则只会得到一个恒红的探针。
 

@@ -55,7 +55,9 @@ async function probe(image, spec, dir, timeoutMs) {
   // the cwd too - inheriting the app's own directory would hide a kit that is not staged next to the
   // executable, which is exactly the failure that matters on the target system.
   const cwd = spec.cwd === 'app' ? dir : os.tmpdir();
-  const child = spawn(bin, spec.args ?? [], { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  // spec.env is for probes that need the runtime in a different mode (ELECTRON_RUN_AS_NODE runs the
+  // shipped Electron as node, which is the only way to load the shipped .node addons and ask them to work).
+  const child = spawn(bin, spec.args ?? [], { cwd, env: { ...process.env, ...(spec.env ?? {}) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', () => {});

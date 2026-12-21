@@ -89,6 +89,9 @@ export async function collectImports(dir, tableArg) {
     const flat = flattenImports(pe.imports());
     const findings = [];
     for (const [dll, names] of flat) {
+      // Anything the package ships itself is satisfied by construction: the kit and the forwarder
+      // DLLs sit next to the exe, and kit build has already proved their exports exist.
+      if (shipped.has(dll)) continue;
       const knownAbsent = absentSets.has(dll) || absentSets.has(`${dll}.dll`);
       if (!isApiSet(dll) && !knownAbsent && !shipped.has(dll) && !WIN7_SYSTEM_DLLS.has(dll) && !isCrtSet(dll)) {
         unknownDlls.set(dll, (unknownDlls.get(dll) ?? 0) + 1);

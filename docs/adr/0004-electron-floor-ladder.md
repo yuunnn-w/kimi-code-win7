@@ -1,6 +1,8 @@
 # ADR-0004: Electron 版本下限的判定阶梯
 
-状态：待定（需要真机验证；本 ADR 先固定判定顺序，不猜结论）
+状态：第 1 档已在真机上试到极限（2026-12-21）。结论与证据见 `reports/manual/win7-verdict.md`：
+安装包、兼容层、前转件与导入重写全部成立，但 Electron 45（Chromium 14x）在 Windows 7 上
+`0xC0000005` 崩溃在 Chromium 原生启动路径里。下一步进入第 3 档（`electron@22`，最后官方支持 Win7 的运行时）。
 
 ## 背景
 

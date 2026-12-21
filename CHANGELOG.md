@@ -12,6 +12,9 @@
 
 ### 新增
 
+- 真机暴露的两个「非 API」问题已解决：PE 头部的子系统下限（Electron 45 记录 10.0，Win7 直接拒绝加载，
+  `tools/win7/subsystem.mjs` 降到 6.1）与主程序对 13 个 Win7 不存在的 kernel32 函数的静态导入
+  （`tools/win7/shimimports.mjs` 做导入描述符拆分，把它们移到 `win7fixups.dll`，并在 C 里实现）。
 - 许可证：**MITNC-1.0（MIT + NO CLAUDE）** —— MIT 式条款对所有人开放，Anthropic, PBC 及其关联方、
   人员、爬虫与训练/评测管线不获得任何权利；上游代码仍按其自身 MIT 许可，范围写清在
   `LICENSE`、`README`、`SECURITY.md`。

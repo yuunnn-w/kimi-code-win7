@@ -231,8 +231,9 @@ node-pty/bin/win32-x64-150/node-pty.node            ← 按 Node ABI 版本号�
 
 只在本地：`api-ms-win-core-synch-l1-2-0.dll`、`bcryptprimitives.dll`（根目录与 `resources/windows-bash/usr/bin/` 各一份）、
 `resources/default_app.asar`、`version`。前两者是我们生成的整-DLL 前转件；**它们为什么只在本地出现，这次没查到原因**
-——我用一次性脚本去扫「谁 import 了这两个模块名」，脚本用错了 PE 读取 API，异常被 catch 吞掉，
-所以那次「没找到 import 者」的输出**不算证据**，不写进结论。要查就用 `win7 imports`/`symbols` 这类正式工具，别用临时脚本。
+——那次「没找到 import 者」的输出**不算证据**，不写进结论。（我又查了正式的 `reports/win7-imports.json`：它的
+`absentDlls` 只是「Win7 缺少的模块名」清单，不带**哪个二进制**引用了它们的归属信息，所以「谁引用」这个问题仍然开着；
+要答它需要给 `win7 imports` 加按二进制归因的输出，而不是用临时脚本凑。）
 
 内容不同的 19 项主要是 renderer chunk 的哈希名与其引用（同尺寸）、以及几个 native 二进制的 PE 时间戳。
 

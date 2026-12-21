@@ -53,6 +53,15 @@ make reroll               # 回写 patches/
 make work && make check   # 重新从干净状态验证
 ```
 
+三条会踩到的坑（都是实际踩过的）：
+
+- **先登记再生成**：`make reroll` 写的补丁数量必须等于 `patches/series` 的条目数。要新增一条补丁，先把文件名写进
+  `patches/series`（放末尾或按锚点需要的位置），再 reroll——否则它只会报错并拒绝写出。
+- **`git -C work commit` 需要 `--no-verify`**：上游的 husky 预提交钩子跑 `scripts/check-comments.mjs`（禁止 JS/TS 注释），
+  会把我们必要的说明判为违规；而正常应用补丁走 `git am`，不触发钩子。也就是说这条不对称只影响手工提交。
+- **别把没回写的改动留在 `work/` 里**：`work prepare` / `make work` 会重建 `work/`，未变成补丁文件的提交会丢。
+  顺序必须是：改 → 在 work/ 里 commit → reroll（或 `git -C work format-patch -1 HEAD` 写出该条文件）→ 再 `make work`。
+
 ## 三态验证
 
 `make patch-verify`（`bump` 会先跑它）对每条补丁单独试用于候选 ref，并分类：

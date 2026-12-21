@@ -1,0 +1,156 @@
+# 交接文档（handoff）— 2026-12-22
+
+给下一轮会话用：这里记录**已验证的事实**、**当前未完成项**（含精确落点）、以及**踩过一次的坑**。
+所有结论都以工具输出或真机测量为准；文档里凡是「待办」都不应被当成「已完成」。
+
+---
+
+## 0. 项目定位与硬约束
+
+- 上游：<https://github.com/MoonshotAI/kimi-code>，当前 pin `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`（commit `9d2c7eaff94cf2a22d519b87e862a2412cb59c0e`）。
+- 产物 = 上游 desktop 的**社区版**（去商业化，BYOK-only）+ **Windows 7 SP1 x64 支持**，兼容层内置在安装包里，
+  不要求用户安装任何东西（不装 VxKex、不装 VC 运行库），不出现「装 X 才有完整功能」的提示。
+- **不降版本**（用户明确要求，理由已写进 `docs/adr/0005`、`docs/architecture.md`）：
+  模型在新版本的使用分布上训练，降版本会让 agent 写出「新版本对、旧版本错」的代码 —— 这是能力问题不是稳定性问题。
+  差异一律由我们吸收（PE 修补 / 内置兼容层 / 能力门控），吸收不了就**从上游源码构建**。
+- 许可证：**MITNC-1.0（MIT + NO CLAUDE）**，`LICENSE` 逐字采用、只改版权行；`package.json` = `SEE LICENSE IN LICENSE`；
+  自有源文件带 `SPDX-License-Identifier: LicenseRef-MITNC-1.0`。上游代码仍按其自身 MIT（不提交进本仓库）。
+- 已发布：仓库 <https://github.com/yuunnn-w/kimi-code-win7>（public），tag `v0.1.0`，
+  Release（prerelease）带安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`。
+  **注意**：该资产是 23:10 那次构建的产物，之后 `shimimports` 的尺寸修复与 `GetAddrInfoExW` 的更正**没有进这个包** → 需要重建并重传。
+
+---
+
+## 1. 真机（Win7）实测到的事实
+
+机器：`azusa@192.168.0.107:22`（key 认证，无密码），`Windows 6.1.7601 AMD64`，D 盘有空间；
+测试目录 `D:\Code\kimi-code-win7`（`probe.cmd` + `kit/`：`win7fixups.dll`、`api-ms-win-core-synch-l1-2-0.dll`、
+`bcryptprimitives.dll`、`kit-smoke.exe`、`win7-exitcode.exe`）。**当前用户已关机**；下次开机后可继续用
+`node tools/cli.mjs win7 hostprobe …` 驱动，或用 `win7 depends`（YY.Depends.Analyzer，已在本机 `vendor/yy-thunks/`）离线分析。
+
+已通过的：
+- NSIS 安装包在 Win7 静默安装成功（`/S`，装到 `%LOCALAPPDATA%\Programs\KimiCodeCommunity\`），三个兼容层 DLL 与 exe 同目录。
+- **兼容层机制在 Win7 成立**：`kit-smoke` 在真机 PASS —— 按路径加载 `api-ms-win-core-synch-l1-2-0.dll` → 转发进
+  `win7fixups.dll`；我们实现的 `WaitOnAddress` 超时/唤醒语义与单调时钟正确。这是整套设计的核心假设，已被证明。
+- 内置 shell 的 `ls / grep / sed / tar / which / cygpath / cat` 在 Win7 可用。
+- 加载类问题已解决：
+  - `ERROR_BAD_EXE_FORMAT (193)` 的真因是 **PE 头记录子系统下限 10.0** → `tools/win7/subsystem.mjs` 把包内 16 个镜像降到 6.1 → 193 消失。
+  - `STATUS_ENTRYPOINT_NOT_FOUND (139)`：主程序静态导入 13 个 Win7 不存在的 kernel32 函数 → `tools/win7/shimimports.mjs`
+    把导入描述符拆到 `win7fixups.dll` 并实现 → 主程序链上 0 unresolved。
+- 门禁：`win7 imports`（251 镜像）0 未覆盖；`win7 depends`（YY.Depends.Analyzer /Target:6.1.7600）253 二进制 **0 failing**；
+  `win7 graph` 对 `KimiCodeCommunity.exe` 与 `resources/windows-bash/usr/bin/bash.exe` 均 **0 unresolved**（最后一次完整构建）。
+
+未通过的（诚实状态）：
+- **`bash.exe` / `sh.exe` 在 Win7 上 `0xC0000005`**（能加载、进入 msys 自身启动后崩溃）。注意链上是干净的，
+  所以这是**运行时行为**问题：msys2-runtime 3.6.x 的 bash 依赖 Win8+ 的行为，不只是导入。
+  试过把 runtime 降到 3.3.6（它不导入 Win8+ 函数），结果 `bash.exe`（5.3.20，按 3.6.x 导出编译）反过来缺符号 → 印证了「不能降版本」。
+  → 按不妥协方针，下一步是**从上游源码构建 msys2-runtime**（configure 支持指定 Windows 目标版本），或明确记录该组件需要源码补丁集。
+- **应用 `0xC0000005`**：Chromium 14x 自身不支持 Win7，崩在原生启动路径（我们的 JS、`--enable-logging`、
+  `%APPDATA%\KimiCodeCommunity` 都没跑到）。需要先把它变成可定位的数据（crash dump / 崩溃模块），再决定
+  「给 Electron/Chromium 打源码补丁」的预算（Supermium 量级）。ADR-0004 的第 3 档（electron@22）已被「不降版本」否决，
+  只作为兜底记录。
+
+---
+
+## 2. 未完成项（按顺序，含精确落点）
+
+1. **让包内的 shell 运行时补齐缺失模块**（`msys-z.dll`、`msys-zstd-1.dll`，`dumper.exe` 需要；任何 Windows 上都缺）。
+   已做：`tools/windows-bash/deps.mjs`（从 msys2 索引解析包、校验 sha256、解压、staged，并把版本+hash 写进
+   `vendor/manifest.json`；已固定 `zlib=1.4-1`、`libzstd=1.6.0-1`），`config/windows-bash-win7.json` 里新增
+   `missingModules: ["msys-z.dll","msys-zstd-1.dll"]`。
+   **没做（下一次从这里接上）**：把它接进 `afterPack`。原因：上游 `predist:prebuilt-renderer` 会按 lock 重新生成
+   `resources-stage/windows-bash`，**任何更早的 staging 都会被丢掉**，所以只能在 afterPack（作用于
+   `context.appOutDir/resources/windows-bash`）里补。
+   失败的那次编辑用的是这个 anchor（注意必须带 `.run(...)` 整行才会匹配）：
+   `  const floors = await (await load('subsystem.mjs')).run({ _: ['set'], '--dir': context.appOutDir, '--floor': '6.1' });`
+   在它之前插入两行：加载 `../windows-bash/deps.mjs`（相对 `root/tools`，需要一个新的 `load2` 助手，
+   现有 `load` 只拼 `tools/win7`），调用 `run({ '--runtime': path.join(context.appOutDir,'resources','windows-bash'), '--modules': (cfg.missingModules ?? []).join(',') })`。
+   然后：`git -C work` 里作为**新的一条补丁**追加（`20-build/0004-stage-shell-modules-upstream-omits.patch`，series 末尾，
+   不要用 fixup/rebase —— 那条路径在这个 stack 上会撞 anchor，见 §4）。
+2. `win7 graph` 的覆盖补强：把「来自随包模块的导入必须存在于该模块导出表」这条也用于 **`depends`/`imports` 报告的 6 项**
+   （它们其实由缺失模块引起，第 1 项做完应归零）。
+3. 真机复测顺序（下次开机）：
+   `node tools/cli.mjs windows-bash deps` 已在包里 → `make win7-hostprobe`（`push` → `run --step install` → `run --step shell` →
+   `run --step start` → `win7-exitcode`）→ 记录到 `reports/manual/`。
+4. Electron 侧：把崩溃定位（LocalDumps/WER 或 `--crash-reporter-directory`），再评估源码补丁路线；
+   在此之前 release 必须写明「应用未能在 Win7 运行」。
+5. 去商业化剩余 5 面接线（`account-oauth`、`telemetry`、`feedback-survey`、`business-membership`、
+   `auto-update-channel`、`remote-control`）：清单里状态是 `declared`，机制与落点在
+   `docs/decommercialization.md`（优先做 alias；`commercial-branding` 已 `implemented`）。
+6. 发布一致性：完成 1–3 后重建包 → 替换 Release 资产 → 重跑 `node tools/cli.mjs release prepare --version 0.1.0`
+   （它会自动嵌入 `reports/manual/win7-verdict.md`）→ 移动 tag `v0.1.0` 到当时的 main HEAD。
+
+---
+
+## 3. 工具与机制（已可用，别重造）
+
+- `upstream.json` + `.cache/upstream.git`（浅取，ref 映射到 `refs/cm-pin/*`）；`work/` 是一次性生成的
+  pin + `overlay/`（一个「companion: add overlay packages」提交）+ `patches/series`（`git am --3way`）。
+- `patch verify` 三态分级；`patch lint` 契约（topic 目录、`<topic>/<NNNN>:` subject、
+  `Upstream/Topic/Risk/Verified/Anchors` trailer、>120 行警告 / >400 行拒绝、禁止 patch 创建 `companion/` 文件）；
+  `patch reroll` 从 work 提交回写 patch 文件（按 series 顺序校验，只比 `<topic>/<NNNN>-` 前缀）。
+- 当前 series（7 条，`make check` 全绿）：
+  `00-edition/0001`（注册 companion 工作区包 + desktop devDeps）、`00-edition/0002`（tsdown/vite 挂插件）、
+  `10-win7/0001`（主进程应用 Win7 降级计划）、`20-build/0001`（x64 + extraFiles 带 kit + afterPack 三件事）、
+  `20-build/0002`（pnpm `onlyBuiltDependencies`）、`00-edition/0003`（产品身份彻底分开）、
+  `20-build/0003`（把无法解析的导入移到 kit）。
+- 别名/特性：`overlay/companion/{edition,build,win7}`；`companion/build` 插件负责 define 注入（`__KIMI_EDITION__`、
+  `__KIMI_WIN7__`）与**按解析后绝对路径**做整模块替换，并写出 `dist/edition-applied.json` 作为**生效证明**；
+  `make stub-check` 校验 stub 导出面（当前 5/5、17/17），`make check-bundle` 要求每条 alias 都在证明里出现。
+- 身份彻底分开：`KimiCodeCommunity`（exe/userData/AppUserModelID/NSIS GUID）、`~/.kimi-code-community`
+  （走上游自带的 `KIMI_CODE_HOME` 接缝）、`kimi-code-community://`；不做隐式迁移（要配置就复制 config.toml）。
+- PE 工具：`tools/lib/pe.mjs`（导入、导出、delay-import、节表）、`win7 subsystem`（读/降子系统下限）、
+  `win7 relink`（同模块内改名）、`win7 shimimports`（描述符拆分；节内空余不足时**追加新节**，并已按真实用量
+  写 `SizeOfRawData`——之前写谎导致真机 `0xC000007B`）、`win7 graph`（沿加载链解析每个符号，系统模块查 6.1 导出表，
+  随包模块查其导出表）、`win7 symbols`（把 API 表对照真实 6.1/6.2/10.0 导出表，矛盾即失败）、`win7 inspect`。
+- 真机驱动：`tools/win7/hostprobe.mjs` + `tests/smoke/win7/probe.cmd`（步骤：snapshot/install/kit/shell/start/launch/
+  fingerprint/events/collect/cleanup），报告写 `reports/manual/win7-hostprobe-*.md`。
+  `compat/tests/win7-exitcode.c`（取退出码，GUI 程序加载失败时唯一可靠手段）、`compat/tests/kit-smoke.c`。
+- 构建配方是数据：`config/build.json`（`install / app / typecheck / kit / package / dist`），`tools/build/run.mjs`
+  注入 `KIMI_WIN7_TARGET/KIMI_WIN7_ROOT/KIMI_WIN7_KIT_DIR/KIMI_CM_VERSION/KIMI_UPSTREAM_VERSION`。
+- CI：`ci.yml`（push/PR：series 构建、check、工具测试、kit+自检+smoke；app job 需 commit 里带 `[build-app]`）；
+  `upstream-sync.yml`（只在有新上游 tag 时跑；上次失败且 HEAD 未变则跳过；通过就开 bump PR）。
+  两条规则在 `tools/ci/upstream-gate.mjs`，且已有单测（`decide()` 是纯函数）。**main 当前 CI 为绿**。
+
+---
+
+## 4. 踩过的坑（不要再踩）
+
+1. **shell/工具里别用反斜杠转义**：`python - <<PY` 或 `node -e` 里写 `\\/g`、`\\u0000`、`\n` 多次被吞掉，
+   产生过 `replace(/\/g`、`split(/\r? /)`、NUL 字节等坏代码。改法：用 Edit 工具改具体行，或用
+   `node -e` 里的 `String.raw` / 单独的 .mjs 脚本文件。
+2. Git-Bash 会把命令里的 `nul` 改写成 `/dev/null` → 远端 cmd 批处理里凡是用 `2>nul` 的地方必须写进**文件**再上传，
+   不要在 `ssh '…'` 内联。（曾让 `wevtutil`、`findstr` 全部报「找不到路径」。）
+3. `tests/smoke/win7/probe.cmd` 必须是 **CRLF**，否则 cmd.exe 找不到 label（`:count` 之类）。`.gitattributes` 里已加
+   `*.cmd text eol=crlf`。批处理里避免在 `()` 块中用 label、避免 `timeout /t`（SSH 无控制台会立即退出），用
+   `ping -n N 127.0.0.1 >nul` 代替。
+4. `git -C work` 与 `cd ..` 混用容易错位：一律用绝对/明确路径（`git -C work …`），别依赖 `cd ../..`。
+5. **别用 `git rebase --autosquash` 去改这个 stack 的中段**：`00-edition/0003` 与 `20-build/0001` 共享
+   `electron-builder.config.cjs` 的锚点，fixup 会把后面补丁的内容带上前移 → 冲突。可行做法：把新改动作为
+   **series 末尾的新补丁**（一次 `git commit` + 追加一行 series + `patch reroll`）。
+6. 改 `overlay/` 之后不要靠手动 `cp` 到 `work/`：要么整树 `make work` 重建（会清 node_modules，重装约 1 分钟），
+   要么明确同步并说明；`work/companion` 里遗留的未提交改动会挡住 rebase。
+7. `pnpm-lock.yaml` 在 `work/` 里会被 install 改写（我们加了 workspace 包）→ rebase/commit 前先
+   `git checkout -- pnpm-lock.yaml`；可复现的依赖图快照在 `vendor/lockfile/win7-pnpm-lock.yaml`
+   （`make lockfile-save/use`）。
+8. 扫描器要区分三件事：**covered**（有策略行、需要 kit 在场）、**uncovered**（缺行）、**缺失模块**（该 DLL 根本没打进包）。
+   之前把 covered 直接不算，报成「0 需要兼容层」，误导过一次。
+9. 改 `config/win7-missing.json` 后必须跑 `make kit`（它校验每条 `kit=win7fixups` 的行在 C 里真有实现）与
+   `make win7 symbols`（对照真实导出表）。后者已纠正我们 4 处版本下限的错误说法，包括
+   `GetAddrInfoExW` 其实 Win7 就有（当时差点让 kit 遮蔽系统 API）。
+10. 主机上没有 pnpm/`corepack`；已用 `npm i -g pnpm@10.33.0`。构建需要 VS Build Tools（`GYP_MSVS_VERSION=2022`
+    已写进配方，但本机装的是 VS 18 → `node-pty` 重建报 MSB8040，上游 postinstall 会回退到它的 prebuild）。
+    MinGW 在 `C:\Program Files\w64devkit/bin`；`7z` 对 zstd 不可靠，解压 msys2 包用
+    `C:\Windows\System32\tar.exe`（GNU tar 不接受 `D:\` 路径）。
+
+---
+
+## 5. 完成判据（goal）自查
+
+| 判据 | 状态 |
+| --- | --- |
+| (1) `win7 graph` 对安装包与内置 shell 无未解析项 | 已达成（0 unresolved ×2 链）；但因第 2 节 §1 未完成，`win7 imports` 仍报 6 个「缺失模块」类条目 → 复现一次干净构建后应归零 |
+| (2) 真机 shell 通过（bash 版本 + SHELL_OK） | **未达成**：bash.exe 0xC0000005（运行时行为，需要源码构建路线） |
+| (3) 真机应用可启动并写日志 / 崩溃点定位 | **未达成**：0xC0000005，且尚未定位到模块；需要先取 crash dump |
+| (4) `make check`、`node --test`、CI 全绿；release 只声明已验证事实 | 本地 check 7/7、tests 10/10、CI 绿；release 正文已含真机结论与「未验证」列表，但**资产是旧构建**，需替换 |
+| (5) 文档与工具一致，不把待办写成完成 | 目前一致（`declared`/`implemented` 有证据校验）；本节 2 与 §1 的措辞已按测量结果写 |

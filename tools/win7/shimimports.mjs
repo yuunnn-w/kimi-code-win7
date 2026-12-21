@@ -103,11 +103,14 @@ export async function shimImage(file, shims) {
   const outDescs = descriptors.map((d) => ({ dll: d.dll, thunks: d.keep ?? d.thunks }));
   for (const [target, thunks] of byTarget) outDescs.push({ dll: `${String(target).toLowerCase()}.dll`, thunks });
 
+  // Every block we lay out is padded up to ALIGN; leaving that out under-counted the space for
+  // images with hundreds of imported names, and the write ran off the end of the scratch buffer.
+  const block = (size) => alignUp(size, ALIGN);
   const needed =
-    outDescs.length * 20 + 20 +
-    outDescs.reduce((n, d) => n + 2 * ((d.thunks.length + 1) * tsize), 0) +
-    [...byTarget.keys()].reduce((n, t) => n + t.length + 5, 0) +
-    256;
+    block(outDescs.length * 20 + 20) +
+    outDescs.reduce((n, d) => n + 2 * block((d.thunks.length + 1) * tsize), 0) +
+    [...byTarget.keys()].reduce((n, t) => n + block(t.length + 5), 0) +
+    1024;
 
   // --- choose placement ------------------------------------------------------------------------
   let regionEnd = pe.rvaToOffset(importRva) + descriptors.length * 20 + 20;
@@ -121,12 +124,16 @@ export async function shimImage(file, shims) {
 
   let startAt = alignUp(regionEnd, ALIGN);
   let rvaOf;
+  let placedHeader = -1;
+  let placedVa = 0;
   if (startAt + needed <= own.raw + own.rawSize) {
     rvaOf = (fileOffset) => own.va + (fileOffset - own.raw);
   } else {
-    const placed = appendSection(buf, ho, alignUp(needed, 16));
+    const placed = appendSection(buf, ho, alignUp(needed * 2 + 4096, 16));
     if (!placed) return { file, changed: 0, reason: `no room in ${own.name} (need ${needed}) and no header space for a new section` };
     startAt = placed.raw;
+    placedHeader = placed.headerOffset;
+    placedVa = placed.va;
     rvaOf = (fileOffset) => placed.va + (fileOffset - placed.raw);
   }
 
@@ -136,7 +143,7 @@ export async function shimImage(file, shims) {
   const scratchStart = startAt;
   let cursor = scratchStart;
   const alloc = (size) => { const at = cursor; cursor += alignUp(size, ALIGN); return at; };
-  const scratch = Buffer.alloc(cursor - scratchStart + needed + 64);
+  const scratch = Buffer.alloc(needed * 2 + 4096);
   const at_ = (abs) => abs - scratchStart;
 
   const descTableAt = alloc(outDescs.length * 20 + 20);
@@ -272,7 +279,7 @@ function appendSection(buf, ho, size) {
   buf.writeUInt32LE(0xc0000040, o + 36);          // READ_WRITE | INITIALIZED_DATA
   buf.writeUInt16LE(nsec + 1, ho.fileHeader + 2);
   buf.writeUInt32LE(va + alignUp(size, sectionAlignment), ho.sizeOfImage);
-  return { raw, va };
+  return { raw, va, headerOffset: o };
 }
 
 export async function run(argv) {

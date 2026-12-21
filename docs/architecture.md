@@ -76,3 +76,8 @@ reports/ ◀── tools/audit + tools/win7（清单与门禁）
 - **不为了兼容性降版本**：版本决定 agent 面对的语言/API 面，模型是在新版本的使用上训练的。
   差异由外侧吸收（PE 修补、兼容层、能力门控），吸收不了就从上游源码构建 —— 见 `docs/adr/0005-bundled-shell-floor.md`。
 - 不把补丁当长期归宿：通用修复应推上游（`Upstream: pending#…` → `merged#…` → 删除补丁）。
+
+## 进行中的状态
+
+`HANDOFF.md` 是当前进度与未完成项的记录（含精确落点与踩过的坑）。
+它是工作笔记，不是承诺：里面的每一项状态都必须能由 `make check`、`make win7-*` 或真机探针复现。

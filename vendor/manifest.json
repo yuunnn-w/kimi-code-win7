@@ -42,6 +42,15 @@
       "notes": "must be chosen by testing msys2-runtime releases on Win7, then pinned by re-running upstream's prepare-windows-bash with a floor override; see docs/win7-compat.md#bundled-shell"
     },
     {
+      "name": "msys2-zlib",
+      "purpose": "provides msys-z.dll, imported by the bundled POSIX runtime",
+      "url": "https://mirror.msys2.org/msys/x86_64/zlib-1.4-1-x86_64.pkg.tar.zst",
+      "sha256": "bafd3abf8b773ec28b6571d465a53a4e7afed4824cc1eec52f3bfbd6fa556ab9",
+      "version": "1.4-1",
+      "into": "vendor/downloads",
+      "license": "Zlib"
+    },
+    {
       "name": "msys2-libzstd",
       "purpose": "provides msys-zstd-1.dll, imported by the bundled POSIX runtime",
       "url": "https://mirror.msys2.org/msys/x86_64/libzstd-1.6.0-1-x86_64.pkg.tar.zst",

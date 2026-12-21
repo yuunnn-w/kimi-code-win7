@@ -7,7 +7,8 @@
     "under work/. KIMI_WIN7_TARGET / KIMI_EDITION are the only signals we pass to build scripts —",
     "companion code reads them, upstream code never does.",
     "The import rewriting runs inside electron-builder's afterPack hook (patch 20-build/0001), because that is the only moment the packaged file set — Electron's binaries, the bundled shell runtime, the native helpers — exists together. A pre-packaging relink step would run against a directory that is not yet extracted.",
-    "win7 graph is a gate, not a diagnostic: it walks the load chain the loader will walk. Import-table checks on single files missed a second-order gap (msys-2.0.dll -> kernel32!GetSystemTimePreciseAsFileTime) that this catches, and it caught a build where a restored file had not been re-patched."
+    "win7 graph is a gate, not a diagnostic: it walks the load chain the loader will walk. Import-table checks on single files missed a second-order gap (msys-2.0.dll -> kernel32!GetSystemTimePreciseAsFileTime) that this catches, and it caught a build where a restored file had not been re-patched.",
+    "Ordering matters: prepare:windows-bash regenerates the runtime from upstream's lock file, so any module we stage into it has to be staged afterwards."
   ],
   "env": {
     "KIMI_WIN7_TARGET": "1",
@@ -67,6 +68,18 @@
         ]
       },
       {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "windows-bash",
+          "deps",
+          "--modules",
+          "msys-z.dll,msys-zstd-1.dll"
+        ],
+        "note": "must run after prepare:windows-bash, which rebuilds the runtime from upstream lock and drops anything staged earlier"
+      },
+      {
         "cwd": "work/apps/desktop",
         "cmd": [
           "npm",
@@ -117,6 +130,18 @@
           "run",
           "prepare:windows-bash"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "windows-bash",
+          "deps",
+          "--modules",
+          "msys-z.dll,msys-zstd-1.dll"
+        ],
+        "note": "must run after prepare:windows-bash, which rebuilds the runtime from upstream lock and drops anything staged earlier"
       },
       {
         "cwd": "work/apps/desktop",
@@ -193,6 +218,18 @@
           "kit",
           "build"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "windows-bash",
+          "deps",
+          "--modules",
+          "msys-z.dll,msys-zstd-1.dll"
+        ],
+        "note": "stage msys modules upstream's lock omits; runs before packaging so the installer carries them"
       },
       {
         "cwd": "work/apps/desktop",

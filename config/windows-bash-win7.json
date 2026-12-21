@@ -6,7 +6,8 @@
     "The tool resolves the newest package matching `package` from the msys2 index, pins its sha256",
     "into vendor/manifest.json, and stages `provides` over the bundled runtime. Removing an entry",
     "means upstream's own version became acceptable again - which is what `make audit --win7` and",
-    "the real-host shell step would tell us."
+    "the real-host shell step would tell us.",
+    "missingModules: sonames the upstream package set never bundled (dumper.exe needs zlib and zstd). They are staged during afterPack, because upstream's predist hook regenerates the runtime from its lock file and would otherwise discard them."
   ],
   "replaces": [
     {
@@ -18,5 +19,9 @@
       "reason": "3.6.x imports ntdll!RtlWaitOnAddress / RtlWakeAddressSingle and kernel32!PrefetchVirtualMemory; 3.3.6 imports none of them and keeps the same 5.2 subsystem floor.",
       "note": "msys2-runtime 3.3.x does not ship msys-atomic-1.dll; listing only what it provides."
     }
+  ],
+  "missingModules": [
+    "msys-z.dll",
+    "msys-zstd-1.dll"
   ]
 }

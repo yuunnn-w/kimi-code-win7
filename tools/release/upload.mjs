@@ -84,7 +84,10 @@ export async function run(argv) {
   // A 148 MB upload over a shared line takes minutes, and "no output" is indistinguishable from a
   // stalled connection - one such upload had to be cancelled because nothing said which it was.
   // Report progress by bytes, and give up on a deadline rather than hanging until the caller does.
-  const timeoutMs = Number(argv['--timeout'] ?? 20 * 60_000);
+  // Measured on this machine: the same asset uploaded at ~500 KB/s five minutes ago and at ~40 KB/s
+  // now, so the deadline has to cover a slow link rather than a typical one. A timeout that fires while
+  // bytes are still moving would look like a broken upload.
+  const timeoutMs = Number(argv['--timeout'] ?? 60 * 60_000);
   let sent = 0;
   let lastReport = 0;
   const progress = new Transform({

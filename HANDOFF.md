@@ -1123,3 +1123,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 
 （10:3x）关于那条 skip 测试的 fixture，试错得到一个具体事实：**本机（Win11）`C:\WINDOWS\System32pi-ms-win-core-synch-l1-2-0.dll` 作为文件不存在**（api-set 在新版 Windows 由 loader 的 schema 解析，System32 里没有那个 stub 文件）。所以「用系统自带的 api-set stub 当 fixture」不成立，我那次改动读到的空表来自另一个候选文件。
 结论：要恢复这条覆盖，只能**自己造**——测试里写一个 `.def`（形如 `Name=kernel32.Name`）并用 kit 的编译路径产出一个小 DLL，再读它的 export table。这条已作为明确的后续工作；现在的 skip 保持有理由的状态，不是假通过。
+
+（10:5x）那条 skip 已**真正修复**：fixture 改成 `compat/out/win7fixups.dll`（只要描述符被改归属，它的导出表就有前转项：本次 768 个导出、722 个是 forward）。`node --test` 现在 **18/18、0 skip**。过程中也否掉两条错路：Win11 上系统自带的 api-set stub 路径**根本不是文件**；依赖「某次扫描恰好生成的 DLL」会让测试随输入消失。顺带暴露我一开始写错字段名（解析器的字段是 `forward.symbol`）。

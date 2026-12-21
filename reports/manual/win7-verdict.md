@@ -189,3 +189,26 @@ bash 从中性目录执行命令）。新增的直接证据：`work/apps/desktop
   （`sha256:2b9e5ff10fba0778e6f855e2868d7d58ec35353ec4fe9e2873a003b08a8fab49`，148,632,806 字节，state=uploaded）。,
   该检查现在由 `release upload` 自己执行（size + state + digest），重跑同一条命令即为一次完整性核验。,
 - 对该资产对应的解包树再次复核：两条 `win7 graph` 链 0 unresolved（`--known-open false`）、`win7 runcheck` 2/2。
+
+
+## 复现性实测（2026-12-22 06:4x，同一台机器、同一棵 `work/`，连跑两次完整 `build dist`）
+
+方法：`node tools/cli.mjs package manifest write --out .cache/manifests/{a,b}.json`（对
+`work/apps/desktop/dist-app/win-unpacked` 逐文件记 path/size/sha256），再
+`package manifest compare --a … --b …`。两次构建都是 exit=0 且各自跑完整套门禁。
+
+结果：**两份清单各有 7256 个文件，只有 4 项不同**：
+
+| 项 | 事实 |
+| --- | --- |
+| `resources/desktop-dist/assets/main-DVdnROBD.js` → `main-FDzokoj8.js` | 只在 A / 只在 B，大小完全相同（2,173,336 B）：内容哈希进了文件名 |
+| `resources/desktop-dist/index.html` | 大小相同、字节不同（它引用上面那个 chunk 名） |
+| `resources/screenshot-window-list/screenshot-window-list.exe` | 大小相同、字节不同（MSVC 会把 TimeDateStamp / PDB GUID 写进 PE） |
+
+**能下的结论**：文件**集合**与所有我们生成的东西（PE 改写、`win7fixups.dll`、api-set 前转件、内置 shell 的文件树）
+在两次之间逐字节一致 ⇒ 本项目的步骤不引入不确定性；差异只来自编译器/打包器内嵌的时间戳，属正常且不影响门禁。
+
+**还不能下的结论**：之前观察到 CI 那份比本地多 76 个 `app.asar.unpacked` 文件（+15.6 MB）。这**不能**用「配方不确定」解释
+（刚证明它是确定的），只能是两台机器安装的依赖不同。为了把它变成可核对的事，CI 现在把
+`reports/package-manifest.json` 作为 artifact 发布（`.github/workflows/ci.yml` 的 `fingerprint the packaged tree` 步骤）：
+下一次 CI 绿之后，把它的清单与本地这份对照，就有文件级答案，而不是猜测。

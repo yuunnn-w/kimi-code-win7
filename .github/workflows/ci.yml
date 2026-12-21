@@ -122,7 +122,16 @@ jobs:
           # The version comes from package.json. Asking the step to compute it in a shell variable
           # failed on the runner: the default shell here is PowerShell, and `VERSION=$(...)` is not
           # PowerShell syntax (exit 1 before the tool ever ran).
+      - name: fingerprint the packaged tree
+        # Two builds of this recipe on one machine differ in exactly four files (a content-hashed
+        # renderer chunk, the html that names it, and the PE timestamp inside a native addon) - the
+        # file *set* is identical. So when a package from CI and a package from a workstation hold
+        # different sets of files, the difference is the installed dependency graph, not our steps.
+        # Publishing the manifest as an artifact makes that comparison a fact instead of an argument.
+        run: node tools/cli.mjs package manifest write
       - uses: actions/upload-artifact@v4
         with:
           name: win7-installer
-          path: work/apps/desktop/dist-app/*.exe
+          path: |
+            work/apps/desktop/dist-app/*.exe
+            reports/package-manifest.json

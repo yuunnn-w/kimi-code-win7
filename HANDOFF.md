@@ -1041,3 +1041,10 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 清单 A 已生成：`package manifest write --out .cache/manifests/a.json` → **7256 个文件 / 489,768,186 字节**（与之前对本地树的统计一致）。
 - 正在跑第三次构建（task bash-nbyi6wtd，日志 `.cache/build-dist-repeat2.log`），跑完自动写清单 B 并 `manifest compare A B`。
   **判据**：identical ⇒ 流水线确定，先前 CI 与本机的包差异只能来自两台机器的依赖图；not identical ⇒ 先把不确定处钉住（列出的就是文件级证据）。
+
+## 1aw. 节点 06:5x：**复现性有了答案**（同一台机器两次完整配方）
+- 两份清单各 7256 个文件，只差 4 项：一个内容哈希命名的 renderer chunk（同尺寸）、引用它的 `index.html`（同尺寸）、`screenshot-window-list.exe` 的 PE 时间戳（同尺寸）。
+  ⇒ 我们生成的东西（PE 改写、kit、shell 文件树）**逐字节确定**；不确定性只来自编译器/打包器内嵌时间戳。
+- 因此之前 CI 包比本地多 76 个 unpacked 文件（+15.6MB）不是配方问题，只能是两台机器的依赖图不同。**已让 CI 发布 `reports/package-manifest.json`**（fingerprint 步骤 + 放进 win7-installer artifact），下一条绿的 run 就能做文件级对照。
+- install-check 改成失败时**保留**装出来的树（`--keep` 可强制保留）：门禁红的时候，删掉证据就等于把一次可诊断的失败变成要重跑 40 分钟。
+- 全部记录在 `reports/manual/win7-verdict.md` 的「复现性实测」小节（含命令，可复现）。

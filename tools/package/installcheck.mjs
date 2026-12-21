@@ -86,8 +86,15 @@ export async function run(argv) {
   } else {
     log('note: no uninstaller found in the installed tree');
   }
-  if (problems) fail(`the installed application does not match config/package-assertions.json: ${problems}`);
-  removeTree(work);
+  if (problems) {
+    // On a failure the installed tree is the evidence; deleting it turns a diagnosable red into a
+    // recreated 40-minute build. --keep preserves it for a pass as well.
+    const kept = path.join(work, 'installed');
+    log(`kept the installed tree for inspection: ${kept.replace(/\\/g, '/')}`);
+    fail(`the installed application does not match config/package-assertions.json: ${problems}`);
+  }
+  if (argv['--keep'] !== true) removeTree(work);
+  else log(`--keep: left ${work.replace(/\\/g, '/')} in place`);
   log('install-check: the shipped installer produces the application we assert about');
   return { ok: true, target };
 }

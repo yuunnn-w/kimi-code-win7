@@ -19,11 +19,19 @@
    `resources/windows-bash/usr/bin/bash.exe` 两条链 0 unresolved、`win7 runcheck`（现在多一条真实 pty 探针：
    用包内 exe 以 `ELECTRON_RUN_AS_NODE=1` 加载包内 node-pty 并 spawn 出 `PTY_OK` —— 在发布物里测终端能力本身）、
    `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
-3. 安装态（构建主机，**不是 Windows 7 的结论**）：`package install-check` 把发出去的 .exe 静默装进临时目录，
-   然后对**装出来的树**跑 `package check` 655 条断言（全绿）与 `win7 runcheck`（4/4：内置 bash 在中性目录可用、
-   主进程存活并写出 `[launch]` 日志、`winpty-agent 0.4.4-dev`、用包内 node-pty 真的 spawn 出 pty ⇒ `PTY_OK`），
-   随后卸载（exit 0）。「安装包 → 装出来能运行的应用」这条链在 Windows 11 上成立；Windows 7 上是否成立仍只能等真机，
-   但真机要跑的内容现在更完整了（`probe.cmd` 多了 `terminal` 步骤）。
+3. 发布物本身在构建主机上被装过、跑过（仍**不是 Win7 结论**）：取回挂在 v0.1.0 的那份（下载文件的 sha256 ==
+   GitHub 报告的 asset digest `3a4400e0…`），`package install-check --installer <那份>`：静默安装 →
+   对**装出来的树**跑 `package check` 655 条（全绿）→ `win7 runcheck` 4/4（`RUNCHECK_OK`、主进程 alive 并写
+   `[launch]` 日志、`winpty-agent 0.4.4-dev`、`PTY_OK`）→ 卸载 exit 0。之后 `release upload` 报告
+   「local == published」（size/state/digest 一致）：本机留存的与挂出来的就是同一份字节。
+   **待查的复现性差异（不是产品缺陷，但不能不写）**：同一配方在两台机器上的产物不同 ——
+   CI 那份 `resources/app.asar.unpacked` 是 266 个文件 / 24,379,206 字节，本地那份 190 个 / 8,734,721；
+   本地树根还带 `api-ms-win-core-synch-l1-2-0.dll`、`bcryptprimitives.dll`（CI 那份没有），
+   `win7fixups.dll` 差 44 字节、主 exe 差 512 字节。两棵树都通过 `imports/depends/graph/runcheck/package check`。
+   一个可能的解释是本地树残留了早期步骤生成的多余前转件（当前流水线按实际导入生成），**没证据前不下结论**：
+   下一步在同一棵 `work/` 上连跑两次 `build dist` 比对两次的树；若一致，差异就来自机器的依赖图而不是我们的步骤顺序。
+   「安装包 → 装出来能运行的应用」这条链在 Windows 11 上成立；Windows 7 上是否成立仍只能等真机，
+   但真机要跑的内容现在更完整了（`probe.cmd` 多了 `terminal` 步骤，且 hostprobe 会挑最新/已核对的那份安装包）。
 4. CI 侧的真相（我之前写过「CI 已把整套门禁跑绿」，那句当时**不成立**，在此撤回；现在成立，并且是把 transcript 下载下来核对过的）：
    run **`50893325430`（headSha d094117）全绿**：`series` success，`app` success。它的 `build the installer` 内部顺序是
    `build:renderer` → `dist:prebuilt-renderer` → **`package check`：the shipped artifact is what we say it is** →

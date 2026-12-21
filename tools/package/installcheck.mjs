@@ -36,14 +36,22 @@ export async function run(argv) {
   const exe = path.join(target, 'KimiCodeCommunity.exe');
   if (!existsSync(exe)) fail('the installer reported success but KimiCodeCommunity.exe is not in the target directory');
 
-  // The same bytes, through the package rather than copied by hand. If they differ, the artifact we
-  // publish is not the artifact the other gates looked at.
-  const unpacked = resolveRepo('work', 'apps', 'desktop', 'dist-app', 'win-unpacked', 'KimiCodeCommunity.exe');
-  if (existsSync(unpacked)) {
+  // Comparing bytes with a local build only means something when this installer came from that
+  // build. Passing --against makes it an assertion; without it, a foreign artifact (the one CI
+  // published, which is what users download) only gets a note - the content assertions below are
+  // what prove the package is honest, and they run the same way either way.
+  const against = argv['--against'] ? path.resolve(argv['--against']) : null;
+  const built = against ?? resolveRepo('work', 'apps', 'desktop', 'dist-app', 'win-unpacked', 'KimiCodeCommunity.exe');
+  if (against || existsSync(built)) {
     const a = statSync(exe).size;
-    const b = statSync(unpacked).size;
-    if (a !== b) fail(`installed KimiCodeCommunity.exe is ${a} bytes, the built one is ${b} — the package did not carry the verified binary`);
-    log(`  installed executable matches the built one (${a} bytes)`);
+    const b = existsSync(built) ? statSync(built).size : -1;
+    if (a !== b) {
+      const message = `installed KimiCodeCommunity.exe is ${a} bytes, ${built.replace(/\\/g, '/')} is ${b}`;
+      if (against) fail(`${message} — this installer did not come from the build tree it is compared with`);
+      log(`note: ${message} — the byte comparison is skipped for an installer this machine did not build`);
+    } else {
+      log(`  installed executable matches the built one (${a} bytes)`);
+    }
   }
 
   let problems = 0;

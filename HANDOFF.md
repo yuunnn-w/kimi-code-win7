@@ -1018,3 +1018,10 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 补充（同一节点）：`install-check` 现在还会对**装出来的树**跑 `win7 runcheck`（`--no-runcheck` 可关）。
 构建主机实测：安装 → `package check` 655 条全绿 → `win7-runcheck: 4/4`（bash 中性目录 `RUNCHECK_OK`；主进程 alive 并写 `[launch]` 日志；`winpty-agent 0.4.4-dev`；`PTY_OK`）→ 卸载 exit 0。
 这不是 Win7 的结论，但它把「安装包 → 能运行的应用」这条链在无真机时能证的部分证完了。verdict 已按事实编号写清。
+
+## 1at. 节点 05:6x：把**挂在 release 上的那一份**装起来跑了全套（并在同一轮发现两个可复现性问题）
+- 下载 v0.1.0 的资产：sha256 与 GitHub 报告的 digest 一致（`3a4400e0…`，151,187,685 字节）。
+- `package install-check --installer <那份>`：安装 → 655 条内容断言全绿 → `win7 runcheck` 4/4（bash、主进程 alive+日志、winpty、`PTY_OK`）→ 卸载 exit 0。
+- `release upload` 现在报告 local==published（同一份字节已放进 `dist/`）；release 正文用真实产物重新生成。
+- install-check 的字节比对改成只在 `--against <dir>` 时才是断言，对外来产物只记 note（否则「验证 CI 发出去的东西」会被误判成失败）。
+- **待查（有数字，无结论）**：同一配方两台机器的产物不同：CI 的 `app.asar.unpacked` 266 文件/24,379,206 B vs 本地 190/8,734,721；本地树根多两个前转 DLL；`win7fixups.dll` 差 44 B、主 exe 差 512 B。两棵树都过全部门禁。下一步：同一棵 `work/` 连跑两次 `build dist`，用 `.cache/tree-diff.mjs` 比对两次树，先分离「机器差异」与「流水线不确定性」。

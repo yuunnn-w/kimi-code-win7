@@ -177,6 +177,21 @@ test('a re-attributed descriptor keeps every import slot where the image put it'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a forwarder is only emitted for a name the target module really exports on Windows 7', async (t) => {
+  const { availableVersions } = await import('../tools/win7/symbols.mjs');
+  if (!availableVersions().includes('6.1')) {
+    t.skip('run `make vendor` to fetch the export dumps');
+    return;
+  }
+  const { checkForwardTargets } = await import('../tools/kit/build.mjs');
+  const problems = await checkForwardTargets([
+    { name: 'Sleep', host: 'kernel32.dll' },
+    { name: 'GetSystemTimePreciseAsFileTime', host: 'kernel32.dll' },
+    { name: 'Whatever', host: 'bcryptprimitives.dll' },
+  ]);
+  assert.deepEqual(problems.map((p) => p.split(':')[0]), ['GetSystemTimePreciseAsFileTime', 'Whatever']);
+});
+
 test('the export-dump parser reads a real Windows 7 table when vendor data is present', async (t) => {
   const { availableVersions, loadExports } = await import('../tools/win7/symbols.mjs');
   if (!availableVersions().includes('6.1')) {

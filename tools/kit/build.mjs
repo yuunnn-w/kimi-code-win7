@@ -67,6 +67,28 @@ export async function verifyImplementations(table) {
   return problems;
 }
 
+/**
+ * A forwarder is a promise about the other side: the name has to exist in that module on the machine
+ * we target. These names came from an image's own import table, so this is where an unrecognised
+ * Windows 7 gap would hide once the descriptor belongs to the kit.
+ */
+export async function checkForwardTargets(forwards) {
+  const { availableVersions, loadExports } = await import('../win7/symbols.mjs');
+  if (!availableVersions().includes('6.1')) {
+    log('no Windows 7 export dump under vendor/ — run `make vendor`; forwarder targets not checked');
+    return [];
+  }
+  const tables = await loadExports('6.1');
+  const problems = [];
+  for (const f of forwards) {
+    const dll = `${String(f.host).toLowerCase().replace(/\.dll$/, '')}.dll`;
+    const set = tables.get(dll);
+    if (!set) problems.push(`${f.name}: forwarded to ${dll}, which is not a module on Windows 7`);
+    else if (!set.has(f.name)) problems.push(`${f.name}: ${dll} does not export it on Windows 7`);
+  }
+  return problems;
+}
+
 export async function run(argv) {
   const table = await loadWin7Table();
   await mkdir(OUT_DIR, { recursive: true });
@@ -107,6 +129,12 @@ export async function run(argv) {
   }
   const forwardDef = path.join(OUT_DIR, 'win7fixups-forward.def');
   if (extraForwards.length) {
+    // A forwarder is a promise about the *other* side: the name has to exist in that module on the
+    // machine we target. The names came from an image's own descriptor, so this is where an
+    // unrecognised Win7 gap would hide once its descriptor belongs to the kit.
+    const problems = await checkForwardTargets(extraForwards);
+    for (const p of problems) log(`FORWARD PROBLEM: ${p}`);
+    if (problems.length) fail(`${problems.length} forwarder target(s) are not in the Windows 7 export table — add a policy row and an implementation, or the image will fail to load`);
     await writeFile(forwardDef, `EXPORTS\n${extraForwards.map((f) => `  ${f.name}=${f.host}.${f.name}`).join('\n')}\n`, 'utf8');
     log(`generated win7fixups-forward.def: ${extraForwards.length} forwarder(s) for re-attributed descriptors`);
   }

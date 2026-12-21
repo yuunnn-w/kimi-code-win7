@@ -706,3 +706,7 @@ run 50867832775（含重跑）：series success；app **failure**。两次日志
 在拿到那条日志之前，不要用把 app job 改成可选来解释这个失败。下一次需要带 [build-app] 的提交来触发复跑。
 
 资产状态：release upload 正在替换（旧资产已删除，新的 148,632,0xx 字节上传中，工具会在结束时核对 size/state）。
+## 1ab. 节点 2026-12-22 03:1x：资产上传两次不落地 → 给工具加了进度与超时
+- 第一次 148MB 上传跑了约 20 分钟没有任何输出，无法区分「慢」与「卡住」，只能手动取消 ⇒ release v0.1.0 现在**没有资产**（旧资产已被删除逻辑移除）。这不是最终发布状态。
+- 已改 tools/release/upload.mjs：按字节每 10 秒报一次进度、默认 20 分钟超时（--timeout 可调），并且失败会打印 HTTP 状态。已提交推送。
+- 现在重新上传（带进度）。完成判据：日志出现 uploaded … size=<本地大小> state=uploaded，并且 gh api 的 assets 非空。之后必须再做一次 release prepare + gh release edit（正文要引用含 0006 的那次构建）。

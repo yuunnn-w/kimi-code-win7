@@ -1063,3 +1063,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 2. 真机开机 → `node tools/cli.mjs win7 hostprobe`（会 push→install→kit→shell→terminal→start→launch→events→collect）。**必须显式 `--installer` 指到已发布那份字节**（工具现在会把选中的 installer 的 sha256 写进日志与报告头；不显式指定时它取 dist/ 与 dist-app/ 里最新的一份，那通常是本机刚构建的）。期望 `[shell]` 有 bash 版本与 `SHELL_OK`、`[terminal]` 有 `TERM_OK` 与 `NATIVE_OK x/y`、`[start]` 后有日志；失败则 events/collect 会给故障模块与 WER dump。
 3. 拿到 (2)(3) 后才更新 verdict/README/CHANGELOG 的边界措辞；不要提前写「Win7 可用」。
 剩下 4 个商业面仍是 declared（落点测绘在 docs/decommercialization.md，别照搬别猜）。
+
+（07:4x 更新）run 50901217155 仍在跑：series success；app 的 `build install` 在这台 runner 上花了 >30 分钟（异常慢但没卡死），现在在 `build the installer`。这条 run 的**唯一目的**是取回 CI 的 `reports/package-manifest.json`（artifact 名 `win7-installer`）做文件级对照；判据 (4) 的「CI 全绿」已经由 50893325430 + transcript 证过，不因这条未结束而回退。真机仍关机。

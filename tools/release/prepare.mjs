@@ -79,8 +79,12 @@ export function render(data) {
   lines.push('');
   lines.push(`上游 / Upstream: [\`${data.upstream.tag}\`](${data.upstream.repository}/releases/tag/${encodeURIComponent(data.upstream.tag)}) — commit \`${data.upstream.commit}\`.`);
   lines.push('');
-  lines.push('社区版（去除商业功能）+ Windows 7 支持，兼容层内置于安装包，不需要安装任何第三方组件。');
-  lines.push('Community edition (commercial surfaces removed) + Windows 7 support. The compatibility layer ships inside the installer; nothing else has to be installed.');
+  const done = (data.surfaces ?? []).filter((x) => x.status === 'implemented').length;
+  const declared = (data.surfaces ?? []).filter((x) => x.status === 'declared').length;
+  lines.push(`社区版方向 + Windows 7 支持：兼容层内置于安装包，不要求安装任何第三方组件。`);
+  lines.push(`商业面已按清单逐项处理 —— 本版完成 ${done} 项，另有 ${declared} 项已建模、已列入清单但尚未接线（见下方状态表）。`);
+  lines.push(`Community-edition direction + Windows 7 support: the compat layer ships inside the installer; nothing else is required.`);
+  lines.push(`Commercial surfaces are handled per the inventory: ${done} done in this build, ${declared} identified and listed but not yet wired (status table below).`);
   lines.push('');
 
   lines.push(`## 补丁集 / Patch series (${data.patches.length})`);

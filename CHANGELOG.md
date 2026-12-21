@@ -3,7 +3,10 @@
 本项目的所有显著变更都记录在这里。格式参考 Keep a Changelog；`Upstream pin` 表示这一版针对的
 上游 tag（`upstream.json` 是唯一事实来源）。
 
-## [Unreleased]
+## [0.1.0] - 2026-12-21
+
+上游 / Upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea` (commit `9d2c7eaff94cf2a22d519b87e862a2412cb59c0e`).
+产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe` (NSIS, x64, 无系统级前置条件)。
 
 ### 新增
 

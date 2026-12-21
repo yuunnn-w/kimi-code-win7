@@ -7,7 +7,8 @@
     "  alias  = build-time module replacement by companion/build (no upstream line edited)",
     "  flag   = value read from companion/edition manifest at build or runtime",
     "  patch  = needs an entry in patches/00-edition/",
-    "  watch  = intentionally left alone; report only."
+    "  watch  = intentionally left alone; report only.",
+    "status: implemented = 已被机制覆盖（有 alias 规则命中它的文件，或对应 feature 被关闭）；declared = 已建模但尚未接线；unchanged = 有意保留。audit 会校验 implemented 的说法是否成立。"
   ],
   "excludes": [
     "**/*.md",
@@ -28,6 +29,10 @@
         "oauthLoginCards",
         "getOAuthRegion",
         "loadOrCreateAccessToken|accessToken"
+      ],
+      "status": "declared",
+      "features": [
+        "account.oauth"
       ]
     },
     {
@@ -41,6 +46,10 @@
         "usageSummary",
         "activitySummary",
         "rate_limit|rateLimit"
+      ],
+      "status": "implemented",
+      "features": [
+        "plan.usage"
       ]
     },
     {
@@ -53,6 +62,10 @@
         "upgradeRequired",
         "resolveUpgradeRegion",
         "setUpgradeRegionProbe"
+      ],
+      "status": "implemented",
+      "features": [
+        "plan.upgradePrompts"
       ]
     },
     {
@@ -64,6 +77,10 @@
         "business-membership",
         "acknowledgeBusinessMembershipRevoked",
         "membershipRevoked"
+      ],
+      "status": "declared",
+      "features": [
+        "account.businessMembership"
       ]
     },
     {
@@ -75,6 +92,11 @@
         "telemetry-events",
         "createTelemetry|bootstrapTelemetry",
         "systemMetrics"
+      ],
+      "status": "declared",
+      "features": [
+        "telemetry.product",
+        "telemetry.crash"
       ]
     },
     {
@@ -86,6 +108,10 @@
         "globalFeedbackTarget",
         "FeedbackDialog|components/feedback",
         "survey-controller"
+      ],
+      "status": "declared",
+      "features": [
+        "feedback.upload"
       ]
     },
     {
@@ -98,7 +124,8 @@
         "updaterCacheDirName",
         "KIMI_DESKTOP_CANARY|KIMI_DESKTOP_PREVIEW",
         "update-check|checkForUpdates"
-      ]
+      ],
+      "status": "declared"
     },
     {
       "id": "managed-catalog",
@@ -110,7 +137,8 @@
         "provider_registries",
         "models\\.dev",
         "client-configs"
-      ]
+      ],
+      "status": "unchanged"
     },
     {
       "id": "remote-control",
@@ -119,6 +147,10 @@
       "patterns": [
         "@moonshot-ai/remote-control",
         "rcDevices",
+        "remoteControl"
+      ],
+      "status": "declared",
+      "features": [
         "remoteControl"
       ]
     },
@@ -130,7 +162,8 @@
         "marketplace",
         "plugin-membership",
         "installTrust|trust level"
-      ]
+      ],
+      "status": "unchanged"
     },
     {
       "id": "commercial-branding",
@@ -142,7 +175,8 @@
         "api\\.moonshot\\.ai",
         "DESKTOP_DISPLAY_NAME",
         "\\bpricing\\b"
-      ]
+      ],
+      "status": "declared"
     }
   ]
 }

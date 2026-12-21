@@ -32,6 +32,9 @@ export async function run(argv) {
     totals: { signals: signals.length, files: new Set(signals.flatMap((s) => s.files.map((f) => f.file))).size, hits: signals.reduce((n, s) => n + s.hits, 0) },
     signals,
   };
+  report.statusFindings = await checkStatusClaims(config, signals);
+  for (const f of report.statusFindings) log(`STATUS CLAIM ${f}`);
+
   await writeJson(reportPath, report);
 
   log(`${kind}: ${report.totals.signals} signals, ${report.totals.files} files, ${report.totals.hits} hits → ${reportPath.replace(process.cwd() + '/', '')}`);
@@ -62,9 +65,43 @@ export async function run(argv) {
     log(`no baseline yet at ${baselinePath} — run with --update-baseline to create one`);
   }
 
+  if (report.statusFindings.length && kind === 'edition' && argv['--report-only'] !== true) {
+    fail(`${report.statusFindings.length} "implemented" claim(s) in ${configPath} have no backing mechanism`);
+  }
   if (argv['--update-baseline']) {
     await writeJson(baselinePath, { kind, upstreamCommit: doc.tracking.commit, signals });
     log(`baseline updated: ${baselinePath}`);
   }
   return { ok: true, kind, report, diff };
+}
+
+
+/**
+ * A signal may only claim `implemented` if something actually neutralises it: an alias rule whose
+ * upstream file this signal matched, or a feature key the edition turns off. Claims that lose their
+ * backing (upstream moved the file, someone deleted the rule) fail the build instead of quietly
+ * making the release notes wrong.
+ */
+async function checkStatusClaims(config, scanResults) {
+  const readJson = (await import('../lib/fsx.mjs')).readJson;
+  const resolveRepo = (await import('../lib/fsx.mjs')).resolveRepo;
+  const aliases = await readJson(resolveRepo('overlay', 'companion', 'build', 'aliases.json'));
+  const edition = await readJson(resolveRepo('overlay', 'companion', 'edition', 'edition.json'));
+  const aliasPaths = new Set(aliases.replacements.map((r) => r.upstreamPath));
+  const findings = [];
+  const scanned = new Map(scanResults.map((entry) => [entry.id, entry]));
+  for (const signal of config.signals) {
+    if (signal.status === undefined) {
+      findings.push(`${signal.id}: no status (use implemented | declared | unchanged)`);
+      continue;
+    }
+    if (signal.status !== 'implemented') continue;
+    const matched = scanned.get(signal.id)?.files ?? [];
+    const byAlias = matched.some((f) => aliasPaths.has(f.file));
+    const byFeature = (signal.features ?? []).some((key) => edition.features[key] === false);
+    if (!byAlias && !byFeature) {
+      findings.push(`${signal.id}: claims "implemented" but no alias rule matches its files and no feature key is off`);
+    }
+  }
+  return findings;
 }

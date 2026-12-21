@@ -1,0 +1,68 @@
+name: upstream-sync
+
+# Policy (see tools/ci/upstream-gate.mjs):
+#   * run when upstream has published a newer desktop release than our pin;
+#   * skip when the previous run of this workflow failed and this repository has no new commits
+#     since that failure — a broken series is a signal to act on, not something to retry hourly.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [upstream-release]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: decide whether to run
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_SHA: ${{ github.sha }}
+          WORKFLOW_NAME: upstream-sync.yml
+        run: node tools/ci/upstream-gate.mjs
+
+      - name: try the newest upstream tag
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          git config --global user.name "kimi-code-win7 patchset"
+          git config --global user.email "patchset@kimi-code-win7.invalid"
+          node tools/cli.mjs upstream bump --ref "${{ steps.gate.outputs.upstream_tag }}" | tee bump.log
+          grep -q 'series applies cleanly' bump.log
+
+      # A clean result becomes a branch + PR: moving the pin is still a human decision, but the
+      # re-roll and the verification are done.
+      - name: open the bump PR
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_TAG: ${{ steps.gate.outputs.upstream_tag }}
+        run: |
+          branch="bump/${UPSTREAM_TAG}"
+          git checkout -B "$branch"
+          node tools/cli.mjs upstream bump --ref "$UPSTREAM_TAG" --apply || exit 1
+          git commit -am "upstream: pin $UPSTREAM_TAG"
+          git push -f origin "$branch"
+          gh pr create --head "$branch" --base main --title "upstream: pin $UPSTREAM_TAG" \
+            --body "Automated by upstream-sync. Pin moved from $(git show HEAD~1:upstream.json | grep -o '"pin": "[^"]*"' || true) to $UPSTREAM_TAG; patch series re-rolled against it. Reports: see the run artifacts." || true
+
+      - name: reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-sync-reports
+          path: |
+            reports/patch-drift.json
+            bump.log

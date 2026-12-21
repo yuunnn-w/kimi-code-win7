@@ -174,6 +174,17 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须走 winpty 路径。这些不是导入问题，
 需要真机结论才能定级。
 
+一条在写终端探针时**新发现**的缺陷（与 Win7 无关，未修，已复现）：
+
+- 包里的 node-pty ConPTY 辅助程序
+  `resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe`
+  从自己的目录启动会 **STATUS_DLL_NOT_FOUND**：它需要的一份 DLL 只在应用根目录。把那批根目录 DLL
+  （d3dcompiler_47 / ffmpeg / libEGL / libGLESv2 之一）复制到它旁边后它能正常启动。
+- 为什么这不阻塞 Windows 7：Win7 没有 ConPTY，终端走的是 winpty 路径；
+  `winpty-agent.exe --version` 现在是 runcheck 的探针之一（3/3 通过，含它）。
+- 为什么仍然记下来：这说明上游包里的 ConPTY 辅助程序在任何 Windows 上都可能起不来，
+  属于上游打包问题；要把它纳入门禁，必须先修打包（把需要的 DLL 放到它旁边），否则只会得到一个恒红的探针。
+
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 
 - **内置 POSIX shell**：上游用 `apps/desktop/build/windows-bash-packages.lock.json` 钉住一整套 msys2 包

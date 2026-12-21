@@ -1,0 +1,45 @@
+From 9c5aa06b8fe1a9743e5c6b7ee310cd5837f41092 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 00:16:50 +0800
+Subject: [PATCH 8/8] 20-build/0004: stage the shell modules upstream's package
+ set never bundled
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+dumper.exe imports msys-z.dll and msys-zstd-1.dll; neither is in upstream's
+windows-bash lock, so those binaries have been broken on every Windows, not only
+on 7. Staging them in a build step does not survive upstream's
+`predist:prebuilt-renderer` hook, which regenerates resources-stage from its lock
+file, so the staging belongs in afterPack - the same place the subsystem floor and
+import rewrites happen, which also puts the added modules under the same gates.
+
+Upstream: not-required
+Topic: 20-build
+Risk: low
+Anchors: apps/desktop/electron-builder.config.cjs#prepareImagesForWindows7
+Verified: 2026-12-22 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 6313398..77585c8 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -112,6 +112,16 @@ async function prepareImagesForWindows7(context) {
+   if (!root) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_ROOT (run the build through tools/build/run.mjs)');
+   const { pathToFileURL } = require('node:url');
+   const load = async (name) => import(pathToFileURL(require('node:path').join(root, 'tools/win7', name)).href);
++  const loadTool = async (name) => import(pathToFileURL(require('node:path').join(root, 'tools', name)).href);
++  // upstream’s windows-bash lock omits msys-z.dll and msys-zstd-1.dll, which dumper.exe imports.
++  // They have to be staged here: upstream’s pre-build hook regenerates resources-stage from the lock
++  // file and discards anything added earlier. afterPack is also where the gates look, so the added
++  // modules get the same subsystem/import treatment as everything else in the package.
++  const shellCfg = require(path.join(root, 'config', 'windows-bash-win7.json'));
++  await (await loadTool('windows-bash/deps.mjs')).run({
++    '--runtime': path.join(context.appOutDir, 'resources', 'windows-bash'),
++    '--modules': (shellCfg.missingModules ?? []).join(','),
++  });
+   const floors = await (await load('subsystem.mjs')).run({ _: ['set'], '--dir': context.appOutDir, '--floor': '6.1' });
+   const imports = await (await load('relink.mjs')).run({ '--dir': context.appOutDir });
+   const moved = await (await load('shimimports.mjs')).run({ _: [], '--dir': context.appOutDir });

@@ -52,21 +52,33 @@
 
 ---
 
+## 1b. 节点 2026-12-22 00:35：包的加载链路已经完全干净（判据 (1) 达成）
+
+一次完整重建（`node tools/cli.mjs build package`，含 afterPack 三步 + 全部门禁）的结果：
+
+- `staged msys-z.dll from zlib=1.4-1`、`staged msys-zstd-1.dll from libzstd=1.6.0-1`（sha256 已固定进 `vendor/manifest.json`）。
+  这一步必须在 afterPack 里做：上游 `predist:prebuilt-renderer` 会按 lock 重建 `resources-stage/windows-bash`，
+  任何更早的 staging 都会被丢掉。已作为 `20-build/0004-stage-shell-modules-upstream-omits.patch` 进 series（现 8 条）。
+- `[afterPack] win7 images: 16 floor(s) lowered, 4 import(s) retargeted, 26 import(s) moved to the kit`
+- 门禁：`win7 imports` 需要 kit 0 / 未覆盖 0；`win7 depends`（`YY.Depends.Analyzer /Target:6.1.7600`）255 二进制 **0 failing**；
+  `win7 graph` 对 `KimiCodeCommunity.exe` 与 `resources/windows-bash/usr/bin/bash.exe` 两条链 **0 unresolved**；
+  `check-bundle: 2 rule(s), 0 did not fire`。
+- `patch lint` 0 错；`patch verify` = 5 exact / 3 3way / 0 conflict（3 条 3way 是共享插入点的正常结果，不是错误）。
+- 产物：`work/apps/desktop/dist-app/kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（00:2x 构建）。
+
+待跟进的两条小事实（不要写成已解决）：
+
+ - `shimimports` 报 `NOT REWRITTEN pty.node: not a PE`（两处）。链路上没有影响（0 unresolved）。**已查**：见本节末尾的结论。原以为我们的 PE 读取器
+  对一个 `.node` 说 it is not a PE 值得查：要么它是非 x64/异格式，要么读取器有缺口。查法：`node tools/cli.mjs win7 inspect <该文件>`。
+- Release v0.1.0 目前挂的还是 23:10 的旧构建；要用 00:2x 这次替换资产并刷新正文（判据 (4) 的一部分）。
+
+Makefile 的一处真实缺陷也已修：`make` 之前报 `recipe commences before first target`，因为
+`sync: export https_proxy = $(PROXY)` 这种 per-target export 在本机的 GNU make 上不被接受；改成全局 `ifneq` 条件导出。
+
+---
 ## 2. 未完成项（按顺序，含精确落点）
 
-1. **让包内的 shell 运行时补齐缺失模块**（`msys-z.dll`、`msys-zstd-1.dll`，`dumper.exe` 需要；任何 Windows 上都缺）。
-   已做：`tools/windows-bash/deps.mjs`（从 msys2 索引解析包、校验 sha256、解压、staged，并把版本+hash 写进
-   `vendor/manifest.json`；已固定 `zlib=1.4-1`、`libzstd=1.6.0-1`），`config/windows-bash-win7.json` 里新增
-   `missingModules: ["msys-z.dll","msys-zstd-1.dll"]`。
-   **没做（下一次从这里接上）**：把它接进 `afterPack`。原因：上游 `predist:prebuilt-renderer` 会按 lock 重新生成
-   `resources-stage/windows-bash`，**任何更早的 staging 都会被丢掉**，所以只能在 afterPack（作用于
-   `context.appOutDir/resources/windows-bash`）里补。
-   失败的那次编辑用的是这个 anchor（注意必须带 `.run(...)` 整行才会匹配）：
-   `  const floors = await (await load('subsystem.mjs')).run({ _: ['set'], '--dir': context.appOutDir, '--floor': '6.1' });`
-   在它之前插入两行：加载 `../windows-bash/deps.mjs`（相对 `root/tools`，需要一个新的 `load2` 助手，
-   现有 `load` 只拼 `tools/win7`），调用 `run({ '--runtime': path.join(context.appOutDir,'resources','windows-bash'), '--modules': (cfg.missingModules ?? []).join(',') })`。
-   然后：`git -C work` 里作为**新的一条补丁**追加（`20-build/0004-stage-shell-modules-upstream-omits.patch`，series 末尾，
-   不要用 fixup/rebase —— 那条路径在这个 stack 上会撞 anchor，见 §4）。
+1. ~~让包内的 shell 运行时补齐缺失模块~~ —— **已完成**，见 §1b。
 2. `win7 graph` 的覆盖补强：把「来自随包模块的导入必须存在于该模块导出表」这条也用于 **`depends`/`imports` 报告的 6 项**
    （它们其实由缺失模块引起，第 1 项做完应归零）。
 3. 真机复测顺序（下次开机）：
@@ -154,3 +166,10 @@
 | (3) 真机应用可启动并写日志 / 崩溃点定位 | **未达成**：0xC0000005，且尚未定位到模块；需要先取 crash dump |
 | (4) `make check`、`node --test`、CI 全绿；release 只声明已验证事实 | 本地 check 7/7、tests 10/10、CI 绿；release 正文已含真机结论与「未验证」列表，但**资产是旧构建**，需替换 |
 | (5) 文档与工具一致，不把待办写成完成 | 目前一致（`declared`/`implemented` 有证据校验）；本节 2 与 §1 的措辞已按测量结果写 |
+
+## 1c. Makefile 曾被一次编辑破坏（已修）
+
+症状：`make` 任何目标都报 `recipe commences before first target` / `missing separator`。原因是我用 per-target `export VAR = value` 写法（本机 GNU make 不接受），
+并且那次编辑把 `sync:` 目标行一起吃掉了；另外 `.PHONY` 里留下了字面 `
+`。
+修复：代理改成全局 `ifneq (,) export …`；恢复 `sync:` 目标；`.PHONY` 由文件里真实存在的目标重新生成（33 个）；`make test` 改用 `node --test "tests/**/*.test.mjs"`（与 CI 一致）。

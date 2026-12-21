@@ -5,6 +5,15 @@ NODE  := node
 CLI   := $(NODE) tools/cli.mjs
 PROXY ?=
 REF   ?=
+# Network steps honour a proxy when one is given: `make sync PROXY=http://127.0.0.1:7890`.
+# Exported globally: per-target `export VAR = value` lines are rejected by this GNU make, and
+# the recipe that follows them is then read as an orphan (recipe commences before first target).
+ifneq ($(PROXY),)
+export https_proxy = $(PROXY)
+export http_proxy = $(PROXY)
+export HTTPS_PROXY = $(PROXY)
+export HTTP_PROXY = $(PROXY)
+endif
 
 .DEFAULT_GOAL := help
 
@@ -28,8 +37,7 @@ help:
 doctor:
 	$(CLI) doctor
 
-sync: export https_proxy = $(PROXY)
-sync: export http_proxy = $(PROXY)
+sync:
 	$(CLI) upstream sync
 
 work: sync
@@ -122,11 +130,9 @@ release-notes:
 	$(CLI) release prepare $(if $(VERSION),--version $(VERSION))
 
 test:
-	$(NODE) --test tests/
+	$(NODE) --test "tests/**/*.test.mjs"
 
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor sync work clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check \n
-        bump bump-next audit audit-baseline kit kit-smoke build-install build-app build-dist typecheck gate \
-        win7-imports win7-symbols vendor release-notes test clean
+.PHONY: help doctor sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean

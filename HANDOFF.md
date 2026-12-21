@@ -732,3 +732,8 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 - 正文：release prepare 重新生成（series 11 条、含 0006；gates 数字取当前 reports/win7-imports.json），gh release edit 已更新。
 - 判据 (4) 剩下的只有 CI：app job 第三次失败（见 1ad 的定位），需要先把 build dist 的 stdout/stderr 落盘并上传为 artifact（if: always()），拿到尾部错误再动配置。
 - 真机 (2)(3)：仍未复测（机器关机）。
+## 1af. 节点 2026-12-22 03:5x：让 CI 的 app job 可重跑且会留下证据（run 50875488769 已触发）
+- workflow 现在真的声明了 workflow_dispatch（之前 app job 的条件里已有它，但没有触发器 ⇒ 那个分支是死的；只能靠造一个带 [build-app] 的提交去跑）。
+- build dist 步骤改为 tee 到 .ci-build-dist.log 并保留原退出码；新增一步 if: always() 把该日志上传为 artifact ⇒ 下一次无论成败都能看到 electron-builder 停在哪。
+- 已用 gh workflow run ci.yml --ref main 触发 run 50875488769（含 0006 + 日志 + 发布资产步骤）。
+- 判据 (4) 的完成条件：这条 run 全绿，并且（若它成功）资产由 CI 发布并核对；否则用日志定位后再修。

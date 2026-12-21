@@ -801,3 +801,8 @@ build app 后 edition check-bundle 报：**nothing replaced packages/telemetry/s
 教训（值得留着）：这正是 check-bundle 这类「别名必须被证明生效」门禁的价值 —— 我在 stub-check 通过之后仍然错了，只有真实构建能看出规则没触发。
 - CI run 50877913230 的 app job 进展（04:4x）：build install success；**build the installer 已运行多分钟**（之前三次都在 <1 分钟内在 “collected node modules” 后静默退出）⇒ 20-build/0006 去掉隐式发布很可能就是修复。后面排队的是 transcript、vendor fetch、win7 depends、CI 发布资产、artifact。结论未到之前不写成通过。
 - 重要：CI 的 **build the installer 这次 success**（20-build/0006 去掉隐式发布确实修好了打包）。现在失败的是我自己新加的 transcript 步骤：默认 shell 是 PowerShell，$GITHUB_WORKSPACE/ci-build-dist.log 在 PowerShell 里被当成作用域变量，文件没写到预期位置，于是 if-no-files-found: error 让步骤失败（这正是它该有的行为）。改成相对路径 tee ci-build-dist.log。
+## 1al. 节点 2026-12-22 03:4x：终端路径的覆盖加了一条真探针，并顺手发现一个与 Win7 无关的上游打包缺陷
+- config/win7-run-probes.json 增加 winpty-agent.exe（--version，expect 'winpty version'）：**Win7 用的就是这条路径**，现在 runcheck 会启动它。当前 3/3 通过（bash、主程序 alive、winpty-agent）。
+- 同一轮试加 OpenConsole.exe（ConPTY 辅助程序）探针时 **FAIL：STATUS_DLL_NOT_FOUND**。复现与定位：它需要的 DLL 只在应用根目录；把 d3dcompiler_47/ffmpeg/libEGL/libGLESv2 复制到它旁边就能启动（没有进一步确认具体是哪一个 —— 下次要做就先二分）。
+- 判断：这不是 Win7 的问题（Win7 没有 ConPTY），但很可能是上游包在**任何** Windows 上都起不来那个辅助程序。已写进 docs/win7-compat.md；探针暂时移除，因为「恒红的探针不是证据」。要纳入门禁就得先修打包（把需要的 DLL 放到它旁边）。
+- 下一轮如果想扩终端覆盖，正确顺序是：先定位那份 DLL → 在 afterPack 里按「被改写/被启动的可执行文件所在目录需要哪些随包 DLL」的规则统一放置 → 再把 OpenConsole 探针加回来。

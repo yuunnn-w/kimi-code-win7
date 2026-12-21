@@ -59,3 +59,31 @@ Win7 的运行时事实。下一步按阶梯进入第 3 档：以 `electron@22`�
 而那正是我们自己提供的那些，所以它报 0 failing 不代表没有问题；去掉该参数时它与 `win7 graph` 一致
 （列出同样 4 项，并标注 `YY-Thunks Ready: Yes` — 只表示有桩，不表示 Win7 支持）。
 **主门禁是 `win7 graph`**，`make gate` 只是第二意见。
+
+## 更新 2026-12-22 02:0x（干净重建的完整包；构建主机上的结果，真机未复测）
+
+一次不带实验改动的完整 `build package`（用 §1j 的 `KIMI_WIN7_ELECTRON_DIST` 逃生口，因为这台机器到
+GitHub release-asset 主机不通）跑完并 **exit=0**。产物：
+`work/apps/desktop/dist-app/kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`
+（148,632,991 字节，2026-12-22 01:59）。同一棵解包树上：
+
+| 门禁 | 结果 |
+| --- | --- |
+| `win7 imports`（包内全部 PE） | 未覆盖 0；无 UCRT 导入者 |
+| `win7 depends`（YY.Depends 第二意见） | 258 个二进制，0 failing |
+| `win7 graph --known-open false` · `KimiCodeCommunity.exe` | **0 unresolved** |
+| `win7 graph --known-open false` · `resources/windows-bash/usr/bin/bash.exe` | **0 unresolved** |
+| `win7 runcheck`（真的启动被改写的镜像，中性目录） | **2/2**：bash 输出并执行命令；主程序存活并写出自己的 `[launch]` 日志 |
+| `kit smoke`（两种模式：强制仿真 / 默认） | 都 exit=0 |
+
+`config/win7-known-open.json` 因此清空（删除三条需要证据，不是希望：证据就是上面两行 0 unresolved 与 2/2）。
+
+这一轮修掉的实际缺陷（都写了测试/门禁）：
+1. 导入改写策略会搬动 ImportAddressTable ⇒ 调用点够到别的函数。改成整条描述符改归属 + 生成转发导出。
+2. 名字字符串落在 `.rdata` 的「洞」里 ⇒ 主程序停在断点。改成只占用它**从未被映射**的节尾。
+3. kit 只铺在应用根目录 ⇒ 换当前目录后 shell 找不到 `win7fixups.dll`。改成同时铺进 shell 的 bin 目录。
+4. kit 的实现会在新系统上遮蔽系统 API ⇒ 主程序启动即断点。改成「系统有就用系统的」，并让冒烟测试两种模式都跑。
+
+仍未验证（不能声称）：真机 Windows 7 上 `probe.cmd shell` 与应用启动/日志。上面全部是构建主机（Windows 11）
+的结论；真机那台机器当时关机。判定工具已就绪：`make win7-hostprobe`（含 shell 步骤、WER LocalDumps、
+故障模块与 dump 列表）。

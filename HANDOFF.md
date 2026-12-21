@@ -518,3 +518,21 @@ win7-runcheck: 2/2 image(s) load and run
 4. 真机（开机后）：`make win7-hostprobe` → 判据 (2)(3)。
 注意：`.cache/app-backup.exe` 是 §1l/§1n 实验用的主程序备份（已改归属），当前 `win-unpacked` 里的 exe/kit
 是实验后的状态 —— 正式结论要用第 1 步重新生成的包。
+
+## 1o. 节点 2026-12-22 02:1x：**干净重建的完整包全部门禁通过（构建主机）**，known-open 已清空
+
+`build package` exit=0（280s）。产物 `work/apps/desktop/dist-app/kimi-code-win7-…-win-x64.exe`（01:59，148,632,991 字节），
+并已复制到 `dist/`（release 工具看这里）。同一棵树：`win7 imports` 0 未覆盖、`win7 depends` 258 个 0 failing、
+`win7 graph --known-open false` **两条链都 0 unresolved**、`win7 runcheck` **2/2**（bash 中性目录可用；主程序存活并写自己的 `[launch]` 日志）、
+`kit smoke` 两模式都过。`config/win7-known-open.json` 的 entries 清空（注释写明删除所依据的证据与仍然未证的边界）。
+`reports/manual/win7-verdict.md` 追加 02:0x 小节（表格就是上面这些，并明确「真机未复测」）。
+`make check` 7/7、`node --test` 14/14。
+
+**下一轮（只剩这些）**：
+1. `env -u http_proxy -u https_proxy gh release upload v0.1.0 "dist/kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe" --clobber`
+2. `env -u http_proxy -u https_proxy node tools/cli.mjs release prepare --version 0.1.0`（会把 verdict 正文嵌进 release）
+3. 提交里带 `[build-app]` 触发 CI 的完整打包 job（`.github/workflows/ci.yml` 的 `app` job 条件是 head_commit 含该标记），
+   让门禁在 GitHub 的 Windows runner 上独立复跑一次 —— 这是判据 (4) 的 CI 半边。
+4. `CHANGELOG.md` 0.1.0「验证」小节里的数字仍是旧的（251 PE / 253 二进制 / “解包后程序能启动、退出码 0”），
+   要换成上面这组；并在「已知缺失」里保留真机未测的边界。
+5. 真机（判据 2/3）：开机后 `make win7-hostprobe`（现在会留 WER dump 与故障模块）。

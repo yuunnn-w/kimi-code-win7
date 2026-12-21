@@ -58,9 +58,16 @@ jobs:
           path: reports/*.json
 
   # The app build needs pnpm and the upstream native toolchain; it is kept separate so a broken
-  # upstream dependency never hides a broken series.
+  # upstream dependency never hides a broken series. It is expensive, so it does not run for every
+  # documentation push - but it always runs when the upstream pin moves: a bump PR (branch bump/*)
+  # and the merge commit that lands it (subject "upstream: pin …"). "The series still applies" is
+  # not evidence that the app still builds or that the Win7 gates still hold; only this job is.
   app:
-    if: contains(github.event.head_commit.message, '[build-app]') || github.event_name == 'workflow_dispatch'
+    if: >-
+      contains(github.event.head_commit.message, '[build-app]') ||
+      contains(github.event.head_commit.message, 'upstream: pin') ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'bump/'))
     runs-on: windows-latest
     needs: series
     permissions:

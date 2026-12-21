@@ -710,3 +710,8 @@ run 50867832775（含重跑）：series success；app **failure**。两次日志
 - 第一次 148MB 上传跑了约 20 分钟没有任何输出，无法区分「慢」与「卡住」，只能手动取消 ⇒ release v0.1.0 现在**没有资产**（旧资产已被删除逻辑移除）。这不是最终发布状态。
 - 已改 tools/release/upload.mjs：按字节每 10 秒报一次进度、默认 20 分钟超时（--timeout 可调），并且失败会打印 HTTP 状态。已提交推送。
 - 现在重新上传（带进度）。完成判据：日志出现 uploaded … size=<本地大小> state=uploaded，并且 gh api 的 assets 非空。之后必须再做一次 release prepare + gh release edit（正文要引用含 0006 的那次构建）。
+## 1ac. 节点 2026-12-22 03:2x：CI app job 正在带 DEBUG 跑（run 50873229090），本地上传已放弃
+- 该 run 由带 [build-app] 的提交触发，**包含** DEBUG=electron-builder 的那步（step 名 build the installer），但**不包含**后来的发布步骤 ⇒ 它不会产出资产；它的价值是把之前两次的静默停止变成可读日志。
+- 本地上传已停止（24 KB/s 传不完）。中止没有留下 incomplete 资产；v0.1.0 目前 assets 为空，等由 CI 发布。
+- 真机仍不可达（ssh 超时）。
+- 下一轮顺序：1) 读 50873229090 的 app 结论与（若失败）DEBUG 日志定位点；2) 解决后再触发一次带发布步骤的 [build-app]，让 CI 生成并核对资产；3) 真机开机后 make win7-hostprobe（判据 2/3）。

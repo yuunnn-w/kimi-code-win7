@@ -1118,3 +1118,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 完整 `build dist`（修好我自己引入的 scanDirs 形状 bug 之后）**exit=0**，全部门禁在同一次运行里保持绿：`package check`（含对装出来的树）、`win7 depends`（真分析器）、**两条 `win7 graph` 链 0 unresolved**、`win7-runcheck: 5/5`、`check-bundle: 4 rule(s), 0 did not fire`。
 清单对照（`package manifest`）：**改动前 7256 个文件 → 现在 7252**，正好少 4 个：`api-ms-win-core-synch-l1-2-0.dll` 与 `bcryptprimitives.dll`（应用根 + `resources/windows-bash/usr/bin/`）不再出现，`grep hits = []`。
 ⇒ 上一轮定位的机制被证实并按事实修好：那四个文件确实来自「扫描本机 node.exe」这个非事实输入；现在包里的每一项都由**被打包镜像的导入表**决定。两台机器构建差异的这条成因消除。
+
+（10:2x）正在发布**修正后的这次构建**：`148,590,903` 字节，`sha256 1146a4441793838c144b3c9e2c397235e781446803e98c8a2694c100a544fff5`（取代挂在 v0.1.0 上的 CI 那份 `3a4400e0…`——它虽然全绿，但包里有 4 个由宿主替身生成的文件）。上传完成后重新生成 release 正文，使正文里的产物事实与挂出来的一致；真机要测的就是这一份。

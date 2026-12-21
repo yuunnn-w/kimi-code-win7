@@ -54,9 +54,14 @@
 - CI（`ci.yml`）在 `main` 上绿。
 - 漂移分级：`1.8.0-canary`、`1.7.1` 下补丁全部 `exact`；对更早几个月的 `1.4.0` 也 **0 冲突**
   （当时 4 条补丁需 3-way 自动合）。
-- 打包产物门禁：`win7 imports` 对解包目录 251 个 PE、20589 条导入 → 需要兼容层补 0、未覆盖 0、
-  UCRT 导入者 0；`win7 depends`（`YY.Depends.Analyzer /Target:6.1.7600`）253 个二进制 → **0 failing**。
-- 解包后的程序在构建主机（Windows 11）上能启动（launch 日志、崩溃上报器启动，退出码 0）。
+- 打包产物门禁（2026-12-22 干净重建，完整输出在 `reports/manual/win7-verdict.md`）：
+  `win7 imports` 扫解包目录 249 个 PE、2868 条**系统模块**导入 → 未覆盖 0、UCRT 导入者 0；来自 kit 的导入
+  不算「随包模块所以构造上满足」，每一条都必须能被策略行或本次生成的 forward 列表解释，否则
+  `kit-name-unexplained` 直接失败。`win7 graph`（主门禁）对 **主程序** 与 **内置 shell** 两条链、
+  带 `--known-open false`（不使用任何豁免）→ 0 unresolved，且它会沿前转件走到系统导出为止。
+  `win7 depends`（`YY.Depends.Analyzer /Target:6.1.7600`）258 个二进制 → 0 failing。
+- `win7 runcheck` 2/2：内置 bash 从中性目录启动并执行命令；主程序启动后保持运行并写出自己的 `[launch]` 日志。
+  `kit smoke` 两种模式（强制仿真 / 默认）都通过。
 - 对上游 workspace 的真实安装通过：`companion/*` 被识别为工作区包，`apps/desktop` 解析 `@kimi-win7/*`。
 - 对照真实 Windows 导出表校验 API 清单（`make win7-symbols`），纠正了 4 处错误认知：
   `PdhAddEnglishCounterW`、`DwmGetWindowAttribute` 其实 Win7 就有；`QueryInterruptTimePrecise`、
@@ -67,8 +72,12 @@
 
 ### 已知缺失
 
-- 未在真实 Windows 7 SP1 x64 上运行过。静态导入表干净不等于运行时行为正确；
-  判定与后备路径见 `docs/adr/0004-electron-floor-ladder.md`，真机清单在 `tests/smoke/win7/checklist.md`。
+- **真机 Windows 7 的运行时结论仍未复测。** 之前真机测到的部分通过（安装包静默装好、兼容层在真机被验证、
+  shell 辅助工具可用）与失败（bash 0xC0000139、主程序 0xC0000005）都发生在旧策略的包上；后来发现这两条
+  很可能是我们自己的改动造成的（搬动 ImportAddressTable、以及 kit 实现遮蔽系统 API），两条都已修复并在
+  构建主机上验证。因此本发布不声称「Win7 上可用」，只声称上面列出的门禁与构建主机上的运行结果。
+  复测工具：`make win7-hostprobe`（含 shell 步骤、WER LocalDumps 与故障模块），判定与后备路径见
+  `docs/adr/0004-electron-floor-ladder.md`，清单在 `tests/smoke/win7/checklist.md`。
 - 商业面只处理了两处（升级/定价入口、套餐与配额）。账户登录、遥测、反馈上传、企业成员、
   自动更新检查在矩阵与清单里已声明但未接线（`docs/decommercialization.md` 的状态列）。
 - 一条补丁（`00-edition/0003`）与 `20-build/0001` 共用插入点，因此漂移分级里它显示为 `3way`

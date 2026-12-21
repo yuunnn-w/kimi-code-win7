@@ -752,3 +752,40 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 - 也修了我自己的证据规则错误：artifact 路径写成 .ci-build-dist.log（点开头），Actions 的 glob 不匹配点文件，而 if-no-files-found: ignore 把这件事藏住了 ⇒ 需要日志的那次没有日志。改成 ci-build-dist.log，并把缺失改成 error。
 - 已触发 run 50877660372（含 0006 + vendor fetch + 发布资产步骤）。期望：series 与 app 全绿，并且资产由 CI 上传（release upload 会核对 size/state）。
 - 我把 transcript 步骤插到了文件里第一个 upload-artifact 前，那是 series job ⇒ series 因缺日志失败、app 被 skip。已移到 app job 的打包步骤之后（if-no-files-found: error 让这种错立刻可见，正是它抓出来的）。新 run 50877913230 已触发。
+
+## 1aj. 从这里继续（当前唯一未完成的两件事 + 精确命令）
+
+**A. CI 全绿（判据 4）** —— 正在跑 run `50877913230`（`gh workflow run ci.yml` 触发，包含 app job）。
+  已经定位并修掉两处 CI-only 的失败：
+  1) electron-builder 在 CI 里的**隐式发布**让打包在 “collected node modules” 后静默退出 —— `20-build/0006`（win7 分支 `publish: preview || win7 ? null : …`）之后 CI 打包能跑完；
+  2) `win7 depends` 需要被钉住的 YY.Depends.Analyzer —— app job 现在先跑 `node tools/cli.mjs vendor fetch`。
+  我自己放错位置的 transcript 步骤（插到了 series job）已被 `if-no-files-found: error` 立刻暴露并移到 app job。
+  检查：
+  ```
+  env -u http_proxy -u https_proxy gh run view 50877913230 --json status,conclusion,jobs \
+    -q '{status,conclusion,jobs:[.jobs[]|{name,conclusion,failed:[.steps[]|select(.conclusion=="failure")|.name]}]}'
+  # 失败就看 transcript：gh run download 50877913230 -n build-dist-log -D .cache/artlog; tail -40 .cache/artlog/ci-build-dist.log
+  ```
+  若 app job 全绿：资产会由 CI 的 `release upload` 发布（它会核对 size/state），届时 (4) 的 CI 半边完成。
+
+**B. 真机复测（判据 2、3）** —— 目标机 `azusa@192.168.0.107` 自 02:5x 起一直关机。**注意它是判据 2/3 的唯一裁决者**，
+  在此之前所有对外文案都必须保持「构建主机已验证 / 真机未复测」的写法（现在就是这么写的）。
+  开机后：
+  ```
+  env -u http_proxy -u https_proxy node tools/cli.mjs win7 hostprobe   # push → install → kit → shell → start → launch → events → collect
+  ```
+  期望证据：`[shell]` 里 bash 版本 + `SHELL_OK`；`[start]` 后 `%APPDATA%\KimiCodeCommunity\chrome_debug.log` 或
+  `.kimi-code-community/logs` 有内容；失败则 `events` / `collect` 会给出故障模块与 WER dump（§1h 起已加）。
+  hostprobe 现在会挑**最新**的安装包（dist/ 或 dist-app/），报告头部会写明它跑了哪一份。
+
+**C. 还没做的产品面（判据 5 里明确写为未接线，别当已完成）**：`account-oauth`、`business-membership`、
+  `telemetry`、`feedback-survey`、`remote-control`（机制都在 `docs/decommercialization.md`，状态由
+  `config/edition-surface.json` 的 status/evidence 决定，`make check` 会核对声明必须有机制）。
+  已生效的是：`upgrade-prompts`、`plan-usage-quota`、`commercial-branding`（产品身份隔离）、`auto-update-channel`（本轮）。
+
+**D. 上游可提的通用修复（对外动作，需要同意）**：上游 windows-bash 的包集合缺 `dumper.exe` 需要的
+  `msys-z.dll` / `msys-zstd-1.dll`（在任何 Windows 上都坏）。我们靠 `20-build/0004` 补。若要提 issue，
+  按契约把补丁的 `Upstream:` 改成 `pending#<n>`。草稿要点已在 §1s。
+
+环境提醒（反复用到）：git push 需要 `env http_proxy=http://127.0.0.1:7890 https_proxy=... git -c http.version=HTTP/1.1 push`；
+gh/node 直连可用时就别带代理；打包必须 `KIMI_WIN7_ELECTRON_DIST=<解包好的 electron dist>`（GitHub release-asset 主机时通时不通）。

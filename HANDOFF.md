@@ -1108,3 +1108,8 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 正在验证（task bash-wvwkr7zh，日志 `.cache/build-dist-advisory.log`）：完整 `build dist` → 写清单 `.cache/manifests/d.json` → 断言那两个名字**不再出现在包里**、且所有门禁保持绿。结果回来前不改任何结论。
 
 **新观察（未解释，记录而非结论）**：把「读前转导出」的测试改成用 Windows 自带的 api-set stub（System32/api-ms-win-core-synch-l1-2-0.dll）做 fixture 后，我们的 `PeFile.exportTable()` 对它返回**空表**（断言 `exports something` 失败）。可能是我们的解析器读不了这类 stub（它们的导出可能由 loader 特殊解析），也可能是这类文件在 System32 里只是占位。**这条不确定，所以测试仍保持「有理由的 skip」**，不改回假通过。下一步若要修：先用 vendor 的真实 6.1 dump 与 dumpbin 对照，再决定是不是解析器缺陷（这关系到 `win7 graph` 对 api-set 的处理路径）。
+
+## 1bd. 节点 10:0x：我的「只建议」改动自己引入了一个 bug，被验证构构建抓到并修好（`74d0f3d`）
+`scanDirs` 改了返回形状，漏掉最早的 `--scan` 分支 ⇒ afterPack 调用 `kit build --scan appOutDir` 时 `dirs` 是 undefined ⇒ 打包死于 `Cannot read properties of undefined (reading length)`。
+直接验证该路径已恢复：`kit build --scan <packaged tree>` 重新生成带 722 个 forward 的 `win7fixups.dll`，**不再生成任何 api-set 前转件**。
+正在重跑完整 `build dist`（task bash-ctu5wa74，日志 `.cache/build-dist-advisory2.log`）→ 写清单 `d.json` 并核对那两个名字不在包里、所有门禁保持绿。**在此之前不改结论。**

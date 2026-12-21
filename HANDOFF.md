@@ -799,3 +799,4 @@ gh/node 直连可用时就别带代理；打包必须 `KIMI_WIN7_ELECTRON_DIST=<
 build app 后 edition check-bundle 报：**nothing replaced packages/telemetry/src/index.ts（rule @moonshot-ai/kimi-telemetry）** ⇒ desktop 的 bundle 里根本没有这条 import；那个包只被 apps/kimi-code（CLI）用。
 已删掉死规则与 stub（make stub-check 2/2、make check 7/7 恢复正常），并把实测结论写进 docs/decommercialization.md 的 telemetry 行：正确落点是 desktop 自己的 main/diagnostics/telemetry*.ts 与 track.ts。
 教训（值得留着）：这正是 check-bundle 这类「别名必须被证明生效」门禁的价值 —— 我在 stub-check 通过之后仍然错了，只有真实构建能看出规则没触发。
+- CI run 50877913230 的 app job 进展（04:4x）：build install success；**build the installer 已运行多分钟**（之前三次都在 <1 分钟内在 “collected node modules” 后静默退出）⇒ 20-build/0006 去掉隐式发布很可能就是修复。后面排队的是 transcript、vendor fetch、win7 depends、CI 发布资产、artifact。结论未到之前不写成通过。

@@ -741,3 +741,7 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 - CI 的 app job 用 node tools/cli.mjs **build dist**；我本地一直跑的是 **build package**。两者步骤表不同：dist 多了 pnpm run build:packages 与 npm run prepare:windows-bash（package 假定它们已跑过）。
 - 也就是说 CI 会走 prepare:windows-bash（上游用它的 lock 重新生成内置 shell 的 resources-stage）。之前我担心 over-packaging 时「上游 hook 会丢弃我们 staged 的模块」，正是这一步。
 - 正在本地复现：node tools/cli.mjs build dist（日志 .cache/build-dist.log）。若它在同一点失败，问题就不是 runner 环境，而是 dist 配方里那一步与 electron-builder 的相互作用。
+## 1ah. 节点 2026-12-22 04:1x：CI 的配方在本地完整通过 ⇒ CI 失败是环境相关，等 transcript
+- node tools/cli.mjs build dist（与 CI app job 完全同配方：含 build:packages 与 prepare:windows-bash）本地 **exit=0**：
+  win7 imports 未覆盖 0；win7 depends 0 failing；**两条 graph 链 0 unresolved**；win7 runcheck **2/2**（bash 中性目录可用；主程序 alive 并写 [launch] 日志）；edition check-bundle 2/2。
+- 结论：失败不在我们的步骤顺序或补丁里（11 条 series 在两条路径上都成立）。剩下两种可能：runner 上的 Electron 下载/解包路径，或 pnpm 全新安装与 electron-builder 的 npm 检测相互作用。run 50875488769 的 build-dist-log artifact 会给出尾部证据。

@@ -1135,3 +1135,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - CI `50912412456`：series **失败在 `tool tests`**。原因不是流水线，而是**我刚写的那条测试假设错**：干净 runner 上 `kit build` 在打包前**没有** forward 导出（前转项只在描述符被改归属后才出现，而那发生在 packaging 里）。
 - 修法（`f5a9716`）：两种状态都测出能证的东西——有 forward 时校验 `forward{dll,symbol}` 与导出名不含 forward 串；没有时断言**解析器不得凭空造出 forward**，并给出有理由的 skip。本地两条路都验证过：有报告 → 18/18；移掉报告（等价 CI 状态）→ 17 pass + 1 stated skip、0 fail。
 - CI `50913455413`（push）：series **success**（app 按规则 skip）。**修正后的流水线在 CI 上端到端（含 app job）还没跑绿过**——已触发 `50914129765`（full dispatch），它同时会带自己的 `package-manifest.json`，可与本地清单对照。
+
+## 1bg. 节点 11:5x：发布物的选择已明确决定并记录（不靠巧合）
+线上 v0.1.0 现在挂的是 **CI run `50914129765` 那次构建**：151,186,248 字节，`sha256 839d4096…`（API 只有一个资产、`state=uploaded`，无 `.swapping` 残留）。
+决定与理由：CI 那条 run 在配方内跑完了全套门禁，**包括 `package install-check`**（安装 → 对装出来的树做内容断言与 runcheck → 卸载），因此它与工作站构建拥有同等级的验证，而且它是可从 CI 复现的产物。我先前从工作站重传是在覆盖一个已经更好的来源，已中止那次上传（避免无意义地搬运 150MB 并让发布物变成「谁最后传谁」）。
+代价与如实记录：我为了快速验证而用 `timeout 30` 跑过一次 `release upload`，把 149MB 上传中途掐断，需要显式收尾——现在收尾的方式是确认线上只有一个资产且状态完整，而不是假设它没事。
+真机要测的对象 = **线上这份**（`839d4096…`）；`make win7-hostprobe` 会把选中 installer 的 sha256 写进报告，跑之前先 `gh release download v0.1.0` 取回它。

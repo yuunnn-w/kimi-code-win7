@@ -154,3 +154,13 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 （Windows 上 SSH 会话是 session 0，GUI 进程不会出现在桌面上，这一步是必须的）→ 对比官方/社区
 两处状态 → 收集应用日志，结果写入 `reports/manual/win7-hostprobe-*.md`。`WIN7_HOST` / `WIN7_DEST`
 环境变量可改目标机器与目录。
+
+### 扫描器自己的两个已知不足（真机跑出来的）
+
+1. 对**随包分发的 DLL** 的导入，现在只是「跳过」，没有去查那个文件自己的导出表：
+   `msys-z.dll!compress`、`msys-zstd-1.dll!ZSTD_*` 这类条目因此语义不清（可能是名字确实不在那里面）。
+   修法：用已有的 PE 导出读取器，把「来自自带模块的导入」改为按该模块的导出表判定。
+2. `ntdll.dll!RtlWaitOnAddress` / `RtlWakeAddressSingle` 是真实的 Win7 缺口（ntdll 是系统模块，前转件不管用）。
+   修法：正是 `shimimports` 的能力——把这些导入移到 `win7fixups.dll`，需要的是补上策略行与实现。
+3. `msvcrt.dll!__p___initenv` 等 5 个名字只出现在 msys 的冷门辅助程序（`getprocaddr*.exe`）里：
+   要么从包里去掉这些工具，要么承认它们在 Win7 上不可用；不该假装通过。

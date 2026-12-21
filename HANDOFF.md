@@ -1100,3 +1100,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 `build package` 在第一步失败，日志显示打包前的 `kit build` 在没有 win-unpacked 可扫时会**退化成扫描本机 node.exe（替身）**：本地因此生成了 `api-ms-win-core-synch-l1-2-0.dll`（3 个前转）并进了包；CI 那台机器没有这个输入，所以它的包没有。同一退化还把宿主 node 的 `EventSetInformation` 报成 `UNCOVERED` 并让配方红。
 ⇒ 这不是「机器依赖不同」，而是**我们把一个非事实输入的东西放进了包里**，且它能让构建因宿主版本而失败。修法（下一步，未做）：让打包前的 kit 扫描只检查不产出（或由 afterPack 那一次按事实产出），并明确「扫描对象不是发布物」的状态。
 详见 `reports/manual/win7-verdict.md` 的「找到了：本地多出的前转件来自 kit build 的替身扫描」。
+
+## 1bc. 节点 09:5x：把「替身扫描」降级为只建议（`tools/kit/build.mjs`，提交 `9b36fbe`）
+`scanDirs` 现在返回 `{dirs, advisory}`：只有**事实**（会被打包的镜像）决定生成哪些前转件、也只有事实能让构建红；宿主 node.exe 的扫描明确标注 `[advisory: not part of the package]`。
+即时效果（本地实测）：干净 `kit build` 后 `compat/out` 只有 `win7fixups.dll`（+ def），不再有 `api-ms-win-core-synch-l1-2-0.dll` / `bcryptprimitives.dll`；`kit-smoke` PASS；`win7 imports --dir compat/out` 0 问题；`make check` 7/7。
+代价（如实记录）：`tests/tools.test.mjs` 里「forwarded export」这条**失去 fixture 而 skip(1)**——它原本依赖那个偶发产物存在。已把 skip 写成有理由的 skip；**后续工作**：把它改成自包含（测试自己写一个 .def 并编译），恢复这条覆盖。
+正在验证（task bash-wvwkr7zh，日志 `.cache/build-dist-advisory.log`）：完整 `build dist` → 写清单 `.cache/manifests/d.json` → 断言那两个名字**不再出现在包里**、且所有门禁保持绿。结果回来前不改任何结论。

@@ -84,7 +84,7 @@ jobs:
         run: |
           # The last three runs died after "collected node modules" with no error text at all.
           # Keep the transcript: a failing job must leave the reason behind, not just a red mark.
-          node tools/cli.mjs build dist 2>&1 | tee "$GITHUB_WORKSPACE/ci-build-dist.log"
+          node tools/cli.mjs build dist 2>&1 | tee ci-build-dist.log
           exit "${PIPESTATUS[0]}"
       - name: keep the packaging transcript
         if: always()

@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The app job is gated on an explicit ask, and its condition already names this event; without a
+  # trigger here that condition could never be true, and re-running the heavy job meant inventing
+  # a commit whose message carried [build-app].
+  workflow_dispatch:
 
 permissions:
   contents: read

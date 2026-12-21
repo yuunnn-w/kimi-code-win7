@@ -1034,3 +1034,10 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 顺带修了 `resolveRepo` 的一个系统性毛病：`resolveRepo(<绝对路径>)` 会把仓库根拼在前面（`D:/repo/C:/Users/…`），表现为「missing manifest」这类假错误。
 - 实验计划（修正版）：这次 `build dist`（`.cache/build-dist-repeat.log`，task bash-muefy6dz）跑完后 `package manifest write` 存成 A；再跑一次存成 B；`package manifest compare A B`。
   **判据**：A==B ⇒ 流水线是确定的，之前 CI/本地的差异只能来自两台机器的依赖图（哪些 prebuild 被装进来）；A!=B ⇒ 我们的步骤有非确定性，要先钉住再谈发布物一致性。
+
+## 1av. 节点 06:3x：第二次完整 `build dist` **exit=0**（这是第一次由配方自己跑 `package install-check`），可复现性对照进行中
+- `.cache/build-dist-repeat.log`：`package check` → **`package install-check`（安装→对装出来的树跑断言与 runcheck→卸载）→ imports → depends → 两条 graph → runcheck 4/4 → check-bundle 4/4**，配方 exit=0。
+  （链式命令末尾的 ENOENT 只是我把快照 `.cache/tree-a` 删了造成的，不影响构建结论；`REPEAT_EXIT=0`。）
+- 清单 A 已生成：`package manifest write --out .cache/manifests/a.json` → **7256 个文件 / 489,768,186 字节**（与之前对本地树的统计一致）。
+- 正在跑第三次构建（task bash-nbyi6wtd，日志 `.cache/build-dist-repeat2.log`），跑完自动写清单 B 并 `manifest compare A B`。
+  **判据**：identical ⇒ 流水线确定，先前 CI 与本机的包差异只能来自两台机器的依赖图；not identical ⇒ 先把不确定处钉住（列出的就是文件级证据）。

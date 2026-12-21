@@ -34,6 +34,21 @@
 - **配方能独立成立**：`work prepare` 重排整棵树会清掉 node_modules，`build app` 曾因此在上游脚本里报
   `ERR_MODULE_NOT_FOUND: 'tar'`。`tools/build/run.mjs` 支持 `{"uses": "<recipe>"}` 内联，
   `app`/`dist`/`package` 第一步即 `install`（pnpm 在未变时是秒级 no-op）；这条不变式有测试钉住。
+- **CI 全绿**（run `50893325430`，headSha `d094117`）：`series` 与 `app` 都 success。这不是看步骤颜色——
+  把那一步的 transcript 下载下来核对过：`build:renderer` → 打包 → `package check`（"the shipped artifact is what we
+  say it is"）→ `win7 imports` → **`win7 depends`：260 binary(ies), 0 failing（用真分析器）** → **两条 `win7 graph`
+  链 0 unresolved** → **`win7-runcheck: 4/4`** → **`check-bundle: 4 rule(s), 0 did not fire`**。
+  前两次「CI 绿」的判断是错的，原因在我方：`exit "${PIPESTATUS[0]}"` 在 runner 默认的 PowerShell 里展开成空串，
+  把配方在中途 exit 1 吞掉了；而配方会在那里退出，是因为 `vendor fetch` 排在打包之后、分析器不在磁盘上。
+  修：`vendor fetch` 前置、该步骤明确 `shell: bash`、删掉与配方重复的独立 `win7 depends`。
+- **安装态也被当成被测对象**：`package install-check` 静默运行发出去的安装包，对**装出来的目录树**跑同一套断言，
+  然后对它跑 `win7 runcheck`（bash 中性目录、主进程 alive + `[launch]` 日志、winpty、包内 node-pty 真的 spawn 出 pty），
+  最后卸载。构建主机实测全绿。产物查找统一到 `tools/lib/artifact.mjs`，于是「发布的」与「装了验证的」不可能是两个文件。
+- 挂在 v0.1.0 上的资产现在是 **CI 那次构建的产物**（151,187,685 字节，
+  `sha256 3a4400e00eaf16a52ab16aeaf36962e9ebfc469acc3db4f248c60c07d9ea24cc`）；它在自己那次构建上通过了上面所有门禁。
+  要验证「发出去的这一份」在真机上的表现，应先把这个资产取回本机再安装，而不是拿工作站的替代品测。
+
+
 - **遥测面按实测落点接线**（`config/edition-surface.json` 的 `telemetry`：declared → implemented）：
   除 desktop 主进程的 `diagnostics/telemetry.ts`，内嵌 server 还有第二条 cloud appender
   （`packages/kap-server/src/services/telemetry.ts`，`appName=kimi-code-cli`、`uiMode=web`）——只替换前者等于没关掉。

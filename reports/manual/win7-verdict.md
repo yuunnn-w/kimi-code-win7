@@ -24,15 +24,18 @@
    主进程存活并写出 `[launch]` 日志、`winpty-agent 0.4.4-dev`、用包内 node-pty 真的 spawn 出 pty ⇒ `PTY_OK`），
    随后卸载（exit 0）。「安装包 → 装出来能运行的应用」这条链在 Windows 11 上成立；Windows 7 上是否成立仍只能等真机，
    但真机要跑的内容现在更完整了（`probe.cmd` 多了 `terminal` 步骤）。
-4. CI 侧的真相（我之前写过「CI 已把整套门禁跑绿」，那句**不成立**，在此撤回并给出实测顺序）：
-   干净 runner 上确实跑绿的是 `work prepare`→`check`→`kit`→打包（含 renderer）→`package check` 655 条→`win7 imports` 0 未覆盖→
-   独立的 `win7 depends`（真分析器，260 个二进制 0 failing）。**但 `build dist` 配方内部在它的 `win7 depends` 那一步中止了**：
-   当时 `vendor fetch` 还排在打包之后，分析器不在磁盘上，工具正确地拒绝用自己的扫描顶替；而那步的退出码又被
-   `exit "${PIPESTATUS[0]}"` 吞掉 —— runner 默认 shell 是 PowerShell，没有 `PIPESTATUS`，展开成空串 ⇒ `exit ""` ⇒ 步骤报成功。
-   所以 `win7 graph` / `runcheck` / `check-bundle` **没有在 CI 上跑过**（只有构建主机跑过）。
-   已修：`vendor fetch` 移到打包之前、`build the installer` 明确 `shell: bash`、删掉与配方重复的独立 `win7 depends`。
-   发布步骤此前两次失败也都是我方的写法问题：bash 的 `VERSION=$(…)`，以及产物只从 `dist/` 找（runner 上它在 `work/…/dist-app/`）。
-   完整一条绿的 run 待 `50892775627` 或其后。
+4. CI 侧的真相（我之前写过「CI 已把整套门禁跑绿」，那句当时**不成立**，在此撤回；现在成立，并且是把 transcript 下载下来核对过的）：
+   run **`50893325430`（headSha d094117）全绿**：`series` success，`app` success。它的 `build the installer` 内部顺序是
+   `build:renderer` → `dist:prebuilt-renderer` → **`package check`：the shipped artifact is what we say it is** →
+   `win7 imports` → **`win7 depends`：260 binary(ies), 0 failing（这次用的是真分析器——`vendor fetch` 已前置）** →
+   **两条 `win7 graph` 链：0 unresolved** → **`win7-runcheck: 4/4 image(s) load and run`** →
+   **`check-bundle: 4 rule(s), 0 did not fire`**。之前那次「绿」是假的：配方在内部 `win7 depends` 处 exit 1，
+   而 `exit "${PIPESTATUS[0]}"` 在 PowerShell 下展开成空串把失败吞掉了；修法是 `vendor fetch` 前置 + `shell: bash` +
+   删掉与配方重复的独立 `win7 depends`。发布步骤此前两次失败也都是我方的写法问题（bash 的 `VERSION=$(…)`；产物只从 `dist/` 找）。
+   **现在挂在 v0.1.0 的资产是 CI 那次构建的产物**：151,187,685 字节，`sha256:3a4400e00eaf16a52ab16aeaf36962e9ebfc469acc3db4f248c60c07d9ea24cc`，
+   `state=uploaded`（它在自己那次构建上通过了上面所有门禁，包括 content 与 runcheck）。
+   它与工作站那份大小不同（+2.5 MB），原因未查——要测**发出去的这一份**时应先把它取回本机（`gh run download 50893325430 -n win7-installer`
+   或 release 资产），而不是用本地那份代替；这条已写进下一步。
 5. 去商业化：`telemetry` 面按实测落点接线（desktop 主进程 + kap-server 两条 cloud appender 都被替换，
    且已由 `package-check` 在发布字节里证明），`config/edition-surface.json` 里 implemented 的有
    `plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry`；

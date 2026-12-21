@@ -431,3 +431,31 @@ electron-builder 会无声停在 “unpacking default Electron distribution”�
 **判据状态**：(1) 图/表：两条链 0 unresolved（含前转目标），`depends` 258 个 0 failing ✓（已在 §1j 的新包上验证）。
 (2) 真机 shell：待开机。 (3) 应用：现在**在构建主机上就有可复现失败**，比等真机快；上表就是定位过程，未修完之前
 release 正文与 README 不得声称应用可用（当前文档已按此写）。 (4) `make check` 7/7、`node --test` 14/14、CI `series` 绿。
+
+## 1l. 节点 2026-12-22 01:5x：定位完成 —— 机制没问题，是我们的**实现**在新系统上遮蔽了系统 API
+
+决定实验（`.cache/ab-forwardonly.mjs`，直接改包内主程序，先备份 `.cache/app-backup.exe`）：
+把主程序那条 411 名的 KERNEL32 描述符改指向一个**只有前转、不实现任何东西**的模块
+（`w7app.dll`，410 条 `name=kernel32.name`；用 `x86_64-w64-mingw32-gcc -shared -static empty.c w7app.def` 造的，
+和 `make kit` 造 api-set 前转件同一套路）：
+
+```
+pointed 1 descriptor(s) at w7app.dll (forward-only, 410 forwards)
+app with a forward-only kernel32: ALIVE → 主程序正常启动并打出自己的 [launch] 日志
+```
+
+⇒ 「整条描述符改归属」这个机制对打包后的主程序也是可用的；让它崩的是 kit 里那 13 个**实现**
+在 Win11 上遮蔽了真正的系统实现（`0x80000003`，在任何 JS/日志之前）。这也解释了真机上
+`KimiCodeCommunity.exe` 的早期失败：同一条原因，不分系统版本。
+
+**下一步（明确、通用、可在构建主机验证）**：给 `compat/src/win7fixups.c` 加一条规则 ——
+每个实现先解析系统导出，存在就调用系统的，只有系统没有时才用自己的实现：
+`kim_real(module, name)`（`GetModuleHandleW` + `GetProcAddress`，失败再 `LoadLibraryExW`；结果 memoize），
+每个导出开头 `void *r = kim_real(L"kernel32", "X"); if (r) return ((proto)r)(args...);`。
+适用面 = 表里所有 `since` > 6.1 且 `kit: win7fixups` 的行（也就是全部 emulate/fail-open 实现）。
+验收顺序：`make kit` → `make kit-smoke`（真机上语义仍要过）→ 把包内主程序的描述符指回
+`win7fixups.dll` 并跑 `win7 runcheck`（期望 ALIVE）→ 完整 `build package` 复跑门禁 →
+`config/win7-known-open.json` 删除 3 条 shell 条目（§1j 已证明不需要豁免）→ verdict/CHANGELOG 数字更新 →
+`gh release upload` 换新资产。
+注意：`.cache/app-backup.exe` 是改归属后的包内主程序备份；实验把 `win-unpacked/KimiCodeCommunity.exe`
+改成了指向 `w7app.dll` 的诊断版本，**下一次 `build package` 会重生成**，别拿它当真产物。

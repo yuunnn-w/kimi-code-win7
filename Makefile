@@ -111,6 +111,12 @@ win7-imports:
 win7-symbols:
 	$(CLI) win7 symbols
 
+windows-bash-deps:
+	$(CLI) windows-bash deps --modules $(MODULES)
+
+windows-bash-floor:
+	$(CLI) windows-bash floor
+
 win7-graph:
 	$(CLI) win7 graph --root $(DIR) --entry $(ENTRY)
 

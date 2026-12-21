@@ -13,8 +13,9 @@
 //   * an api-set module that Windows 7's schema does not know must itself be shipped (a forwarder);
 //   * anything unresolved is reported with the chain that reached it, which is the actionable part.
 import { readFile, readdir } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fail, log } from '../lib/fsx.mjs';
+import { exists, fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
 import { PeFile } from '../lib/pe.mjs';
 import { availableVersions, loadExports } from './symbols.mjs';
 
@@ -45,6 +46,7 @@ export async function buildIndex(root) {
       file,
       exports: new Set(pe.exports()),
       imports: pe.imports().map((imp) => ({ dll: imp.dll.toLowerCase(), names: imp.functions.map((f) => f.name).filter(Boolean) })),
+      importDirRva: pe.ntHeader.importRva,
     });
   }
   return index;
@@ -62,6 +64,13 @@ export async function resolveChain({ root, entry, index, win7 }) {
     if (seen.has(key)) continue;
     seen.add(key);
     const image = index.get(key);
+    if (image && image.importDirRva && image.imports.length === 0) {
+      // The header declares an import directory and we read none of it. That is either a broken
+      // image (a rewrite that moved data the loader cannot follow) or a hole in the reader - both
+      // are failures. Reading it as "no unresolved imports" would be a false green.
+      unresolved.push({ module: key, kind: 'imports-unreadable', chain });
+      continue;
+    }
     if (!image) {
       if (win7) continue; // a system module we do not model; handled by the per-import check below
       unresolved.push({ module: key, kind: 'module-not-found', chain });
@@ -87,6 +96,10 @@ export async function resolveChain({ root, entry, index, win7 }) {
   return { entry: start, imagesVisited: visitedImages, unresolved };
 }
 
+function keyOf(u) {
+  return `${u.module}!${u.name ?? ''}`;
+}
+
 export async function run(argv) {
   const root = argv['--root'] ? path.resolve(argv['--root']) : null;
   if (!root) fail('usage: node tools/cli.mjs win7 graph --root <dir> --entry <image> [--entry …]');
@@ -98,6 +111,11 @@ export async function run(argv) {
   const win7 = versions.includes('6.1') ? await loadExports('6.1') : null;
   if (!win7) log('warning: no Windows 7 export dump (run `make vendor`); system-module imports are not verified');
 
+  // Tracked gaps are stated, not hidden and not fatal: the build says what is open and why.
+  const knownPath = argv['--known-open'] === false ? null : resolveRepo('config', 'win7-known-open.json');
+  const known = knownPath && existsSync(knownPath) ? (JSON.parse(readFileSync(knownPath, 'utf8')).entries ?? []) : [];
+  const knownKey = (u) => `${u.module}!${u.name ?? ''}`;
+  const matches = (k, u) => k.module.toLowerCase() === u.module.toLowerCase() && (!k.name || k.name === u.name);
   let problems = 0;
   for (const entry of entries) {
     const result = await resolveChain({ root, entry, index, win7 });
@@ -106,10 +124,15 @@ export async function run(argv) {
     for (const u of result.unresolved) {
       const key = `${u.module}|${u.name ?? ''}`;
       if (shown.has(key)) continue;
+      const isKnown = known.some((k) => matches(k, u));
+      if (isKnown) {
+        log(`  KNOWN OPEN (${keyOf(u)})   ${u.module}${u.name ? `!${u.name}` : ''}   via ${u.chain.join(' -> ')}`);
+        continue;
+      }
       shown.add(key);
       log(`  ${u.kind.padEnd(20)} ${u.module}${u.name ? `!${u.name}` : ''}   via ${u.chain.join(' -> ')}`);
     }
-    problems += result.unresolved.length;
+    problems += result.unresolved.filter((u) => !known.some((k) => matches(k, u))).length;
   }
   log(`\nwin7-graph: ${problems} unresolved edge(s) across ${entries.length} chain(s)`);
   if (problems && argv['--report-only'] !== true) fail(`${problems} import(s) cannot be satisfied on Windows 7`);

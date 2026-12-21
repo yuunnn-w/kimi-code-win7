@@ -48,6 +48,8 @@ function headerOffsets(buf) {
 
 const alignUp = (value, a) => (value + a - 1) & ~(a - 1);
 
+let argvAllowRiskyPlacement = false;
+
 export async function shimImage(file, shims) {
   const buf = await readFile(file);
   if (buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) return { file, changed: 0, reason: 'not a PE' };
@@ -112,6 +114,10 @@ export async function shimImage(file, shims) {
     [...byTarget.keys()].reduce((n, t) => n + block(t.length + 5), 0) +
     1024;
 
+  // the image may be grown by the placement strategy; keep one mutable reference
+  const host = { buf };
+  const outBuf0 = host.buf;
+
   // --- choose placement ------------------------------------------------------------------------
   let regionEnd = pe.rvaToOffset(importRva) + descriptors.length * 20 + 20;
   const note = (at) => { if (at > regionEnd) regionEnd = at; };
@@ -129,15 +135,26 @@ export async function shimImage(file, shims) {
   if (startAt + needed <= own.raw + own.rawSize) {
     rvaOf = (fileOffset) => own.va + (fileOffset - own.raw);
   } else {
-    const placed = appendSection(buf, ho, alignUp(needed * 2 + 4096, 16));
-    if (!placed) return { file, changed: 0, reason: `no room in ${own.name} (need ${needed}) and no header space for a new section` };
-    startAt = placed.raw;
-    placedHeader = placed.headerOffset;
-    placedVa = placed.va;
-    rvaOf = (fileOffset) => placed.va + (fileOffset - placed.raw);
+    // Prefer extending the last section in file order: the mapping inside a section is
+    // off -> va + (off - raw), so nothing about the image layout changes, and images produced by
+    // GNU ld (the bundled msys runtime) refuse to load once a section header is added - and their
+    // section tables have no room for one regardless.
+    if (!argvAllowRiskyPlacement) return { file, changed: 0, reason: `no room in ${own.name} (need ${needed}); refusing to grow or append a section until it is verified on the target OS (pass --allow-unsafe-placement to try)` };
+    const grown = extendLastSection(buf, ho, needed);
+    if (grown) {
+      startAt = grown.raw;
+      rvaOf = (fileOffset) => grown.va + (fileOffset - grown.raw);
+      host.buf = grown.buf;
+    } else {
+      const placed = appendSection(buf, ho, alignUp(needed * 2 + 4096, 16));
+      if (!placed) return { file, changed: 0, reason: `no room in ${own.name} (need ${needed}); extending and appending both impossible` };
+      startAt = placed.raw;
+      placedHeader = placed.headerOffset;
+      placedVa = placed.va;
+      rvaOf = (fileOffset) => placed.va + (fileOffset - placed.raw);
+    }
   }
 
-  const outBuf0 = buf;
 
   // --- lay it out ------------------------------------------------------------------------------
   const scratchStart = startAt;
@@ -176,10 +193,10 @@ export async function shimImage(file, shims) {
   scratch.fill(0, at_(descTableAt) + written.length * 20, at_(descTableAt) + written.length * 20 + 20);
 
   // The image may have grown (appended section at EOF); keep a single buffer variable.
-  let outBuf = buf;
+  let outBuf = host.buf;
   // SizeOfRawData is rounded up to FileAlignment, so the file must be padded to match:
   // a section header that claims more bytes than the file holds is rejected with STATUS_INVALID_IMAGE_FORMAT.
-  const fileAlignment = buf.readUInt32LE(ho.fileAlignment) || 0x200;
+  const fileAlignment = outBuf0.readUInt32LE(ho.fileAlignment) || 0x200;
   const payloadEnd = startAt + Math.max(cursor - scratchStart, alignUp(cursor - scratchStart, fileAlignment));
   if (outBuf.length < payloadEnd) {
     const grown = Buffer.alloc(payloadEnd + 64);
@@ -193,7 +210,11 @@ export async function shimImage(file, shims) {
 
   // --- verify ----------------------------------------------------------------------------------
   const after = new PeFile(await readFile(file), file);
-  const found = new Map(after.imports().map((i) => [i.dll.toLowerCase(), new Set(i.functions.map((f) => f.name).filter(Boolean))]));
+  const afterImports = after.imports();
+  if (after.ntHeader.importRva && afterImports.length === 0) {
+    return { file, changed: moved.length, problems: ['the rewritten image has an import directory that cannot be read back'] };
+  }
+  const found = new Map(afterImports.map((i) => [i.dll.toLowerCase(), new Set(i.functions.map((f) => f.name).filter(Boolean))]));
   const problems = [];
   for (const [target2, thunks] of byTarget) {
     const set = found.get(`${String(target2).toLowerCase()}.dll`);
@@ -245,9 +266,55 @@ function sectionHolding(pe, header, rva) {
   return null;
 }
 
-function appendSection(buf, ho, size) {
+
+/**
+ * Grow the section that ends last in the file and put the new tables in that extension.
+ * Inside a section the loader maps file bytes to RVAs 1:1 from (raw, va), so appended bytes get
+ * RVAs at va + (rawSize .. rawSize + span) as long as VirtualSize and SizeOfRawData are raised to
+ * cover them. Nothing else in the image moves.
+ */
+function extendLastSection(buf, ho, size) {
   const fileAlignment = buf.readUInt32LE(ho.fileAlignment) || 0x200;
   const sectionAlignment = buf.readUInt32LE(ho.sectionAlignment) || 0x1000;
+  const nsec = buf.readUInt16LE(ho.fileHeader + 2);
+  let last = -1;
+  let maxRawEnd = 0;
+  let maxVaEnd = 0;
+  for (let i = 0; i < nsec; i += 1) {
+    const o = ho.sectionTable + i * 40;
+    const raw = buf.readUInt32LE(o + 20);
+    const rawSize = buf.readUInt32LE(o + 16);
+    if (raw + rawSize > maxRawEnd) {
+      maxRawEnd = raw + rawSize;
+      last = i;
+    }
+    maxVaEnd = Math.max(maxVaEnd, buf.readUInt32LE(o + 12) + alignUp(Math.max(buf.readUInt32LE(o + 8), rawSize), sectionAlignment));
+  }
+  if (last < 0) return null;
+  const o = ho.sectionTable + last * 40;
+  const name = buf.subarray(o, o + 8).toString('latin1').replace(/\0+$/, '');
+  if (name === '.reloc' || name === '.rsrc') return null; // loader-sized sections: do not stretch them
+  const raw = buf.readUInt32LE(o + 20);
+  const rawSize = buf.readUInt32LE(o + 16);
+  const va = buf.readUInt32LE(o + 12);
+  const virtualSize = buf.readUInt32LE(o + 8);
+  const imageBase = ho.six4 ? buf.readBigUInt64LE(ho.optional + 24) : BigInt(buf.readUInt32LE(ho.optional + 28));
+  const congruent = ((BigInt(va) - imageBase) % BigInt(fileAlignment)) === (BigInt(raw) % BigInt(fileAlignment));
+  if (!congruent) return null;
+
+  const at = maxRawEnd;
+  const out = Buffer.alloc(Math.max(buf.length, at + alignUp(size, fileAlignment)));
+  buf.copy(out, 0);
+  const span = at + alignUp(size, fileAlignment) - raw;
+  out.writeUInt32LE(Math.max(virtualSize, at + size - raw), o + 8);
+  out.writeUInt32LE(span, o + 16);
+  out.writeUInt32LE(va + alignUp(at + size - raw, sectionAlignment), ho.sizeOfImage);
+  return { buf: out, raw: at, va };
+}
+
+function appendSection(buf, ho, size) {
+  const fileAlignment = buf.readUInt32LE(ho.fileAlignment) || 0x200;
+  const sectionAlignment = outBuf0.readUInt32LE(ho.sectionAlignment) || 0x1000;
   const nsec = buf.readUInt16LE(ho.fileHeader + 2);
   const tableEnd = ho.sectionTable + nsec * 40;
 
@@ -285,6 +352,7 @@ function appendSection(buf, ho, size) {
 export async function run(argv) {
   const dir = argv['--dir'];
   if (!dir) fail('usage: node tools/cli.mjs win7 shimimports --dir <directory> [--plan file.json]');
+  argvAllowRiskyPlacement = argv['--allow-unsafe-placement'] === true;
   const plan = argv['--plan'] ? JSON.parse(await readFile(path.resolve(argv['--plan']), 'utf8')) : await defaultPlan();
   if (!plan.length) { log('no shim imports planned (config/win7-missing.json has no matching rows)'); return { ok: true, changed: 0 }; }
   const files = await walk(path.resolve(dir));

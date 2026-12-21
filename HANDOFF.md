@@ -92,6 +92,40 @@ Makefile 的一处真实缺陷也已修：`make` 之前报 `recipe commences bef
 - 遗留： 对 2 个镜像仍然拒绝改写（空间/节表限制），需要看清是哪两个以及是否影响功能——
   注意链路上报 0 unresolved，说明被拒的镜像不在两条入口链上，或者它们的导入已被其它机制满足。
 
+
+## 1d. 节点 2026-12-22 00:55：门禁变得诚实（假绿已修），shell 的缺口被显式追踪
+
+**修掉的假绿**：`win7 graph` 之前把「导入目录解析出 0 个描述符」当成没有未解析项。
+一次把 msys 镜像改写后又读不回来的实验，就是靠这条被误判成通过的。
+现在：声明了导入目录却读不到任何描述符 ⇒ `imports-unreadable`，直接算失败。
+
+**追踪而非隐藏**：新增 `config/win7-known-open.json`（3 条，带 why 与指向 ADR 的 ref），
+`win7 graph` 会把它们打印成 `KNOWN OPEN`，不计入失败，也不会被抹掉；
+`--known-open false` 可以关掉这层豁免来看全部缺口。CI 因此既不会假装没问题，也不会因为已知问题长红。
+
+**shimimports 的放置策略**：只有当导入目录所在节内有足够空间时才改写（可证、可回读、真机能加载）。
+两种「腾地方」的办法都还没有证据，改为需要显式 `--allow-unsafe-placement`：
+- 追加新节：在 Win11 上就导致 `msys-2.0.dll` 加载失败（bash 返回 127/0xC0000005），已复现；
+- 延长最后一个节：canary 实验里镜像能加载（EXTEND_OK），但改写后的导入目录我们的读取器读不回来 ⇒ 未验证。
+
+**当前真实的 shell 缺口**（未修，已追踪）：`msys-2.0.dll` 需要
+`ntdll!RtlWaitOnAddress`、`ntdll!RtlWakeAddressSingle`、`kernel32!PrefetchVirtualMemory`；
+`kernel32!GetSystemTimePreciseAsFileTime` 由 relink 原位改名解决（同模块存在等价函数）。
+按「不降版本」的约束，出路是二选一：把放置问题做对并**在目标系统上验证**，或从上游源码构建
+`msys2-runtime`（源码包已下载校验：`msys2-runtime-3.6.11-4.src.tar.zst`，sha256 与上游 lock 一致，
+包内是 cygwin 源码 + msys2 的补丁序列 0001..00NN；需要的是给这几处 Win8+ 原语加 Win7 回退的补丁）。
+
+**关于 `make gate` 的解释（别误用）**：`YY.Depends.Analyzer /Target:6.1.7600 /IgnoreReady` 报 0 failing，
+`/IgnoreReady` 恰好会跳过「有 YY-Thunks 桩可用」的那些 API —— 也就是上面这 4 个。
+不带该参数时它明确列出它们，和我们的 `win7 graph` 一致（"YY-Thunks Ready: Yes" 只表示它有桩，不代表 Win7 支持）。
+结论：**`win7 graph` 是主门禁**，`depends` 只作为第二意见，且必须知道它在忽略什么。
+
+**重建后的包**（00:5x，`work/apps/desktop/dist-app/…-win-x64.exe`）：
+应用链 0 unresolved；shell 链 3 条 KNOWN OPEN；`win7 imports` 未覆盖 0；`depends` 255/0。
+Release 资产需要换成这次构建（上一次上传因 URL 里 `+` 的编码返回 422，资产名为 `.` 的旧包已被删除）。
+
+---
+
 ## 2. 未完成项（按顺序，含精确落点）
 
 1. ~~让包内的 shell 运行时补齐缺失模块~~ —— **已完成**，见 §1b。

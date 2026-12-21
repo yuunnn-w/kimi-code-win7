@@ -143,10 +143,14 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 
 1. `make kit` → 兼容层自身必须通过 `win7 imports`（0 缺失符号、0 UCRT 导入），且每个前转件
    的转发目标都必须在 `win7fixups.dll` 的导出表里。
-2. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）对安装包内**每个** PE 输出空报告
+2. `make win7-graph --root <解包目录> --entry <exe>` 是**主门禁**：沿加载链逐条解析导入，系统模块查真实的 6.1 导出表，
+   随包模块查该模块自己的导出表；读不回导入目录算失败；已知未修的缺口必须在
+   `config/win7-known-open.json` 里带理由列出（`KNOWN OPEN` 会被打印，不计为失败也不被抹掉）。
+3. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）只作为第二意见：`/IgnoreReady` 会跳过「YY-Thunks 有桩」的 API，
+   正是我们自己负责提供的那些。不加该参数时它与 graph 一致（`Yes` 只表示有桩，不表示 Win7 支持）。
    （分析器与导出转储由 `make vendor` 取回，已固定 sha256）。
 3. `make win7-symbols`：API 表与真实导出转储不矛盾。
-3. 真机 Win7 SP1 x64 smoke：启动、BYOK 发消息、编辑文件、跑 shell 命令、打开终端、截图、
+4. 真机 Win7 SP1 x64 smoke：启动、BYOK 发消息、编辑文件、跑 shell 命令、打开终端、截图、
    退出后无 SxS 错误；矩阵见 `tests/smoke/win7/checklist.md`。
 
 真机不是手工流程：`node tools/cli.mjs win7 hostprobe`（`make win7-hostprobe`）通过 SSH 驱动

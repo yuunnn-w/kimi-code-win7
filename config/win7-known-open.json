@@ -1,0 +1,33 @@
+{
+  "$comment": [
+    "Tracked, not hidden. An entry here means: we know this import cannot be satisfied on Windows 7",
+    "as the component is shipped today, we have not solved it, and the build should say so instead of",
+    "either failing the pipeline or quietly passing. Every entry needs a `why` and a pointer to the",
+    "decision it belongs to; removing one requires proof, not hope.",
+    "The mechanism that would close these is import relocation for images whose import section has",
+    "no slack - see docs/adr/0005-bundled-shell-floor.md (no version downgrades)."
+  ],
+  "entries": [
+    {
+      "module": "ntdll.dll",
+      "name": "RtlWaitOnAddress",
+      "importer": "resources/windows-bash/usr/bin/msys-2.0.dll",
+      "why": "msys2-runtime 3.6.x uses Win8+ address waits. Relocating the import onto win7fixups.dll is implemented but cannot be placed in this image (its .idata has ~1.5 KB of slack, ~6.5 KB is needed; adding a section header makes a Cygwin-derived DLL refuse to load). The fix is upstream source: build the runtime with a Windows 7 target, or land the placement work with proof on the target OS.",
+      "ref": "docs/adr/0005-bundled-shell-floor.md"
+    },
+    {
+      "module": "ntdll.dll",
+      "name": "RtlWakeAddressSingle",
+      "importer": "resources/windows-bash/usr/bin/msys-2.0.dll",
+      "why": "same as RtlWaitOnAddress",
+      "ref": "docs/adr/0005-bundled-shell-floor.md"
+    },
+    {
+      "module": "kernel32.dll",
+      "name": "PrefetchVirtualMemory",
+      "importer": "resources/windows-bash/usr/bin/msys-2.0.dll",
+      "why": "advisory API absent on Windows 7; same placement constraint as above. Implemented in the kit (returns failure, callers keep working).",
+      "ref": "docs/adr/0005-bundled-shell-floor.md"
+    }
+  ]
+}

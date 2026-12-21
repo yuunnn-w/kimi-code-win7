@@ -65,23 +65,30 @@ newer release, and skips when the previous run failed and this repo has no new c
 
 ## Status
 
-Verified on this machine: the whole tool chain (`sync → work → series → reroll → verify → audit → kit →
-gate`); drift classification (`4/4 exact` at two pins, `0 conflicts` against a tag months older);
-the PE import reader against `node.exe` (it reports exactly the classic Win7 blockers); the compat kit
-builds, self-checks clean, and passes a runtime smoke test; the alias mechanism replaces two
-commercial modules with surface-identical stubs; a real Windows x64 installer was produced end to end (`make build dist`), with the compat kit inside
-the package and the import rewriting done in `afterPack`; both gates (`win7 imports` over 251 PEs,
-`win7 depends` over 253 binaries) come back clean. The patched upstream workspace installs with pnpm
-(the `companion/*` packages are real workspace members); scanning the installed dependency tree found
-a genuine gap (`bcryptprimitives.dll`, absent on Win7 entirely) which the kit now generates a
-forwarder for.
+**v0.1.0 is released.** The compat layer lives inside the installer; the packaged build passes both
+static gates (`win7 imports`: 251 PEs, 0 gaps; `win7 depends`: 253 binaries, 0 failing) and launches
+on the build host. It has **not** been run on real Windows 7 — that is the one genuinely unknown
+thing about this release (decision ladder: `docs/adr/0004-electron-floor-ladder.md`; hardware
+checklist: `tests/smoke/win7/checklist.md`).
 
-Not done yet: real Windows 7 hardware verification (Electron 45 is the open question — see
-`docs/adr/0004-electron-floor-ladder.md`), removing the OAuth sign-in gate, the telemetry sink,
-feedback upload and membership surfaces, and choosing a Win7-capable bundled shell runtime.
-Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040 (Spectre-mitigated
-libraries); upstream's postinstall falls back to its shipped prebuild, and terminal behaviour on real
-Windows 7 still needs its own verification.
+CI: `ci.yml` runs the full checks on every push/PR here. `upstream-sync.yml` runs only when upstream
+published a newer release, and skips when the previous run failed while this repository has no new
+commits (`tools/ci/upstream-gate.mjs`).
+
+Verified (commands and numbers in `CHANGELOG.md`): the whole pipeline end to end; three-state drift
+classification with 0 conflicts against three different upstream tags, including one months older;
+the compat kit compiling, self-checking and passing a runtime smoke test, with forwarders generated
+from real import tables (including a DLL Windows 7 does not have at all) and in-place import
+retargeting; the edition mechanism with export-surface checks and build-time proof that each alias
+rule actually fired; inventories where any "implemented" claim must carry evidence.
+
+Open, by impact: real Windows 7 hardware verification; wiring the remaining commercial surfaces
+(account gate, telemetry, feedback, membership, auto-update — per-surface status in
+`docs/decommercialization.md`); choosing the bundled shell's msys2 floor; code signing.
+
+Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040
+(Spectre-mitigated libraries); upstream's postinstall falls back to its shipped prebuild, and
+terminal behaviour on real Windows 7 still needs its own verification.
 
 See `docs/architecture.md` for how it fits together and `patches/README.md` for what a patch must
 look like. Contributing notes are in `CONTRIBUTING.md`.

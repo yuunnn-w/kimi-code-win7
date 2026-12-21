@@ -1,40 +1,64 @@
 # Changelog
 
-本项目的所有显著变更都记录在这里。格式参考 Keep a Changelog；`Upstream pin` 表示这一版针对的
-上游 tag（`upstream.json` 是唯一事实来源）。
+本项目的所有显著变更都记录在这里。格式参考 Keep a Changelog；每个发布都写清它针对的上游版本
+（`upstream.json` 是唯一事实来源）。
 
 ## [0.1.0] - 2026-12-21
 
-上游 / Upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea` (commit `9d2c7eaff94cf2a22d519b87e862a2412cb59c0e`).
-产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe` (NSIS, x64, 无系统级前置条件)。
+上游 / Upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`
+（commit `9d2c7eaff94cf2a22d519b87e862a2412cb59c0e`，即 Kimi Code Desktop **1.8.0-canary.20261221034113**）。
+产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（NSIS，x64，
+安装后不需要任何系统级前置条件）。
 
 ### 新增
 
-- 许可证改为 **MITNC-1.0（MIT + NO CLAUDE）**：对本仓库的产物排除 Anthropic 及其关联方/爬虫/
-  训练与评测管线的使用权；上游代码仍按其自身 MIT 许可，范围在 `LICENSE`、`README`、`SECURITY.md` 写清。
-- 补丁工程骨架：`upstream.json` pin、`patches/series`（4 条补丁）、`overlay/companion/**`、
-  零依赖的 `tools/` CLI 与 `Makefile` 入口。
-- 去商业化机制：特性矩阵（`companion/edition/edition.json`）+ 构建期整模块替换
-  （`companion/build/aliases.json` + `stubs/{upgrade,planUsage}.ts`），
-  对 `packages/app-core/src/lib/upgrade.ts`、`planUsage.ts` 已生效并做导出面校验。
-- Windows 7 内置兼容层：`compat/src/win7fixups.c`（地址等待、时间、PathCch、DPI 近似、
-  ProcessPrng、ConPTY 明确不支持等）+ 由真实导入表生成的 api-set 前转件；
-  `tools/lib/pe.mjs` PE 读取器、`win7 imports`、`win7 depends`（YY.Depends.Analyzer）门禁。
-- 维护性工具：`patch verify` 三态漂移分级、`audit`（11 个商业面 / 7 个 Win7 风险面信号 + baseline diff）、
-  `overlay check`、`edition check-stubs`、`doctor`。
-- 上游改动（补丁）：注册 companion 工作区包；给 tsdown/vite 两个入口挂版本插件；
-  在主进程应用 Win7 降级计划；Windows 安装包形态（x64 + 随包兼容层）。
+- 许可证：**MITNC-1.0（MIT + NO CLAUDE）** —— MIT 式条款对所有人开放，Anthropic, PBC 及其关联方、
+  人员、爬虫与训练/评测管线不获得任何权利；上游代码仍按其自身 MIT 许可，范围写清在
+  `LICENSE`、`README`、`SECURITY.md`。
+- 补丁工程骨架：`upstream.json` pin、`patches/series`（5 条补丁：`00-edition` ×2、`10-win7` ×1、
+  `20-build` ×2）、`overlay/companion/**`、零依赖的 `tools/` CLI、`Makefile` 稳定动词。
+- 去商业化机制：特性矩阵（`companion/edition/edition.json` → `__KIMI_EDITION__`）+
+  构建期整模块替换（`companion/build/aliases.json` + `stubs/{upgrade,planUsage}.ts`），
+  并对每条规则做导出面校验（`make stub-check`）与**生效证明**：插件在打包时写出
+  `dist/edition-applied.json`，`make check-bundle` 要求每条 alias 都在其中出现。
+- Windows 7 内置兼容层：`compat/src/win7fixups.c`（地址等待、精确时间、`PathCch*`、`CreateFile2`、
+  DPI 近似、`ProcessPrng`，ConPTY 明确返回不支持）；由真实导入表扫描生成的 api-set 前转件，
+  以及**整 DLL 缺失**时的前转（`bcryptprimitives.dll`）；导入表原地重写（`make win7-relink`，
+  在 `afterPack` 内执行）处理「直接从 kernel32/user32 请求 Win7 没有的函数」这类前转件覆盖不了的情况。
+- 维护性工具：`upstream sync/bump` 与三态漂移分级（exact / 3way / conflict）、`audit`
+  （11 个商业面 + 7 个 Win7 风险面信号，带提交进仓库的 baseline 与「已实现必须有证据」自检）、
+  `overlay check`、`edition check-stubs`、`win7 imports/depends/symbols/relink`、
+  `kit build/install/smoke`、`vendor fetch`（sha256 固定）、`lockfile save/use`、
+  `release prepare`（发布说明从 pin、series、报告与兼容层清单生成）、`doctor`。
+- CI：`ci.yml`（本仓库每次 push/PR：series 构建、契约检查、工具测试、兼容层与门禁）；
+  `upstream-sync.yml`（只在上游有更新版本时跑；上一次失败且本仓库无新提交则跳过，判断在
+  `tools/ci/upstream-gate.mjs`）。
 
 ### 验证
 
-- `sync → work → series → reroll → verify → audit → kit → kit-smoke` 全流程通过。
-- 漂移分级：`1.8.0-canary` 与 `1.7.1` 下 4 条补丁全部 `exact`；`1.4.0`（更早几个月）下 `0 conflict`。
-- 兼容层运行时冒烟通过（前转解析、`WaitOnAddress` 超时与唤醒语义、单调时钟）。
+- 全流程在构建主机通过：`sync → work → series(git am --3way) → check → kit → kit-smoke → build dist`。
+- CI（`ci.yml`）在 `main` 上绿。
+- 漂移分级：`1.8.0-canary`、`1.7.1` 下补丁全部 `exact`；对更早几个月的 `1.4.0` 也 **0 冲突**
+  （当时 4 条补丁需 3-way 自动合）。
+- 打包产物门禁：`win7 imports` 对解包目录 251 个 PE、20589 条导入 → 需要兼容层补 0、未覆盖 0、
+  UCRT 导入者 0；`win7 depends`（`YY.Depends.Analyzer /Target:6.1.7600`）253 个二进制 → **0 failing**。
+- 解包后的程序在构建主机（Windows 11）上能启动（launch 日志、崩溃上报器启动，退出码 0）。
+- 对上游 workspace 的真实安装通过：`companion/*` 被识别为工作区包，`apps/desktop` 解析 `@kimi-win7/*`。
+- 对照真实 Windows 导出表校验 API 清单（`make win7-symbols`），纠正了 4 处错误认知：
+  `PdhAddEnglishCounterW`、`DwmGetWindowAttribute` 其实 Win7 就有；`QueryInterruptTimePrecise`、
+  `CompareObjectHandles` 是 Win10 才有；`ProcessPrng` 是 Win8。
+- 门禁抓到并修掉的真实缺陷：另一种 MinGW 下兼容层自身引入了 `api-ms-win-crt-*`（改为 `-nostdlib`）；
+  冒烟测试在 Win8+ 主机上测到的是系统实现而非我们的代码（改为直接取 `win7fixups.dll` 符号 +
+  前转表静态校验）；一条 alias 规则因引用未改完在 renderer 构建中报错（此前没有任何检查能发现它）。
 
 ### 已知缺失
 
-- 未在真实 Windows 7 上验证过 Electron 45（`docs/adr/0004-*` 定义了判定阶梯与后备路径）。
-- 账户/OAuth 启动门禁、遥测 sink、反馈上传、企业成员、自动更新检查尚未去除。
-- 内置 POSIX shell 的 Win7 下限未选定（`docs/adr/0005-*`）。
-- 内置 POSIX shell 的 msys2 组合未在 Win7 上选定（导入表重写让 `msys-2.0.dll` 能加载，
-  但整套运行库的运行时行为仍待真机确认）。
+- 未在真实 Windows 7 SP1 x64 上运行过。静态导入表干净不等于运行时行为正确；
+  判定与后备路径见 `docs/adr/0004-electron-floor-ladder.md`，真机清单在 `tests/smoke/win7/checklist.md`。
+- 商业面只处理了两处（升级/定价入口、套餐与配额）。账户登录、遥测、反馈上传、企业成员、
+  自动更新检查在矩阵与清单里已声明但未接线（`docs/decommercialization.md` 的状态列）。
+- 内置 POSIX shell 的 msys2 版本组合未在 Win7 上选定（`msys-2.0.dll` 的 Win8+ 导入已被重写，
+  整套运行库的行为仍需真机确认，见 `docs/adr/0005-*`）。
+- 产物未做代码签名（构建主机无证书）。未签名的自有 DLL 是杀软误报的常见来源，正式发布前应签名。
+- 构建主机上的 `node-pty` 重编译在 VS 18 预览版下失败（MSB8040，需要 Spectre 缓解库），
+  上游 postinstall 会退回它自带的 prebuild；终端在 Win7 上的行为待验证。

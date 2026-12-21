@@ -62,41 +62,32 @@ make bump-next APPLY=1                  # 通过后移动 pin 并回写 patches/
 
 ## 当前状态
 
-CI：`.github/workflows/ci.yml`（本仓库每次 push/PR）与
-`.github/workflows/upstream-sync.yml`（只有上游发布新 release 时才跑；上一次失败且本仓库至今没有新提交则跳过，
-判断逻辑在 `tools/ci/upstream-gate.mjs`）。
+**v0.1.0 已发布**：安装包里内置兼容层；打包产物的静态导入表门禁全绿（`win7 imports` 251 个 PE → 0 缺口，
+`win7 depends` 253 个二进制 → 0 failing），在构建主机上能启动。**没有**在真实 Windows 7 上验证过 ——
+这是这个版本唯一真正未知的事，判定与后备路径写在 `docs/adr/0004-electron-floor-ladder.md`，
+真机清单在 `tests/smoke/win7/checklist.md`。
 
-已实现并在本机验证过：
+CI：`ci.yml`（本仓库每次 push/PR 跑一遍完整检查与门禁）；`upstream-sync.yml`（只在上游发布了
+更新版本时跑，并且上一次失败而本仓库至今没有新提交时跳过 —— 判断在 `tools/ci/upstream-gate.mjs`）。
 
-- 工具链全流程：`sync → work → series(git am --3way) → reroll → verify → audit → kit → kit-smoke → gate`。
-- 打包链路真实跑通：`make build dist` 产出 NSIS x64 安装包（内含兼容层 DLL），
-  `afterPack` 里完成导入表重写，`win7 imports`（251 个 PE）与 `win7 depends`（253 个二进制）两道门禁通过。
-- 上游 workspace 真实安装通过（pnpm 10.33）：`companion/*` 被识别为工作区包，
-  `apps/desktop` 能解析 `@kimi-win7/*`；`make build app` 在跑（见下方「尚未完成」）。
-- 对已安装依赖的 native 产物做了导入表扫描，发现 `@electron-internal/extract-zip` 的 win32-x64 addon
-  需要 `bcryptprimitives.dll`（Win7 连这个 DLL 都没有）与 synch api-set —— 兼容层已按扫描结果生成对应前转件。
-- 三态漂移验证：对 `1.8.0-canary`、`1.7.1` 全部 `exact`；对 `1.4.0`（几个月前、上游大重构后）
-  4 条补丁仍 **0 冲突**（4 条需 3-way 自动合）。
-- PE 导入表分析器：对 `node.exe` 准确报出 `api-ms-win-core-synch-l1-2-0.dll` 的
-  `WaitOnAddress`/`WakeByAddressSingle`/`WakeByAddressAll` 与 `kernel32!GetSystemTimePreciseAsFileTime`。
-- 兼容层：`win7fixups.dll` + `api-ms-win-core-synch-l1-2-0.dll` 前转件编译通过；
-  对产物自检 0 缺失符号、0 UCRT 导入；`kit-smoke` 运行时通过（前转解析、等待超时/唤醒语义、单调时钟）。
-- 别名机制：`app-core/lib/{upgrade,planUsage}.ts` 被整体替换为社区版 stub，
-  导出面校验通过（5/5、17/17）。
-- 清单基线：11 个商业面信号、7 个 Win7 风险面信号已生成（`reports/`）。
+已验证的部分（命令与数字见 `CHANGELOG.md`）：
 
-已落地为补丁的 4 处上游改动：注册 companion 包、给两个打包入口挂上版本插件、
-在主进程应用 Win7 降级计划、Windows 安装包形态（x64 + 内置兼容层）。
+- 工具链与打包链路：`sync → work → series(git am --3way) → check → kit → build dist → 两道门禁`，CI 绿。
+- 三态漂移分级：对三个不同上游 tag（含几个月前的 `1.4.0`）series **0 冲突**。
+- 兼容层：编译、导入表自检、运行时冒烟；前转件按真实导入表生成（包括 Win7 根本不存在的
+  `bcryptprimitives.dll`），并对「直接从 kernel32/user32 请求」的缺口做导入表原地重写。
+- 去商业化机制：特性矩阵 + 两条整模块替换；导出面一致性校验，以及「替换是否真的生效」的
+  构建期证明（`make check-bundle`）。
+- 清单与基线：11 个商业面信号、7 个 Win7 风险面信号；声称「已实现」必须带证据，否则 `make check` 失败。
+- 对照真实 Windows 导出表校验 API 清单，纠正了 4 处关于版本下限的错误认知。
 
-还需要做（按影响排序）：
+尚未做（按影响排序）：
 
-1. **真机验证**：干净 Win7 SP1 x64 上构建并运行上游 desktop。最大的未知项是 Electron 45 能否只靠
-   内置兼容层启动 —— 判定与后备路径写在 `docs/adr/0004-electron-floor-ladder.md`。
-2. 账户/OAuth 启动门禁、遥测 sink、反馈上传、企业成员、自动更新检查的去除（见
-   `docs/decommercialization.md` 的状态列）。
-3. 内置 POSIX shell 的 Win7 下限选择（`docs/adr/0005-bundled-shell-floor.md`）。
-4. 已知构建主机问题：VS 18 预览版下 node-gyp 重建 `node-pty` 会报 MSB8040（需要 Spectre 缓解库），
-   上游 postinstall 会退回自带 prebuild；真机 Win7 上终端行为需要单独验证。
+1. 真机 Windows 7 SP1 x64 验证（静态导入表干净 ≠ 运行时行为正确）。
+2. 其余商业面的接线：账户/OAuth 门禁、遥测 sink、反馈上传、企业成员、自动更新
+   （逐项状态在 `docs/decommercialization.md`）。
+3. 内置 POSIX shell 的 msys2 版本下限选定（`docs/adr/0005-bundled-shell-floor.md`）。
+4. 产物代码签名（未签名的自有 DLL 是杀软误报的主要来源）。
 
 ## 文档
 

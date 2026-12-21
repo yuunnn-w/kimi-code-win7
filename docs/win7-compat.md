@@ -127,9 +127,22 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 - **OS 版本探测**：只用 `RtlGetVersion`（`win7fixups.dll` 里重导出为 `KimiCompatGetVersion`），
   不用会被 shim 影响的 `GetVersionEx`。
 
+## CI 抓到过的真实问题（这套门禁的价值）
+
+1. **兼容层自己引入了 UCRT**：CI 上的 MinGW 与开发机不是同一个构建，`-static -static-libgcc` 仍然把
+   `libucrt.a` 的 api-set 引用带了进来（`api-ms-win-crt-heap/-runtime/-stdio/-string/-private`）。
+   一个需要 UCRT 的「UCRT 替代品」不成立。修法：`-nostdlib` + 无入口（这个 DLL 在 attach 时什么都不做），
+   并把手写的字符扫描替代 `wcsrchr`。修完 self-check 与冒烟都通过。
+2. **冒烟测试测错了对象**：在 Win8+ 主机上按路径加载 api-set 名字，加载器会解析到系统实现，
+   于是测的是宿主而不是我们的代码。现在语义测试直接从 `win7fixups.dll` 取符号，前转件的内容由
+   `make kit` 静态校验（每个 forward 目标必须是 win7fixups 的导出，新增 PE 导出表读取器）。
+3. **依赖的安装脚本被 pnpm 默认跳过**：不加 `onlyBuiltDependencies`，Electron 二进制与 native addon
+   会静默缺席，故障推迟到打包或首次启动。
+
 ## 发布门禁
 
-1. `make kit` → 兼容层自身必须通过 `win7 imports`（0 缺失符号、0 UCRT 导入）。
+1. `make kit` → 兼容层自身必须通过 `win7 imports`（0 缺失符号、0 UCRT 导入），且每个前转件
+   的转发目标都必须在 `win7fixups.dll` 的导出表里。
 2. `make gate`（`YY.Depends.Analyzer /Target:6.1.7600`）对安装包内**每个** PE 输出空报告
    （分析器与导出转储由 `make vendor` 取回，已固定 sha256）。
 3. `make win7-symbols`：API 表与真实导出转储不矛盾。

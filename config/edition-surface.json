@@ -33,7 +33,8 @@
       "status": "declared",
       "features": [
         "account.oauth"
-      ]
+      ],
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     },
     {
       "id": "plan-usage-quota",
@@ -50,7 +51,8 @@
       "status": "implemented",
       "features": [
         "plan.usage"
-      ]
+      ],
+      "evidence": "alias rule for packages/app-core/src/lib/planUsage.ts (17/17 exports, `make stub-check`); the bundle no longer contains `limit5h` or `isCodeMembershipPlan`"
     },
     {
       "id": "upgrade-prompts",
@@ -66,7 +68,8 @@
       "status": "implemented",
       "features": [
         "plan.upgradePrompts"
-      ]
+      ],
+      "evidence": "alias rule for packages/app-core/src/lib/upgrade.ts (5/5 exports); the renderer bundle contains no `from=kimi_code_desktop` / `www.kimi.ai`"
     },
     {
       "id": "business-membership",
@@ -81,7 +84,8 @@
       "status": "declared",
       "features": [
         "account.businessMembership"
-      ]
+      ],
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     },
     {
       "id": "telemetry",
@@ -97,7 +101,8 @@
       "features": [
         "telemetry.product",
         "telemetry.crash"
-      ]
+      ],
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     },
     {
       "id": "feedback-survey",
@@ -112,7 +117,8 @@
       "status": "declared",
       "features": [
         "feedback.upload"
-      ]
+      ],
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     },
     {
       "id": "auto-update-channel",
@@ -125,7 +131,8 @@
         "KIMI_DESKTOP_CANARY|KIMI_DESKTOP_PREVIEW",
         "update-check|checkForUpdates"
       ],
-      "status": "declared"
+      "status": "declared",
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     },
     {
       "id": "managed-catalog",
@@ -152,7 +159,8 @@
       "status": "declared",
       "features": [
         "remoteControl"
-      ]
+      ],
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     },
     {
       "id": "marketplace",
@@ -176,7 +184,8 @@
         "DESKTOP_DISPLAY_NAME",
         "\\bpricing\\b"
       ],
-      "status": "declared"
+      "status": "declared",
+      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
     }
   ]
 }

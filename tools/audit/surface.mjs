@@ -32,7 +32,7 @@ export async function run(argv) {
     totals: { signals: signals.length, files: new Set(signals.flatMap((s) => s.files.map((f) => f.file))).size, hits: signals.reduce((n, s) => n + s.hits, 0) },
     signals,
   };
-  report.statusFindings = await checkStatusClaims(config, signals);
+  report.statusFindings = await checkStatusClaims(config, signals, kind);
   for (const f of report.statusFindings) log(`STATUS CLAIM ${f}`);
 
   await writeJson(reportPath, report);
@@ -65,7 +65,7 @@ export async function run(argv) {
     log(`no baseline yet at ${baselinePath} — run with --update-baseline to create one`);
   }
 
-  if (report.statusFindings.length && kind === 'edition' && argv['--report-only'] !== true) {
+  if (report.statusFindings.length && argv['--report-only'] !== true) {
     fail(`${report.statusFindings.length} "implemented" claim(s) in ${configPath} have no backing mechanism`);
   }
   if (argv['--update-baseline']) {
@@ -82,7 +82,7 @@ export async function run(argv) {
  * backing (upstream moved the file, someone deleted the rule) fail the build instead of quietly
  * making the release notes wrong.
  */
-async function checkStatusClaims(config, scanResults) {
+async function checkStatusClaims(config, scanResults, kind) {
   const readJson = (await import('../lib/fsx.mjs')).readJson;
   const resolveRepo = (await import('../lib/fsx.mjs')).resolveRepo;
   const aliases = await readJson(resolveRepo('overlay', 'companion', 'build', 'aliases.json'));
@@ -96,12 +96,17 @@ async function checkStatusClaims(config, scanResults) {
       continue;
     }
     if (signal.status !== 'implemented') continue;
-    const matched = scanned.get(signal.id)?.files ?? [];
-    const byAlias = matched.some((f) => aliasPaths.has(f.file));
-    const byFeature = (signal.features ?? []).some((key) => edition.features[key] === false);
-    if (!byAlias && !byFeature) {
-      findings.push(`${signal.id}: claims "implemented" but no alias rule matches its files and no feature key is off`);
+    // Only edition surfaces are backed by aliases or feature keys. A Windows 7 surface is backed by
+    // the kit table plus a gate result, which is what its evidence line must point at.
+    if (kind === 'edition') {
+      const matched = scanned.get(signal.id)?.files ?? [];
+      const byAlias = matched.some((f) => aliasPaths.has(f.file));
+      const byFeature = (signal.features ?? []).some((key) => edition.features[key] === false);
+      if (!byAlias && !byFeature) {
+        findings.push(`${signal.id}: claims "implemented" but no alias rule matches its files and no feature key is off`);
+      }
     }
+    if (!signal.evidence) findings.push(`${signal.id}: an "implemented" claim needs an evidence line (what proves it) or a pointer to the gap`);
   }
   return findings;
 }

@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
-import { fail, log, resolveRepo } from '../lib/fsx.mjs';
+import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
 import { DIST_DIR } from '../lib/paths.mjs';
 
 /** newest dist artifact matching this version, whatever upstream version it was built against */
@@ -55,9 +55,12 @@ async function api(token, url, options = {}) {
 }
 
 export async function run(argv) {
-  const version = argv['--version'] ?? argv._?.[0];
+  // The version is in this repository's package.json; asking for it on the command line only created a
+  // shell-dependent step in CI (VERSION=$(…) is not valid PowerShell, and the runner's default shell
+  // is pwsh). --version stays as an override for publishing an older release.
+  const version = argv['--version'] ?? argv._?.[0] ?? (await readJson(resolveRepo('package.json'))).version;
   if (typeof version !== 'string' || version.length === 0) {
-    fail('usage: node tools/cli.mjs release upload --version 0.1.0 [--file dist/….exe]  (--version needs a value)');
+    fail('usage: node tools/cli.mjs release upload [--version 0.1.0] [--file dist/….exe]');
   }
   // The artifact name carries our version and upstream's, which is exactly the part a hand-typed
   // command gets wrong. Find it instead: the newest matching file under dist/.

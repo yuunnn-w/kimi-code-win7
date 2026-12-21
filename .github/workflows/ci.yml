@@ -113,8 +113,10 @@ jobs:
           # on the local uplink within an hour, so whether it lands would say nothing about the build.
           # release upload verifies the size and state GitHub reports back, and fails the job otherwise.
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          node tools/cli.mjs release upload --version "$VERSION"
+          node tools/cli.mjs release upload
+          # The version comes from package.json. Asking the step to compute it in a shell variable
+          # failed on the runner: the default shell here is PowerShell, and `VERSION=$(...)` is not
+          # PowerShell syntax (exit 1 before the tool ever ran).
       - uses: actions/upload-artifact@v4
         with:
           name: win7-installer

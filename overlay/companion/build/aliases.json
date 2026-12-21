@@ -20,6 +20,20 @@
       "target": "stubs/planUsage.ts",
       "decision": "alias",
       "why": "Quota rows, plan tiers and price formatting are commercial; BYOK usage is token counts only."
+    },
+    {
+      "from": "../diagnostics/telemetry",
+      "upstreamPath": "apps/desktop/src/main/diagnostics/telemetry.ts",
+      "target": "stubs/desktopTelemetry.ts",
+      "decision": "alias",
+      "why": "Product telemetry is an upload to the Kimi service: the cloud appender needs an OAuth access token and an account identity. Returning null is upstream's own 'telemetry off' path, so no caller changes. Note the signal also matches packages/telemetry, which only apps/kimi-code imports - that rule was removed after the bundle proved it fired on nothing."
+    },
+    {
+      "from": "./services/telemetry",
+      "upstreamPath": "packages/kap-server/src/services/telemetry.ts",
+      "target": "stubs/serverTelemetry.ts",
+      "decision": "alias",
+      "why": "The embedded server wires a second cloud appender (appName kimi-code-cli, uiMode web), so replacing only the desktop module would leave an upload path in the shipped bundle. Returning {} is upstream's own disabled shape, and the isServerTelemetryDisabled() predicate the same module exports also feeds packages/kap-server/src/services/sessionRating.ts -> packages/product/src/session-rating (gates.ts returns 'telemetry-disabled', ledger.ts stops recording)."
     }
   ]
 }

@@ -810,3 +810,46 @@ build app 后 edition check-bundle 报：**nothing replaced packages/telemetry/s
 - §1al 说「OpenConsole 缺一份只在应用根目录的 DLL，疑似上游打包缺陷」。**复核发现不成立**：OpenConsole.exe 是 ConPTY 宿主，由 ConptyConnection 以继承的控制台句柄拉起；**裸启动**会得到段错误（rc=139）或加载错误，取决于句柄环境。我当时先看到 DLL_NOT_FOUND、复制 DLL 后现象变化，就把方法问题当成了被测对象的问题。
 - 已改：docs/win7-compat.md 换成上面这段（保留错误本身，作为「别把测试方法失败报成产品缺陷」的记录）；config/win7-run-probes.json 的注释同步更正（Win7 没有 ConPTY，走 winpty-agent —— 这条是被探测且通过的）。
 - 另外清掉了我留在构建树里的临时复制（d3dcompiler_47/ffmpeg 已从 conpty 目录删除）。
+
+## 1an. 节点 2026-12-22 05:0x：CI 的 app job 失败根因找到了（不是打包，是我方的 vendor 步骤在**谎报成功**）
+
+**判据 (4) 的 CI 半边**：run 50879814782（dispatch，headSha 3e02c80）→ series success；app job 在
+`win7 depends` 失败，而 `build the installer` **成功**。它的日志：
+
+```
+fetch yy-thunks-objs: https://github.com/Chuyu-Team/YY-Thunks/releases/download/v1.2.1/YY-Thunks-Objs.zip
+Cannot find an overload for "ExtractToDirectory" and the argument count: "3".
+  At C:\program files\powershell\7\Modules\Microsoft.PowerShell.Archive\Microsoft.PowerShell.Archive.psm1:1162
+MISSING after unpack: objs/x64/YY_Thunks_for_Win7.obj / YY.Depends.Analyzer.exe / Config/x64/6.1.7600.txt
+ok yy-thunks-objs            ← 这一行是错的：一个什么都没解压出来的步骤报告了成功
+```
+`win7 depends` 随后正确地拒绝用自己的扫描顶替（“no YY.Depends.Analyzer found”）。**结论：错误不在 CI 环境，而在我方把解压委托给宿主 zip 实现、又在解压目标缺失时只打 note 不失败。**
+
+已做（全部有本地复现）：
+- 新增 `tools/lib/zip.mjs`：自己的 ZIP 读取器（EOCD/ZIP64、central directory、stored + deflate、zip-slip 拒绝、`dir/` 前缀 = 该目录下全部条目）。**只解压清单里钉住的东西**，并能列出归档真实包含的条目，于是「布局变了」变成可诊断的失败。
+- `tools/vendor/fetch.mjs`：`.zip` 走自己的读取器；pinned 路径缺失 ⇒ `fail()` 并打印相近条目；`.7z` 保留 7z 但同样事后校验并失败；`--no-clean` 才保留归档（原来 `argv['--clean'] !== false` 永远为真）。
+- `vendor/manifest.json` 的 `yy-thunks-objs.extract.targets` 改成 `objs/x64/`、`Config/x64/`、`YY.Depends.Analyzer.exe`：**因为 `tools/win7/symbols.mjs` 读的是整个 `Config/x64` 目录**（7 份版本表），逐个钉文件名会在上游加一个 Windows 版本时立刻失效。
+- 本地真数据验证：删掉 `vendor/yy-thunks/` 后重新 fetch，13,848,065 字节的真实归档解出 `Config/x64` 7 个、`objs/x64` 6 个、`YY.Depends.Analyzer.exe`；`win7 symbols` → 「49 rows checked against 6.1, 6.2, 10.0 — no contradictions」。
+- 新测试：`the zip reader extracts what a vendor artifact pins…`（自己写的极小 zip writer 造 fixture：stored + deflate + 目录 + `../escape.txt`）。`node --test` **16/16**。
+
+### 另一条同类根因：`work prepare` 会把 node_modules 一起清掉
+`build app` 第一次失败在 `npm run prepare:windows-bash` → `ERR_MODULE_NOT_FOUND: Cannot find package 'tar'`。不是上游坏了：`work prepare` 重排整棵树，依赖随之消失，而 `app`/`dist` 配方假定依赖已在。
+已做（数据优先，不新增一次性脚本）：
+- `tools/build/run.mjs` 支持 `{"uses": "<recipe>"}` 内联另一个配方（带环检测，错误信息给出链）。
+- `config/build.json` 的 `app`、`dist` 配方第一步改为 `{"uses": "install"}`（pnpm 在依赖未变时是秒级 no-op）。
+- 测试 `a build recipe can reuse another one, and nothing runs in work/ before the install` 把这条不变式钉住（配方里必须先 install 再碰 `work/`）。
+
+### 去商业化：telemetry 面按实测落点接线（**两条规则，别只写一条**）
+用 `node tools/cli.mjs audit --edition --report-only` 的按目录归因先确认落点（吸取上次「别名对空处开火」的教训）：
+`telemetry` 命中 packages/telemetry 16 + apps/kimi-code 16（CLI，不进我们的包）、apps/desktop 9（真落点）。
+- `overlay/companion/build/stubs/desktopTelemetry.ts` ← `apps/desktop/src/main/diagnostics/telemetry.ts`（6 个导出等面）。**已被构建证明生效**：check-bundle 报 `requested by apps/desktop/src/main/server/embedded-server.ts`，且主进程 bundle 里搜不到 `telemetry wired (cloud appender)`。
+- 但同一次 grep 暴露了**第二条上传路径**：`out/controller-*.cjs` 里仍有 `startPeriodicFlush`/`uiMode:'web'` —— `packages/kap-server/src/services/telemetry.ts` 的 `initializeServerTelemetry`（内嵌 server 自己的 cloud appender）。只替换 desktop 那条等于没关掉。
+- 于是加 `stubs/serverTelemetry.ts` ← `packages/kap-server/src/services/telemetry.ts`（5 个导出等面；`initializeServerTelemetry` 返回 `{}` 正是上游 disabled 的形状；`isServerTelemetryDisabled()` 由版本决定而非用户配置，因为它另一个消费者 `services/sessionRating.ts` 会把该谓词喂给 `packages/product/src/session-rating`（`common/gates.ts:73` 返回 `telemetry-disabled`、`node/ledger.ts:55` 停止记账）。
+- 状态：`make stub-check` 4/4 通过；**`build app` 正在跑**（`.cache/buildapp-tel4.log`），要等 `check-bundle: 4 rule(s), 0 did not fire` + bundle 里不再出现 appender 调用，才把 `config/edition-surface.json` 的 telemetry 改成 implemented、才改 docs。**在那之前它仍是 declared。**
+- 顺带的度量事实：`business-membership` 的命中主要在 apps/vscode(77)/apps/kimi-code(45)，desktop 只有 5 处（一个 renderer 对话框）+ packages/account；`account-oauth` 在 desktop 只有 5 处（`App.vue` 的 region probe，已由 upgrade 别名覆盖）。这些要在接线前先按同方法确认。
+
+### 待办（顺序）
+1. 等 `build app`（tel4）→ 若 4/4 fired：grep `out/*.cjs` 确认 `startPeriodicFlush`/`refreshIdentity` 不再出现 → 更新 `config/edition-surface.json`(telemetry→implemented+evidence) 与 `docs/decommercialization.md` 的该行。
+2. 跑一次完整 `build dist`（`work prepare` 之后 win-unpacked 已被清空，所有门禁需要重跑）→ `win7 graph`/`runcheck`/`edition check-bundle` 全绿 → 提交 + push（带代理）。
+3. 触发 CI dispatch（新 HEAD）。这次 app job 应当在 `win7 depends` 之前拿到真实的分析器；若还红，看 `build-dist-log` 与那一步的日志。
+4. 真机仍关机：判据 (2)(3) 无新证据，对外文案保持「构建主机已验证 / 真机未复测」。

@@ -97,12 +97,12 @@
         "createTelemetry|bootstrapTelemetry",
         "systemMetrics"
       ],
-      "status": "declared",
+      "status": "implemented",
       "features": [
         "telemetry.product",
         "telemetry.crash"
       ],
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "evidence": "two alias rules, both proven to fire in a real build (edition check-bundle: 4 rules, 0 did not fire): apps/desktop/src/main/diagnostics/telemetry.ts (requested by apps/desktop/src/main/server/embedded-server.ts) and packages/kap-server/src/services/telemetry.ts (requested by packages/kap-server/src/services/sessionrating.ts). The shipped artifact is then checked directly: config/package-assertions.json scans every out/*.cjs inside resources/app.asar and finds no 'telemetry wired (cloud appender)' and no 'startPeriodicFlush'. telemetry.crash needs no mechanism: upstream's own crash-reporter starts with uploadToServer:false (local dumps only). An earlier rule for @moonshot-ai/kimi-telemetry was removed because the desktop bundle never imported that package (CLI only)."
     },
     {
       "id": "feedback-survey",

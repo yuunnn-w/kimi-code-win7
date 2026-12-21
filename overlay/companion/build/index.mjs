@@ -74,9 +74,12 @@ export function editionPlugin(options = {}) {
 
     resolveId: {
       order: 'pre',
-      async handler(source, importer) {
+      async handler(source, importer, options) {
         if (!source || source.startsWith('\0')) return null;
-        const resolved = this.resolve ? await this.resolve(source, importer, { skipSelf: true }) : null;
+        // Forward the incoming resolve options: Rollup warns when a plugin calls this.resolve with
+        // its own option object, because attributes/custom resolution (node-resolve's isnull checks)
+        // get lost and CJS resolution can exit early. skipSelf is the only thing we add.
+        const resolved = this.resolve ? await this.resolve(source, importer, { ...(options ?? {}), skipSelf: true }) : null;
         const candidates = [];
         if (resolved?.id) candidates.push(normalize(resolved.id));
         if (importer) candidates.push(normalize(path.resolve(path.dirname(importer), source)));

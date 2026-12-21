@@ -66,6 +66,13 @@ reports/ ◀── tools/audit + tools/win7（清单与门禁）
 6. **每条补丁必须带元数据**：`Upstream:` / `Topic:` / `Verified:`，没有元数据的补丁不允许进入 series。
 7. **Win7 表 ↔ C 源码 ↔ 文档三方一致**：`config/win7-missing.json` 声明由 `compat/` 实现的符号，
    `kit build` 会检查它真的在 `compat/src/win7fixups.c` 里；产物导入表再被 `win7 imports` 自检一次。
+8. **配方必须能独立成立**：`work prepare` 会重排整棵 `work/`（node_modules 随之消失），上游的打包脚本又叫
+   `dist:prebuilt-renderer`——它只把「已经在的 renderer」装进去。因此 `app`/`dist`/`package` 配方第一步
+   `{"uses": "install"}`、打包前一步 `npm run build:renderer`。少了后者：打包成功、PE 门禁全绿、进程能启动并写日志，
+   装出来的应用却没有窗口（2026-12-22 真实发生过，是 `edition check-bundle` 报两条规则未触发才暴露的）。
+9. **对发布物的断言读发布物本身**：`package check` 用自己的 asar 读取器打开 `resources/app.asar`，断言 UI 文档、
+   主进程入口、两处兼容层 DLL 都在，商业更新渠道文件不在，并在打包好的字节里搜索被替换模块的指纹（`startPeriodicFlush` 等）。
+   `reports/` 与构建目录只证明「我们要求过」，不证明「发出去的是这个」。断言清单在 `config/package-assertions.json`（数据）。
 
 ## 明确不要做的事
 

@@ -10,6 +10,32 @@
 产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（NSIS，x64，
 安装后不需要任何系统级前置条件）。
 
+### 修正（2026-12-22，同一 0.1.0 的重新构建）
+
+- **发出去的安装包可能没有界面**：上游的打包脚本叫 `dist:prebuilt-renderer`——它只把已经存在的 renderer
+  装进 `resources/desktop-dist/`。我们的 `dist`/`package` 配方没有构建 renderer，于是在一棵刚 re-roll 的树上：
+  打包成功、PE 门禁全绿、`win7 runcheck` 里主进程 alive 并写日志，而 `resources/app.asar` 里没有任何 HTML
+  （实测：4463 个条目、0 个 html）。进程能启动 ≠ 应用有窗口。修复：配方在打包前加 `npm run build:renderer`；
+  并新增读发布物本身的门禁 `make package-check`（`config/package-assertions.json` + `tools/package/check.mjs`，
+  含自带的 asar 读取器 `tools/lib/asar.mjs`：索引 + 块偏移，逐条对 SHA256 抽查），断言 UI 文档与主进程入口在、
+  两处 `win7fixups.dll` 在、`app-update.yml` 不在，并在打包好的字节里搜索被替换模块的指纹。
+  v0.1.0 的资产已替换为这次重新构建的产物：`148,628,423` 字节，
+  `sha256 cee31089015c832814b6e6400466ca4c6a9b87fc92159a632646f817edfa07e8`（`release upload` 核对远端
+  size/state/digest；同名不同字节时先上传 `*.swapping` 再改名，替换过程中下载链接不断）。
+- **CI 的 app job 为什么红**：`vendor fetch` 把解压交给宿主的 `Expand-Archive`，它在 runner 上抛内部错误却退出 0，
+  于是这一步报告 `ok` 而什么都没解出来；下一道 `win7 depends` 只能报「找不到 YY.Depends.Analyzer」（它拒绝用自己的
+  扫描顶替，这是对的）。现在 `.zip` 由本仓库自己的读取器解压（只解清单钉住的路径，支持目录前缀），任何钉住的路径
+  取不出来就直接失败并列出归档里相近的条目；`vendor/manifest.json` 改钉 `objs/x64/`、`Config/x64/`
+  （`tools/win7/symbols.mjs` 读的是整个目录），`make doctor` 改为问真正使用这些文件的工具「在哪找」。
+- **配方能独立成立**：`work prepare` 重排整棵树会清掉 node_modules，`build app` 曾因此在上游脚本里报
+  `ERR_MODULE_NOT_FOUND: 'tar'`。`tools/build/run.mjs` 支持 `{"uses": "<recipe>"}` 内联，
+  `app`/`dist`/`package` 第一步即 `install`（pnpm 在未变时是秒级 no-op）；这条不变式有测试钉住。
+- **遥测面按实测落点接线**（`config/edition-surface.json` 的 `telemetry`：declared → implemented）：
+  除 desktop 主进程的 `diagnostics/telemetry.ts`，内嵌 server 还有第二条 cloud appender
+  （`packages/kap-server/src/services/telemetry.ts`，`appName=kimi-code-cli`、`uiMode=web`）——只替换前者等于没关掉。
+  两条 alias 都由 `edition check-bundle` 证明触发，并由 `package check` 在打包字节里证明指纹不存在。
+  顺带核实：`telemetry.crash` 不需要机制，上游 crash reporter 本来就是 `uploadToServer:false`。
+
 ### 新增
 
 - 真机暴露的两个「非 API」问题已解决：PE 头部的子系统下限（Electron 45 记录 10.0，Win7 直接拒绝加载，

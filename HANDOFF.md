@@ -292,3 +292,36 @@ Release 资产需要换成这次构建（上一次上传因 URL 里 `+` 的编�
   再上真机；若构建主机上原版能跑而打过包的不能跑，就是自证的。
 - `config/windows-bash-win7.json` 的 `replaces` 清空并写明原因（3.3 下限仍记录在 ADR-0005，作为真机失败时的备选）。
   `make windows-bash-floor` 不在打包链路里。
+
+## 1g. 节点 2026-12-22 01:4x：机制定稿（描述符改归属），网络恢复，已推送
+
+**已完成并验证（构建主机）**
+- `tools/win7/shimimports.mjs` = 整条 import descriptor 改归属到 `win7fixups.dll`（数组/地址/槽位置不动）；
+  字符串写进「证明是死空间」的导入节洞（`usedRanges()` 排除 data directory、导入结构、base reloc）。
+  逐描述符拒绝并报告：按序号导入、delay-load、无死空间、同名需要两个 host。写完逐槽复核。
+- `tools/kit/build.mjs`：读 `reports/win7-shimimports.json` 生成 `win7fixups-forward.def`（`name=host.name`），
+  并在生成前用真实 6.1 导出表逐个校验转发目标（`checkForwardTargets`，缺 vendor 数据时明确说明未检查）。
+- `tools/win7/imports.mjs`：来自 `win7fixups.dll` 的导入不再算「随包模块，构造上满足」——必须能在策略行
+  或本次生成的 forward 列表里找到解释，否则 `kit-name-unexplained` → 门禁失败（堵住被搬走的描述符藏起来的缺口）。
+- `tools/win7/relink.mjs`：`IN_PLACE_SAFE` 提到模块级并导出 `relinkHandles()`；新增
+  `ws2_32!GetAddrInfoExCancel → WSAGetLastError`（那条描述符 54 项里 25 项按序号，不能改归属）。
+  `shimPlan()` 用同一个判断，避免一行策略被两个工具都跳过。
+- **新门禁 `win7 runcheck`**（`config/win7-run-probes.json`，已接进 `config/build.json` 的两条流水线）：
+  真的启动被改写过的镜像。已用它证明：改归属后的 shell `bash.exe` PASS；把导入目录搬到新地址的旧实验 FAIL（0xC0000135）。
+- shell 链路用真工具跑通：`relink` → `shimimports`（3 个缺口 / 377 forward）→ `kit build` →
+  `win7 graph --known-open false` **0 unresolved** → `runcheck` PASS（bash 5.3.15 跑 echo/ls/管道/sleep）。
+- `make check` 7/7、`node --test` 12/12；已 push 到 GitHub（`origin/main = f0d9181`）。
+
+**网络结论（重要，别再折腾代理）**：`127.0.0.1:7890` 对 git / 系统 curl(schannel) 的 TLS 握手会失败，
+但**直连可用**：`git push`、`gh api`、node `fetch`、msys2 索引全部在不设 `http(s)_proxy` 时成功。
+所以：`env -u http_proxy -u https_proxy node tools/cli.mjs build package`。
+`windows-bash deps` 已改用 node fetch + 缓存索引（`vendor/downloads/msys2-index.html`，gitignored）。
+
+**正在做**：`build package`（task `bash-lyoxqx5m`，日志 `.cache/pkg6.log`，无代理）。等它到 gate 阶段：
+1. 看 `[afterPack] … N import(s) moved to the kit`、`win7-graph: 0 unresolved`（app + shell 两条链）、
+   `win7 imports` 无 `kit-name-unexplained`、`runcheck` 两条探针（app 用 `alive` 12s）。
+2. 全绿后：删掉 `config/win7-known-open.json` 的 3 条 shell 条目（证据已足够），并把 `$comment` 改成新机制。
+3. `reports/manual/win7-verdict.md` 追加 02:0x 小节（明确：构建主机已证明的 / 真机仍未测的），
+   `CHANGELOG.md` 0.1.0 里「导入描述符拆分」的措辞改成「描述符改归属 + 生成转发」，
+   然后 `gh release upload v0.1.0 dist/…-win-x64.exe --clobber` + `node tools/cli.mjs release prepare --version 0.1.0`。
+4. 真机（仍关机）：`make win7-hostprobe`（判据 (2)(3) 只能由它定）。

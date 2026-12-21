@@ -44,13 +44,6 @@ jobs:
         run: node tools/cli.mjs win7 imports --dir compat/out --report-only
       - name: kit runtime smoke
         run: node tools/cli.mjs kit smoke
-      - name: keep the packaging transcript
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-dist-log
-          path: ci-build-dist.log
-          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -87,6 +80,13 @@ jobs:
           # Keep the transcript: a failing job must leave the reason behind, not just a red mark.
           node tools/cli.mjs build dist 2>&1 | tee "$GITHUB_WORKSPACE/ci-build-dist.log"
           exit "${PIPESTATUS[0]}"
+      - name: keep the packaging transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-dist-log
+          path: ci-build-dist.log
+          if-no-files-found: error
       - name: fetch the pinned vendor tooling
         run: node tools/cli.mjs vendor fetch
         # `win7 depends` is the second opinion (YY.Depends.Analyzer). It deliberately fails

@@ -726,3 +726,9 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 或者更省事：用 /usr/bin/bash: line 1: run:: command not found +  上传该日志。拿到真正的尾部错误再改配置。
 
 同时：本地重新发起一次 release upload（链路此刻可能已恢复；工具现在会报进度，且不会先删旧资产）。日志 .cache/upload7.log。
+## 1ae. 节点 2026-12-22 03:4x：Release v0.1.0 的资产与正文已经对齐当前构建（11 条补丁）
+- 资产确认存在且正确：assets 只有一项，size=148,632,806 = 本地 dist/ 里那份（pkg18：含 00-edition/0004 与 20-build/0006），state=uploaded，created 18:49:32Z。
+  注意：那笔我之前判断为「已放弃」的上传其实在服务端完成了；是新的幂等检查（同 size 同 state ⇒ 直接报 already on … nothing to do）发现的，不是我又赌一次。
+- 正文：release prepare 重新生成（series 11 条、含 0006；gates 数字取当前 reports/win7-imports.json），gh release edit 已更新。
+- 判据 (4) 剩下的只有 CI：app job 第三次失败（见 1ad 的定位），需要先把 build dist 的 stdout/stderr 落盘并上传为 artifact（if: always()），拿到尾部错误再动配置。
+- 真机 (2)(3)：仍未复测（机器关机）。

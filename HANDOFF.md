@@ -1065,3 +1065,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 剩下 4 个商业面仍是 declared（落点测绘在 docs/decommercialization.md，别照搬别猜）。
 
 （07:4x 更新）run 50901217155 仍在跑：series success；app 的 `build install` 在这台 runner 上花了 >30 分钟（异常慢但没卡死），现在在 `build the installer`。这条 run 的**唯一目的**是取回 CI 的 `reports/package-manifest.json`（artifact 名 `win7-installer`）做文件级对照；判据 (4) 的「CI 全绿」已经由 50893325430 + transcript 证过，不因这条未结束而回退。真机仍关机。
+
+（08:2x 补充）那个「谁引用两个 api-set 前转件」的疑问已基本闭合：**当前树里没有任何镜像引用它们**（`win7 imports` 新增的 `absentImporters` 归因为空，`win7-shimimports.json` 也没有），所以本地 `win-unpacked` 里的那两份是早期流水线留下的**残留文件**，不是产物；CI 那份没有它们且全套门禁绿。方法论已记：`win-unpacked` 会被反复读写，**门禁只应对一次干净构建树下结论**。`default_app.asar`/`version` 为何只在本地仍未查（不影响发布物）。提交 `af02f2f`。

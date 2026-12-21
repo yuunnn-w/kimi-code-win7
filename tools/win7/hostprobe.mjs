@@ -47,8 +47,27 @@ export async function run(argv) {
 
   log(`host: ${HOST}  dest: ${DEST}`);
   const sections = [];
+  const stamp = timestamp().replace(/[:.]/g, '-');
+  const outFile = path.join(REPORTS_DIR, 'manual', `win7-hostprobe-${stamp}.md`);
+  const writeReport = () => {
+    mkdirSync(path.dirname(outFile), { recursive: true });
+    writeFileSync(outFile, [
+      `# Windows 7 host probe — ${timestamp()}`,
+      '',
+      `host \`${HOST}\` · dest \`${DEST}\` · installer \`${installer ? path.basename(installer) : 'none'}\``,
+      '',
+      `steps recorded: ${sections.map((s) => s.name).join(' → ') || 'none'}`,
+      '',
+      // A probe that could not reach the host is a different fact from a probe that ran and
+      // reported a failure; say which one the reader is looking at.
+      ...sections.flatMap((s) => [`## ${s.name}${s.text.match(/ssh: |Connection (timed out|refused|reset)|Read from remote host/) ? ' — host unreachable, step did not run' : ''}`, '', '```', s.text, '```', '']),
+    ].join('\n'), 'utf8');
+  };
+  // Write after every step: the machine under test powers off without warning, and a report that
+  // exists only at the end loses whatever the run already proved.
   const record = (name, text) => {
     sections.push({ name, text });
+    writeReport();
     log(`\n----- ${name} -----\n${text}`);
   };
 
@@ -78,18 +97,9 @@ export async function run(argv) {
     record(step, probe(step));
   }
 
-  const out = path.join(REPORTS_DIR, 'manual', `win7-hostprobe-${new Date().toISOString().slice(0, 10)}.md`);
-  mkdirSync(path.dirname(out), { recursive: true });
-  const body = [
-    `# Windows 7 host probe — ${timestamp()}`,
-    '',
-    `host \`${HOST}\` · dest \`${DEST}\` · installer \`${installer ? path.basename(installer) : 'none'}\``,
-    '',
-    ...sections.flatMap((s) => [`## ${s.name}`, '', '```', s.text, '```', '']),
-  ].join('\n');
-  writeFileSync(out, body, 'utf8');
-  log(`\nreport: ${path.relative(resolveRepo('.'), out).replace(/\\/g, '/')}`);
-  return { ok: true, host: HOST, sections: sections.length, report: out };
+  writeReport();
+  log(`\nreport: ${path.relative(resolveRepo('.'), outFile).replace(/\\/g, '/')} (${sections.length} section(s))`);
+  return { ok: true, host: HOST, sections: sections.length, report: outFile };
 }
 
 function kitFiles() {

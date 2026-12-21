@@ -65,6 +65,23 @@ export class PeFile {
     return this.buf.subarray(offset, end).toString('latin1');
   }
 
+  /** Names this PE exports (used to prove that every forwarder target actually exists). */
+  exports() {
+    const h = this.ntHeader;
+    const dirOffset = this.dv.getUint32(0x3c, true) + 4 + 20 + 112; // optional header data directory 0
+    const exportRva = this.dv.getUint32(dirOffset, true);
+    if (!exportRva) return [];
+    const dir = this.rvaToOffset(exportRva);
+    const nNames = this.dv.getUint32(dir + 24, true);
+    const namesRva = this.dv.getUint32(dir + 32, true);
+    const out = [];
+    const base = this.rvaToOffset(namesRva);
+    for (let i = 0; i < nNames && base + i * 4 + 4 <= this.buf.length; i += 1) {
+      out.push(this.cstring(this.rvaToOffset(this.dv.getUint32(base + i * 4, true))));
+    }
+    return out;
+  }
+
   /** @returns {Array<{dll: string, functions: Array<{name?: string, ordinal?: number}>}>} */
   imports() {
     const h = this.ntHeader;

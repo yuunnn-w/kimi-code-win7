@@ -737,3 +737,7 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 - build dist 步骤改为 tee 到 .ci-build-dist.log 并保留原退出码；新增一步 if: always() 把该日志上传为 artifact ⇒ 下一次无论成败都能看到 electron-builder 停在哪。
 - 已用 gh workflow run ci.yml --ref main 触发 run 50875488769（含 0006 + 日志 + 发布资产步骤）。
 - 判据 (4) 的完成条件：这条 run 全绿，并且（若它成功）资产由 CI 发布并核对；否则用日志定位后再修。
+## 1ag. 节点 2026-12-22 04:0x：CI 与本地跑的**不是同一个配方**（这可能才是差异源头）
+- CI 的 app job 用 node tools/cli.mjs **build dist**；我本地一直跑的是 **build package**。两者步骤表不同：dist 多了 pnpm run build:packages 与 npm run prepare:windows-bash（package 假定它们已跑过）。
+- 也就是说 CI 会走 prepare:windows-bash（上游用它的 lock 重新生成内置 shell 的 resources-stage）。之前我担心 over-packaging 时「上游 hook 会丢弃我们 staged 的模块」，正是这一步。
+- 正在本地复现：node tools/cli.mjs build dist（日志 .cache/build-dist.log）。若它在同一点失败，问题就不是 runner 环境，而是 dist 配方里那一步与 electron-builder 的相互作用。

@@ -32,6 +32,9 @@
   DPI 近似、`ProcessPrng`，ConPTY 明确返回不支持）；由真实导入表扫描生成的 api-set 前转件，
   以及**整 DLL 缺失**时的前转（`bcryptprimitives.dll`）；导入表原地重写（`make win7-relink`，
   在 `afterPack` 内执行）处理「直接从 kernel32/user32 请求 Win7 没有的函数」这类前转件覆盖不了的情况。
+- 社区版**不从商业发布渠道自动更新**（`00-edition/0004`）：实测到包里的 `resources/app-update.yml` 指向
+  `https://code.kimi.com/kimi-code/desktop/`（channel latest），而主进程无条件启动 updater ⇒ 一次自动更新会把社区版换成
+  官方版程序。判断走本版清单（`channels.autoUpdate=false`），没有注入清单的纯上游构建行为不变。
 - 与官方 desktop 完全分开的产品身份（`00-edition/0003`，决策见 `docs/adr/0007-community-product-identity.md`）：
   产品名与可执行文件 `KimiCodeCommunity`、AppUserModelID `dev.kimi-code-win7.community`、
   `%APPDATA%\KimiCodeCommunity`、引擎主目录 `~/.kimi-code-community`（走上游自带的 `KIMI_CODE_HOME` 接缝）、

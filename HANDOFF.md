@@ -697,11 +697,12 @@ pkg18：exit=0，两条 `win7 graph` 0 unresolved，`win7 runcheck` 2/2，且 `r
 verdict 追加了这节（含「构建全绿但产物不对」的教训）。新包已复制到 `dist/`，`release upload` 正在替换资产（task `bash-uzqhtsjy`，日志 `.cache/upload5.log`）。
 下一步只剩：(a) 资产确认后 `release prepare` + `gh release edit` 刷新正文；(b) CI run `50867832775` 的 `app` job 结论（若仍失败，0006 已消掉隐式发布这一路，需要用新提交再触发 `[build-app]`）；(c) 真机 (2)(3)。
 
-## 1z-续：CI 的 app job 两次都在 electron-builder 的同一处静默停止（已加诊断）
+## 1aa. 节点 2026-12-22 03:1x：CI 的 app job 两次在同一处静默停止（已加 electron-builder 调试日志）
 
-run 50867832775（含重跑）： success； **failure**，两次日志都终止在
-（上一行是 ），**没有任何错误文本**。
-⇒ 不是隐式发布、也不是网络（两次都走到同一点；本地同一条命令 exit=0）。已给 workflow 的 build dist 步骤加
-（只是让沉默变成可诊断，门禁本身不变松；这一步失败仍然让 job 失败）。
-下一次  触发时就能看到 electron-builder 停在哪一步。
-在拿到那条日志之前，不要用「把 app job 改成可选」来解释这个失败。
+run 50867832775（含重跑）：series success；app **failure**。两次日志都终止在「searching for node modules」，
+上一行是「downloaded electron zip extracted successfully」，**没有任何错误文本**。
+⇒ 不是隐式发布也不是网络（两次走到同一点；本地同一条命令 exit=0、全部门禁绿）。
+已给 workflow 的 build dist 步骤加 DEBUG=electron-builder：让沉默变成可诊断，门禁本身不变松（这一步失败仍让 job 失败）。
+在拿到那条日志之前，不要用把 app job 改成可选来解释这个失败。下一次需要带 [build-app] 的提交来触发复跑。
+
+资产状态：release upload 正在替换（旧资产已删除，新的 148,632,0xx 字节上传中，工具会在结束时核对 size/state）。

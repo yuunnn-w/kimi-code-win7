@@ -83,8 +83,14 @@ and uninstall entry (`docs/adr/0007-community-product-identity.md`).
 
 On the build host the packaged tree passes the static gates (`win7 imports` 0 uncovered,
 `win7 depends` 0 failing, `win7 graph` 0 unresolved along both the application image and the
-bundled shell) and `win7 runcheck`, which starts the images this project rewrites. That last gate
-is what caught two defects every static check passed: a module-name string written into live
+bundled shell), `win7 runcheck`, which starts the images this project rewrites, and `package check`,
+which reads the shipped artifact itself — `resources/app.asar` through our own asar reader, plus the
+packed renderer — and asserts the UI document, the main entry and the compat DLL are there, the
+commercial update feed is not, and the fingerprints of replaced modules did not survive.
+`runcheck` cannot see a missing UI: on 2026-12-22 it passed for an installer whose archive held
+4463 entries and no HTML, because upstream's packaging script (`dist:prebuilt-renderer`) only packs
+a renderer it was given. That gap is why the recipe builds the renderer and why the content gate exists.
+The last PE gate caught two defects every static check passed: a module-name string written into live
 `.rdata`, and the kit staged only next to the main executable (`docs/win7-compat.md`).
 
 On real Windows 7 SP1 x64 we have measured: the NSIS installer installs silently; the compat layer
@@ -107,10 +113,13 @@ from real import tables (including a DLL Windows 7 does not have at all) and in-
 retargeting; the edition mechanism with export-surface checks and build-time proof that each alias
 rule actually fired; inventories where any "implemented" claim must carry evidence.
 
-Open, by impact: the real-machine re-test of the bundled shell and of the application (the two
-things no build-host gate can settle); wiring the remaining commercial surfaces (account gate,
-telemetry, feedback, membership, auto-update — per-surface status in `docs/decommercialization.md`);
-and code signing.
+Open, by impact: the real-machine re-test of the bundled shell, of the application and of its UI (the
+three things no build-host gate can settle — and the app must be re-tested with a build that actually
+contains the renderer); wiring the remaining commercial surfaces — `account-oauth`, `business-membership`,
+`feedback-survey`, `remote-control`, each with its measured landing points in
+`docs/decommercialization.md` — they are recorded as declared, not done
+(`plan-usage-quota`, `upgrade-prompts`, `commercial-branding`, `auto-update-channel` and `telemetry`
+are implemented and carry evidence); and code signing.
 
 Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040
 (Spectre-mitigated libraries); upstream's postinstall falls back to its shipped prebuild, and

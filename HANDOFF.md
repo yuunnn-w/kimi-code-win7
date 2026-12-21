@@ -604,3 +604,12 @@ win7-runcheck: 2/2 image(s) load and run
 - 本地含 `00-edition/0004` 的新包仍在 NSIS（task `bash-gdaahnws`，日志 `.cache/pkg16.log`）。完成后：
   `node tools/cli.mjs release upload --version 0.1.0`（替换旧资产）→ `gh release edit` 用新生成的正文 →
   真机等开机后 `make win7-hostprobe`。当前 release 上的资产**不含**自动更新修复，别把它当最终发布。
+
+## 1t. 节点 2026-12-22 02:3x：含自动更新修复的包再次全绿；正在替换 release 资产
+
+`build package`（task `bash-gdaahnws`）exit=0：`win7 graph` 两条链 0 unresolved、`win7 runcheck` 2/2
+（主程序 alive + 自己的 `[launch]` 日志；bash 中性目录可用）、`edition check-bundle` 2/2。
+verdict 已追加这节。新包已复制到 `dist/`，`release upload`（task `bash-yoojqnfb`）正在替换旧资产 ——
+旧资产不含 00-edition/0004，所以这一步是判据 (4) 的必要条件。上传成功后：`release prepare` + `gh release edit`
+（正文/标题都来自生成物）。CI：run `50867832775` 的 `series` success，`app` 当时 in_progress（含新门禁，
+若在 runner 上不稳定按 §1s 的办法修探针而不是放宽门禁）。

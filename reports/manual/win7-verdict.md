@@ -111,3 +111,17 @@ GitHub release-asset 主机不通）跑完并 **exit=0**。产物：
 仍未验证（不能声称）：真机 Windows 7 上 `probe.cmd shell` 与应用启动/日志。上面全部是构建主机（Windows 11）
 的结论；真机那台机器当时关机。判定工具已就绪：`make win7-hostprobe`（含 shell 步骤、WER LocalDumps、
 故障模块与 dump 列表）。
+
+## 复现 2026-12-22 02:3x（含 `00-edition/0004` 自动更新守卫的完整包）
+
+同一台构建主机，另一次完整 `build package`（exit=0，280s）。解包树上再跑一遍，结果与上一节一致：
+
+| 门禁 | 结果 |
+| --- | --- |
+| `win7 graph` · `KimiCodeCommunity.exe` | 0 unresolved（2 个镜像可达） |
+| `win7 graph` · `resources/windows-bash/usr/bin/bash.exe` | 0 unresolved（3 个镜像可达） |
+| `win7 runcheck` | 2/2：主程序 12 秒保持运行并写出自己的 `[launch]` 日志；bash 从中性目录执行命令 |
+| `edition check-bundle` | 2/2 条 alias 规则在真实构建里生效 |
+
+这一版还去掉了「从官方渠道自动更新 ⇒ 会把社区版换成官方版」的行为（`00-edition/0004`）。
+仍未观察：真机 Windows 7 上 bash 与应用的实际运行，以及自动更新在真机上确实不再发生。

@@ -745,3 +745,9 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 - node tools/cli.mjs build dist（与 CI app job 完全同配方：含 build:packages 与 prepare:windows-bash）本地 **exit=0**：
   win7 imports 未覆盖 0；win7 depends 0 failing；**两条 graph 链 0 unresolved**；win7 runcheck **2/2**（bash 中性目录可用；主程序 alive 并写 [launch] 日志）；edition check-bundle 2/2。
 - 结论：失败不在我们的步骤顺序或补丁里（11 条 series 在两条路径上都成立）。剩下两种可能：runner 上的 Electron 下载/解包路径，或 pnpm 全新安装与 electron-builder 的 npm 检测相互作用。run 50875488769 的 build-dist-log artifact 会给出尾部证据。
+## 1ai. 节点 2026-12-22 04:2x：CI 的打包步骤这次**成功了**（0006 是原因）；失败点移到 win7 depends 缺少被钉住的外部工具
+- run 50875488769 的 --log-failed 尾部显示：build the installer 完成；下一步 win7 depends 打印「no YY.Depends.Analyzer found — run make vendor」并 exit 1。
+  即：之前三次的静默失败是 electron-builder 在 CI 里做隐式发布造成的（20-build/0006 移除后打包通过）。剩下的失败是**门禁要的第二意见工具没被取来**，它拒绝用自己的扫描顶替（这是对的）。
+- 已修：app job 在 win7 depends 前加 node tools/cli.mjs vendor fetch（sha256 钉在 vendor/manifest.json，几 MB）。
+- 也修了我自己的证据规则错误：artifact 路径写成 .ci-build-dist.log（点开头），Actions 的 glob 不匹配点文件，而 if-no-files-found: ignore 把这件事藏住了 ⇒ 需要日志的那次没有日志。改成 ci-build-dist.log，并把缺失改成 error。
+- 已触发 run 50877660372（含 0006 + vendor fetch + 发布资产步骤）。期望：series 与 app 全绿，并且资产由 CI 上传（release upload 会核对 size/state）。

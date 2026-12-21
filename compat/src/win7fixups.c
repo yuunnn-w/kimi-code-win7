@@ -259,12 +259,25 @@ __declspec(dllexport) HRESULT WINAPI PathCchLengthW(LPCWSTR pszPath, size_t cchM
     return S_OK;
 }
 
+/* The kit links without a C runtime (`-nostdlib`), so the only string walk it needs is written out
+ * here rather than calling wcsrchr. */
+static LPWSTR kim_wcsrchr(LPCWSTR haystack, WCHAR needle)
+{
+    LPCWSTR match = NULL;
+    if (haystack == NULL) return NULL;
+    while (*haystack != L'\0') {
+        if (*haystack == needle) match = haystack;
+        haystack += 1;
+    }
+    return (LPWSTR)match;
+}
+
 __declspec(dllexport) LPWSTR WINAPI PathCchRemoveFileSpec(LPWSTR pszPath, size_t cchCount)
 {
     LPWSTR slash;
     (void)cchCount;
     if (pszPath == NULL) return NULL;
-    slash = wcsrchr(pszPath, L'\\');
+    slash = kim_wcsrchr(pszPath, L'\\');
     if (slash == NULL) {
         pszPath[0] = L'\0';
         return pszPath;

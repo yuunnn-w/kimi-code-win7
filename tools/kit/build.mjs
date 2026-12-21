@@ -103,7 +103,10 @@ export async function run(argv) {
   } else {
     const out = path.join(OUT_DIR, 'win7fixups.dll');
     const args = [
-      '-shared', '-O2', '-static', '-static-libgcc',
+      // No C runtime at all: a shim that needs api-ms-win-crt-* is not a Win7 shim. The entry is
+      // zero because the DLL has nothing to do at attach time; every function here is stateless or
+      // initialises through InitOnceExecuteOnce.
+      '-shared', '-O2', '-static', '-nostdlib', '-Wl,--entry=0',
       '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-DNTDDI_VERSION=0x06010000',
       SOURCE, '-o', out,
       '-lshlwapi', '-lkernel32', '-luser32', '-lgdi32', '-ladvapi32',

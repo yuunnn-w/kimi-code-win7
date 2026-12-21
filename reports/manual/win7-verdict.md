@@ -19,7 +19,12 @@
    `resources/windows-bash/usr/bin/bash.exe` 两条链 0 unresolved、`win7 runcheck`（现在多一条真实 pty 探针：
    用包内 exe 以 `ELECTRON_RUN_AS_NODE=1` 加载包内 node-pty 并 spawn 出 `PTY_OK` —— 在发布物里测终端能力本身）、
    `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
-3. CI 侧的真相（我之前写过「CI 已把整套门禁跑绿」，那句**不成立**，在此撤回并给出实测顺序）：
+3. 安装态（构建主机，**不是 Windows 7 的结论**）：`package install-check` 把发出去的 .exe 静默装进临时目录，
+   然后对**装出来的树**跑 `package check` 655 条断言（全绿）与 `win7 runcheck`（4/4：内置 bash 在中性目录可用、
+   主进程存活并写出 `[launch]` 日志、`winpty-agent 0.4.4-dev`、用包内 node-pty 真的 spawn 出 pty ⇒ `PTY_OK`），
+   随后卸载（exit 0）。「安装包 → 装出来能运行的应用」这条链在 Windows 11 上成立；Windows 7 上是否成立仍只能等真机，
+   但真机要跑的内容现在更完整了（`probe.cmd` 多了 `terminal` 步骤）。
+4. CI 侧的真相（我之前写过「CI 已把整套门禁跑绿」，那句**不成立**，在此撤回并给出实测顺序）：
    干净 runner 上确实跑绿的是 `work prepare`→`check`→`kit`→打包（含 renderer）→`package check` 655 条→`win7 imports` 0 未覆盖→
    独立的 `win7 depends`（真分析器，260 个二进制 0 failing）。**但 `build dist` 配方内部在它的 `win7 depends` 那一步中止了**：
    当时 `vendor fetch` 还排在打包之后，分析器不在磁盘上，工具正确地拒绝用自己的扫描顶替；而那步的退出码又被
@@ -28,7 +33,7 @@
    已修：`vendor fetch` 移到打包之前、`build the installer` 明确 `shell: bash`、删掉与配方重复的独立 `win7 depends`。
    发布步骤此前两次失败也都是我方的写法问题：bash 的 `VERSION=$(…)`，以及产物只从 `dist/` 找（runner 上它在 `work/…/dist-app/`）。
    完整一条绿的 run 待 `50892775627` 或其后。
-4. 去商业化：`telemetry` 面按实测落点接线（desktop 主进程 + kap-server 两条 cloud appender 都被替换，
+5. 去商业化：`telemetry` 面按实测落点接线（desktop 主进程 + kap-server 两条 cloud appender 都被替换，
    且已由 `package-check` 在发布字节里证明），`config/edition-surface.json` 里 implemented 的有
    `plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry`；
    `account-oauth`、`business-membership`、`feedback-survey`、`remote-control` **仍是 declared**（未接线）。

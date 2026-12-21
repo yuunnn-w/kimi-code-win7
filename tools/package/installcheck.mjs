@@ -54,6 +54,20 @@ export async function run(argv) {
     problems = String(error.message).split('\n')[0];
   }
 
+  // The point of installing: the product the user has is this tree, not win-unpacked. The runtime
+  // probes (bundled shell from a neutral directory, the app staying alive and writing its own log,
+  // the PTY path through the shipped node-pty) run against the installed files, which is as close to
+  // the real-machine check as a build host can get.
+  if (!problems && argv['--no-runcheck'] !== true) {
+    try {
+      const { run: runcheck } = await import('../win7/runcheck.mjs');
+      const rc = await runcheck({ ...argv, '--dir': target });
+      if (rc && rc.ok === false) problems = `win7 runcheck against the installed tree reported ${rc.failed ?? 'a failure'}`;
+    } catch (error) {
+      problems = `win7 runcheck against the installed tree: ${String(error.message).split('\n')[0]}`;
+    }
+  }
+
   // Leave the machine as we found it — and do not let the tidying decide the verdict. NSIS copies its
   // uninstaller to a temp path and returns before the directory is released, so the first rm usually
   // fails with EPERM while nothing is wrong with the install.

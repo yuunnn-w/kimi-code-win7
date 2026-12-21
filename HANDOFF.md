@@ -1014,3 +1014,7 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 已推送 `32fa5e4`。CI run `50893325430`（d094117）不含 install-check（那是下一条 run 的事），
 但它含**修好的步骤顺序与 `shell: bash`** —— 这条才是判据 (4) 的 CI 证据；核对方法见 §1ar 的 grep 清单
 （两次 `win7 graph`、`win7-runcheck: 4/4`、`check-bundle: 4 rule(s), 0 did not fire`、带分析器的 `depends`）。
+
+补充（同一节点）：`install-check` 现在还会对**装出来的树**跑 `win7 runcheck`（`--no-runcheck` 可关）。
+构建主机实测：安装 → `package check` 655 条全绿 → `win7-runcheck: 4/4`（bash 中性目录 `RUNCHECK_OK`；主进程 alive 并写 `[launch]` 日志；`winpty-agent 0.4.4-dev`；`PTY_OK`）→ 卸载 exit 0。
+这不是 Win7 的结论，但它把「安装包 → 能运行的应用」这条链在无真机时能证的部分证完了。verdict 已按事实编号写清。

@@ -10,7 +10,21 @@
 产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（NSIS，x64，
 安装后不需要任何系统级前置条件）。
 
-### 修正（2026-12-22，同一 0.1.0 的重新构建）
+### 修正（2026-12-22 09:5x，同一 0.1.0 的第三次重新构建）
+
+- **包里不再有「由宿主决定」的文件**。打包前的 `kit build` 在没有可扫描的构建树时会退化成**扫描本机的 node.exe**（替身），
+  并把替身的导入喂给生成器与检查器。后果实测出来是两条：本地包多出 `api-ms-win-core-synch-l1-2-0.dll` 与
+  `bcryptprimitives.dll`（应用根 + shell 的 bin 目录各一份）**而包里没有任何镜像引用它们**；同一条退化还会因宿主 Node 的
+  `EventSetInformation` 把配方判红。修法：`scanDirs` 把**事实**（会被打包的镜像）与**建议**（宿主替身）分开，只有事实决定生成、
+  只有事实能让构建红（`tools/kit/build.mjs`）。
+- 验证：一次完整 `build dist` exit=0，全部门禁在同一次运行里保持绿（`package check` 含对**装出来的树**、真分析器的
+  `win7 depends`、两条 `win7 graph` 链 **0 unresolved**、`win7-runcheck: 5/5`、`check-bundle: 4/4`）；
+  包清单从 **7256 → 7252** 个文件，少掉的正是那 4 个凭替身出现的文件（`package manifest compare` 可直接证明）。
+  这同时消除了「两台机器构建不同」的一条真实成因：包内容现在只由被打包镜像的导入表决定。
+- 过程中我自己引入并被验证构建抓到的回归（`--scan` 分支返回旧形状 ⇒ afterPack 崩溃）也保留在历史里（`74d0f3d`）。
+
+
+### 修正（2026-12-22 04:1x，同一 0.1.0 的第二次构建）
 
 - **发出去的安装包可能没有界面**：上游的打包脚本叫 `dist:prebuilt-renderer`——它只把已经存在的 renderer
   装进 `resources/desktop-dist/`。我们的 `dist`/`package` 配方没有构建 renderer，于是在一棵刚 re-roll 的树上：

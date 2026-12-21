@@ -790,3 +790,8 @@ run 50873229090（含 DEBUG=electron-builder）：series success；app **failure
 环境提醒（反复用到）：git push 需要 `env http_proxy=http://127.0.0.1:7890 https_proxy=... git -c http.version=HTTP/1.1 push`；
 gh/node 直连可用时就别带代理；打包必须 `KIMI_WIN7_ELECTRON_DIST=<解包好的 electron dist>`（GitHub release-asset 主机时通时不通）。
 - CI run 50877913230 的 app job 步骤位置（04:2x）：前 7 步 success（checkout/setup-node/pnpm 全局安装/upstream sync/work prepare/lockfile use），当前在 **build install**（干净 runner 上整个 workspace 的 pnpm 安装，慢是预期），后面才是 build the installer → transcript → vendor fetch → win7 depends → publish → artifact。结论还没到，不去猜。
+## 1ak. 节点 2026-12-22 04:3x：telemetry 面开始接线（未验证前不算已生效）
+- 新增 overlay/companion/build/stubs/telemetry.ts：与 packages/telemetry/src/index.ts 等面（13 个运行时导出），全部函数是 no-op 且不抛异常；本地日志/diagnostics 不动。
+- aliases.json 增加规则 from '@moonshot-ai/kimi-telemetry' → stubs/telemetry.ts（decision alias）。
+- make stub-check：'stub surface ok … covers 13 export(s)'，3 条规则通过。（note 行是类型名多出的部分，上游确实 re-export 它们，与既有 planUsage stub 同形态。）
+- **未完成**：需要一次真实构建证明别名在 bundle 里生效（edition check-bundle 期望 3/3 fired）：task bash-mipiajmm，日志 .cache/buildapp-telemetry.log。在那之前 config/edition-surface.json 的 telemetry 仍是 declared，文档也不改。

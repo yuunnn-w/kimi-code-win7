@@ -56,6 +56,9 @@ overlay-check:
 stub-check:
 	$(CLI) edition check-stubs
 
+bundle-check:
+	$(CLI) edition check-bundle
+
 bump:
 	$(CLI) upstream bump --ref "$(REF)" $(if $(filter 1,$(APPLY)),--apply)
 
@@ -115,6 +118,6 @@ test:
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor sync work clean-work patch-lint patch-verify check reroll overlay-check stub-check \
+.PHONY: help doctor sync work clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check \n
         bump bump-next audit audit-baseline kit kit-smoke build-install build-app build-dist gate \
         win7-imports win7-symbols vendor release-notes test clean

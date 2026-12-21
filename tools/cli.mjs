@@ -22,7 +22,12 @@ const COMMANDS = {
     },
   },
   overlay: { group: { check: { file: 'overlay/check.mjs', summary: 'additive-only + namespace + alias target rules' } } },
-  edition: { group: { 'check-stubs': { file: 'edition/check-stubs.mjs', summary: 'every alias target still exports the upstream surface' } } },
+  edition: {
+    group: {
+      'check-stubs': { file: 'edition/check-stubs.mjs', summary: 'every alias target still exports the upstream surface' },
+      'check-bundle': { file: 'edition/check-bundle.mjs', summary: 'no commercial fingerprint survived into the built bundle' },
+    },
+  },
   audit: { file: 'audit/surface.mjs', summary: 'scan commercial (--edition) or win7 (--win7) surfaces and diff vs baseline' },
   build: { file: 'build/run.mjs', summary: 'run a build recipe: build install | app | dist | kit' },
   kit: {

@@ -80,6 +80,15 @@
           "run",
           "build"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "edition",
+          "check-bundle"
+        ]
       }
     ],
     "dist": [
@@ -137,6 +146,15 @@
           "--dir",
           "work/apps/desktop/dist-app/win-unpacked"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "edition",
+          "check-bundle"
+        ]
       }
     ],
     "package": [
@@ -178,6 +196,15 @@
           "depends",
           "--dir",
           "work/apps/desktop/dist-app/win-unpacked"
+        ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "edition",
+          "check-bundle"
         ]
       }
     ]

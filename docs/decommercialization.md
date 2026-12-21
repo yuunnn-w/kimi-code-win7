@@ -6,9 +6,11 @@
 判定标准只有一条：**一个功能是否因为「你有没有 Kimi 账户 / 你买的是哪档」而改变行为。**
 改变 → 去掉或替换；不改变 → 保留（哪怕它在商业产品里也存在）。
 
-清单由 `config/edition-surface.json` + `make audit` 生成，当前对上游 `9d2c7ea` 的实测结果：
-11 个信号、372 个文件、1841 处命中（`reports/edition-surface.json`）。下面的表就是这 11 个信号，
-**任何一次 re-pin 让这张表出现新文件，`make check` 会红**。
+清单由 `config/edition-surface.json` + `make audit` 生成。当前 pin（`9d2c7ea`）上的 totals 是
+**11 个信号、373 个文件、1846 处命中**，但权威值在 `reports/edition-surface.json` 的 `totals` 字段里，不在这段话里：
+这三个数会随我们自己补丁的增删移动（给 lifecycle 加一处判断就多一处命中），所以它们不是稳定标识。
+稳定标识是**信号集合**：任何一次 re-pin 或补丁改动让这张表出现新信号或新文件，`make check` 会红。
+下面的表就是这 11 个信号。
 
 | 信号 | 上游位置（实测） | 决定 | 机制 | 状态 |
 | --- | --- | --- | --- | --- |

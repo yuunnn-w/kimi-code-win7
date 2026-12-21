@@ -189,22 +189,28 @@ test('a re-attributed descriptor keeps every import slot where the image put it'
 test('a forwarded export is read as a forward, not as a name', async (t) => {
   const fs = await import('node:fs');
   const nodePath = await import('node:path');
-  const kit = nodePath.resolve('compat/out/api-ms-win-core-synch-l1-2-0.dll');
+  // The fixture has to be something the pipeline always produces when it runs, not a file that only
+  // appears if some scan input happened to ask for it (that is what made this test skip before).
+  // win7fixups.dll is that artifact: whenever import descriptors were re-attributed, its exports
+  // include forwards - "name=host.name" - which is exactly what exportTable() must read as a
+  // forward, not as a name. Measured on Windows 11: the system's own api-set stub paths are not
+  // files at all (the loader resolves api-sets from a schema), so they cannot be a fixture.
+  const kit = nodePath.resolve('compat/out/win7fixups.dll');
   if (!fs.existsSync(kit)) {
-    // The kit only generates a forwarder DLL for a module some *packaged* image imports, so this
-    // fixture appears and disappears with the scan input. Coverage of forward-reading itself belongs
-    // in a self-contained fixture (a .def compiled by the test); until then this is a skip with a
-    // reason, not a pass.
-    t.skip('no generated forwarder in compat/out on this scan input — see the note; build with a tree that imports api-ms-win-core-synch-l1-2-0 to exercise it');
+    t.skip('run the kit build first - the fixture is the kit we build');
     return;
   }
   const table = new PeFile(fs.readFileSync(kit), kit).exportTable();
-  assert.ok(table.length, 'the generated forwarder exports something');
-  for (const e of table) {
-    assert.ok(e.forward, `${e.name} should be a forwarder in an api-set DLL`);
-    assert.equal(e.forward.dll, 'win7fixups');
+  assert.ok(table.length, 'the kit exports something');
+  const forwarders = table.filter((e) => e.forward);
+  for (const e of forwarders) {
+    assert.ok(e.forward.dll && e.forward.symbol, `forward of ${e.name} must name a module and a function`);
     assert.ok(!e.name.includes('.'), `the export name is ${e.name}, not the forward string`);
   }
+  assert.ok(
+    forwarders.length,
+    'expected at least one forwarded export: re-attributed descriptors are answered by forwards',
+  );
 });
 
 test('the load chain follows a forwarder to what it points at', async () => {

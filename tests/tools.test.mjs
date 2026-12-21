@@ -177,6 +177,43 @@ test('a re-attributed descriptor keeps every import slot where the image put it'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a forwarded export is read as a forward, not as a name', async (t) => {
+  const fs = await import('node:fs');
+  const nodePath = await import('node:path');
+  const kit = nodePath.resolve('compat/out/api-ms-win-core-synch-l1-2-0.dll');
+  if (!fs.existsSync(kit)) {
+    t.skip('run `make kit` first');
+    return;
+  }
+  const table = new PeFile(fs.readFileSync(kit), kit).exportTable();
+  assert.ok(table.length, 'the generated forwarder exports something');
+  for (const e of table) {
+    assert.ok(e.forward, `${e.name} should be a forwarder in an api-set DLL`);
+    assert.equal(e.forward.dll, 'win7fixups');
+    assert.ok(!e.name.includes('.'), `the export name is ${e.name}, not the forward string`);
+  }
+});
+
+test('the load chain follows a forwarder to what it points at', async () => {
+  const { resolveChain } = await import('../tools/win7/graph.mjs');
+  const index = new Map([
+    ['app.exe', { imports: [{ dll: 'kit.dll', names: ['Sleep', 'MadeUp'] }], exports: new Map(), importDirRva: 0 }],
+    ['kit.dll', {
+      imports: [],
+      // one forwarder to a real Windows 7 API, one to a name the OS does not have
+      exports: new Map([
+        ['Sleep', { dll: 'kernel32', symbol: 'Sleep' }],
+        ['MadeUp', { dll: 'kernel32', symbol: 'MadeUp' }],
+      ]),
+      importDirRva: 0,
+    }],
+  ]);
+  const win7 = new Map([['kernel32.dll', new Set(['Sleep'])]]);
+  const result = await resolveChain({ root: '.', entry: 'app.exe', index, win7 });
+  assert.deepEqual(result.unresolved.map((u) => [u.name, u.kind]), [['MadeUp', 'forward-not-on-windows-7']]);
+  assert.deepEqual(result.unresolved[0].chain, ['app.exe', 'kit.dll', 'kernel32.dll']);
+});
+
 test('a forwarder is only emitted for a name the target module really exports on Windows 7', async (t) => {
   const { availableVersions } = await import('../tools/win7/symbols.mjs');
   if (!availableVersions().includes('6.1')) {

@@ -65,6 +65,45 @@ export class PeFile {
     return this.buf.subarray(offset, end).toString('latin1');
   }
 
+  /**
+   * The export table with forwarders resolved to what they point at. A forwarded export is a name this
+   * module answers by pointing elsewhere - `kernel32.Sleep` - so "the module exports it" is not the
+   * end of the check: the target has to exist on the machine too.
+   * @returns {Array<{name: string, forward: {dll: string, symbol: string} | null}>}
+   */
+  exportTable() {
+    const nt = this.dv.getUint32(0x3c, true);
+    const dirEntry = nt + 4 + 20 + 112;
+    const dirRva = this.dv.getUint32(dirEntry, true);
+    if (!dirRva) return [];
+    const size = this.dv.getUint32(dirEntry + 4, true);
+    const dir = this.rvaToOffset(dirRva);
+    const nFunctions = this.dv.getUint32(dir + 20, true);
+    const nNames = this.dv.getUint32(dir + 24, true);
+    const funcs = this.rvaToOffset(this.dv.getUint32(dir + 28, true));
+    const names = this.rvaToOffset(this.dv.getUint32(dir + 32, true));
+    const nameOrdinals = this.rvaToOffset(this.dv.getUint32(dir + 36, true));
+    const out = [];
+    for (let i = 0; i < nNames; i += 1) {
+      if (names + i * 4 + 4 > this.buf.length) break;
+      const name = this.cstring(this.rvaToOffset(this.dv.getUint32(names + i * 4, true)));
+      if (!name) continue;
+      const slotAt = nameOrdinals + i * 2;
+      const slot = slotAt + 2 <= this.buf.length ? this.dv.getUint16(slotAt, true) : i;
+      const rva = slot < nFunctions ? this.dv.getUint32(funcs + slot * 4, true) : 0;
+      // Per the format: an export RVA inside the export directory's own range is a forwarder string.
+      let forward = null;
+      if (rva >= dirRva && rva < dirRva + size) {
+        const text = this.cstring(this.rvaToOffset(rva));
+        const dot = text.lastIndexOf('.');
+        if (dot > 0) forward = { dll: text.slice(0, dot).toLowerCase().replace(/\.dll$/, ''), symbol: text.slice(dot + 1) };
+        else if (text.startsWith('#')) forward = { dll: '', symbol: text };
+      }
+      out.push({ name, forward });
+    }
+    return out;
+  }
+
   /** Names this PE exports (used to prove that every forwarder target actually exists). */
   exports() {
     const h = this.ntHeader;

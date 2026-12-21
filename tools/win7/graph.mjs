@@ -44,12 +44,38 @@ export async function buildIndex(root) {
     if (index.has(key)) continue; // duplicate helper copies elsewhere in the package
     index.set(key, {
       file,
-      exports: new Set(pe.exports()),
+      exports: new Map(pe.exportTable().map((e) => [e.name, e.forward])),
       imports: pe.imports().map((imp) => ({ dll: imp.dll.toLowerCase(), names: imp.functions.map((f) => f.name).filter(Boolean) })),
       importDirRva: pe.ntHeader.importRva,
     });
   }
   return index;
+}
+
+/**
+ * Resolve one exported name, following forwarder exports the way the loader does.
+ * @returns {{ ok: true } | { ok: false, module: string, kind: string, via: string[] }}
+ */
+function resolveExport(index, win7, moduleKey, name, depth = 0, via = []) {
+  const dll = moduleKey.endsWith('.dll') ? moduleKey : `${moduleKey}.dll`;
+  const chain = [...via, dll];
+  const shipped = index.get(dll);
+  const systemTable = win7?.get(dll);
+  if (!shipped && !systemTable) return { ok: false, module: dll, kind: 'module-unavailable', via: chain };
+  if (shipped) {
+    if (!shipped.exports.has(name)) return { ok: false, module: dll, kind: 'symbol-not-exported', via: chain };
+    const forward = shipped.exports.get(name);
+    if (!forward) return { ok: true };
+    if (depth > 4) return { ok: false, module: dll, kind: 'forward-loop', via: chain };
+    if (!forward.dll) {
+      // Forwarded by ordinal (`#12`): only the system table can say what that number is, and the
+      // dumps do not carry ordinals. Say so rather than calling it resolved.
+      return { ok: false, module: dll, kind: 'forward-by-ordinal', via: chain };
+    }
+    const next = resolveExport(index, win7, forward.dll, forward.symbol, depth + 1, chain);
+    return next.ok ? next : { ...next, kind: next.kind === 'module-unavailable' ? 'forward-module-missing' : `forward-${next.kind}` };
+  }
+  return systemTable.has(name) ? { ok: true } : { ok: false, module: dll, kind: 'not-on-windows-7', via: chain };
 }
 
 export async function resolveChain({ root, entry, index, win7 }) {
@@ -87,8 +113,10 @@ export async function resolveChain({ root, entry, index, win7 }) {
         continue;
       }
       for (const name of imp.names) {
-        const ok = shipped ? shipped.exports.has(name) : systemTable.has(name);
-        if (!ok) unresolved.push({ module: target, name, kind: shipped ? 'symbol-not-exported' : 'not-on-windows-7', chain: [...chain, target] });
+        const result = resolveExport(index, win7, target, name);
+        if (!result.ok && result.kind !== 'module-unavailable') {
+          unresolved.push({ module: target, name, kind: result.kind, chain: [...chain, ...result.via] });
+        }
       }
       if (shipped && !chain.includes(target) && chain.length < 8) queue.push([target, [...chain, target]]);
     }

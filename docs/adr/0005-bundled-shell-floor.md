@@ -1,6 +1,25 @@
 # ADR-0005: 内置 POSIX shell 的 Windows 7 下限
 
-状态：待定（必须先做一次真机选择，再落地成补丁）
+状态：已决定（2026-12-21，用真机与权威导出表测出来的）。
+
+测量结果（同一个 `msys-2.0.dll`，两条 msys2-runtime 版本线）：
+
+| msys2-runtime | 子系统下限 | 导入的 Win8+ 函数 |
+| --- | --- | --- |
+| 3.6.11-4（上游 lock 当前钉的版本） | 5.2 | `RtlWaitOnAddress`、`RtlWakeAddressSingle`、`PrefetchVirtualMemory` |
+| 3.3.6-16（mirror 上仍提供的最后 3.3.x） | 5.2 | 无 |
+
+真机上的对应现象：内置 shell 的 `ls/grep/sed/tar/which/cygpath/cat` 全部可用，
+而 `bash.exe`/`sh.exe` 因为链接 `msys-2.0.dll` 得到 `STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139)`。
+
+决定：**把内置 shell 的 runtime 降到 3.3.x（数据层 override），不动它的 PE**。
+理由：那是 msys2 自己放弃 Win7 支持的位置；对一个第三方运行时做导入表搬移（它的 `.idata`
+只有 1.5 KB 空余，需要 6.7 KB，而节表后没有插入新节头的位置）是在替别人维护一个 unsupported
+配置。降低版本是一条可复核的 lock 变化，功能面（bash/grep/sed/tar）不缩水。
+
+下一步（未做）：`tools/windows-bash/` 增加 `--override msys2-runtime=3.3.6-16` 一类的固定来源
+（下载 + sha256 记入 vendor/manifest.json + 覆盖 stage 目录里的 msys-2.0.dll 等），
+重新打包，并在真机上跑 `probe.cmd shell` 期望 `SHELL_OK`。
 
 ## 背景
 

@@ -23,7 +23,7 @@ const TAR = process.env.MSYS_TAR ?? (existsSync('C:\\Windows\\System32\\tar.exe'
 /** soname -> msys2 package, following msys2's naming (msys-<name>-<so>.dll). */
 const PACKAGE_FOR = {
   'msys-z.dll': 'zlib',
-  'msys-zstd-1.dll': 'zstd',
+  'msys-zstd-1.dll': 'libzstd',
   'msys-gcc_s-seh-1.dll': 'gcc-libs',
   'msys-stdc++-6.dll': 'gcc-libs',
 };

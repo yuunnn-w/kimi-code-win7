@@ -40,6 +40,15 @@
       "license": "GPL-3.0-or-later (msys2 runtime: GPL)",
       "status": "unresolved",
       "notes": "must be chosen by testing msys2-runtime releases on Win7, then pinned by re-running upstream's prepare-windows-bash with a floor override; see docs/win7-compat.md#bundled-shell"
+    },
+    {
+      "name": "msys2-libzstd",
+      "purpose": "provides msys-zstd-1.dll, imported by the bundled POSIX runtime",
+      "url": "https://mirror.msys2.org/msys/x86_64/libzstd-1.6.0-1-x86_64.pkg.tar.zst",
+      "sha256": "a07c65034dccb9a3d6ce86910b540ce90e68c1f4d66a07258ea72b9409b520c6",
+      "version": "1.6.0-1",
+      "into": "vendor/downloads",
+      "license": "BSD-3-Clause"
     }
   ]
 }

@@ -9,7 +9,7 @@
 import { createReadStream, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { fail, log, resolveRepo } from '../lib/fsx.mjs';
 import { DIST_DIR } from '../lib/paths.mjs';
 
@@ -81,10 +81,28 @@ export async function run(argv) {
   }
 
   const url = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`;
-  const body = Readable.toWeb(createReadStream(name));
+  // A 148 MB upload over a shared line takes minutes, and "no output" is indistinguishable from a
+  // stalled connection - one such upload had to be cancelled because nothing said which it was.
+  // Report progress by bytes, and give up on a deadline rather than hanging until the caller does.
+  const timeoutMs = Number(argv['--timeout'] ?? 20 * 60_000);
+  let sent = 0;
+  let lastReport = 0;
+  const progress = new Transform({
+    transform(chunk, _encoding, done) {
+      sent += chunk.length;
+      const now = Date.now();
+      if (now - lastReport > 10_000) {
+        lastReport = now;
+        log(`uploading ${assetName}: ${(sent / 1e6).toFixed(0)} / ${(size / 1e6).toFixed(0)} MB`);
+      }
+      done(null, chunk);
+    },
+  });
+  const body = Readable.toWeb(createReadStream(name).pipe(progress));
   const response = await fetch(url, {
     method: 'POST',
     duplex: 'half',
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: `Bearer ${token}`,
       'content-type': 'application/octet-stream',

@@ -588,3 +588,19 @@ win7-runcheck: 2/2 image(s) load and run
   当时仍 in_progress —— 那个 run 是**上一个提交**，不包含 00-edition/0004。要拿到含新补丁的 CI 复证，
   需要再推一个带 `[build-app]` 的提交（等 build app 绿了再做，别把已知编译失败的树推去跑长 job）。
 - 判据仍未满足的只剩：(2) 真机 shell、(3) 真机应用 —— 都需要那台 Win7 开机；工具与取证路径已就绪。
+
+## 1s. 节点 2026-12-22 02:3x：待办中的对外动作（需要先确认）与两处观察点
+
+- **上游可提的通用修复（未提，等确认）**：`config` 里 windows-bash 锁定的包集合缺少 `dumper.exe` 需要的
+  `msys-z.dll` / `msys-zstd-1.dll` ⇒ 在**任何** Windows 上 `dumper.exe` 都加载不了（我们靠 `20-build/0004` 补齐）。
+  按 `patches/README.md` 的晋升通道应当是 `Upstream: pending#<n>`；在提到 MoonshotAI/kimi-code 之前需要同意，
+  因为那是在别人的 tracker 上公开发言。草稿（≤10 行）已备好：现象、复现（`win7 imports` 在只扫描上游包时即报
+  `module-not-found: msys-z.dll`）、修法（把 zlib/libzstd 加进 windows-bash 的包列表）。
+  真要提的话，把它写进 `patches/20-build/0004` 的 `Upstream:` 而不是只留在笔记里。
+- **CI 的新风险点**：`app` job 现在会跑 `build dist`，其中包含 `win7 runcheck` 的 GUI `alive` 探针。
+  如果它在 GitHub runner 上不稳定，正确做法是让探针在无人值守环境里可用（例如给 app 探针加
+  `--no-sandbox --disable-gpu` 之类参数并保留 alive 判定），**不是**放宽门禁。run `50866393417` / `50867832775`
+  的结果会告诉我们。
+- 本地含 `00-edition/0004` 的新包仍在 NSIS（task `bash-gdaahnws`，日志 `.cache/pkg16.log`）。完成后：
+  `node tools/cli.mjs release upload --version 0.1.0`（替换旧资产）→ `gh release edit` 用新生成的正文 →
+  真机等开机后 `make win7-hostprobe`。当前 release 上的资产**不含**自动更新修复，别把它当最终发布。

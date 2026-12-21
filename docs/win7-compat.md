@@ -186,6 +186,16 @@ Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须�
 3. **依赖的安装脚本被 pnpm 默认跳过**：不加 `onlyBuiltDependencies`，Electron 二进制与 native addon
    会静默缺席，故障推迟到打包或首次启动。
 
+4. **搬动导入表把一个能通过的包变成了启动即断点的包**（2026-12-22）。所有静态门禁都是绿的
+   （`win7 imports` 未覆盖 0、`depends` 0 failing、`win7 graph` 两条链 0 unresolved），但 `win7 runcheck` 抓出两件真事：
+   - 主程序启动后停在自己的启动路径里（STATUS_BREAKPOINT 0x80000003）。原因是名字字符串被放进了「没有被导入结构引用」的 .rdata 洞里 ——
+     MSVC 的 .rdata 是密的，洞也是别人的数据。现在只占用**节里 VirtualSize 之外的文件支撑尾巴**（加载器今天根本不映射这些字节），
+     并要求它是零、只把 VirtualSize 抬到需要的程度、绝不超过下一个节的 RVA。
+   - 内置 shell 的 bash.exe 在换了当前目录后 0xC0000135：加载器按**被启动的可执行文件所在目录**搜索，
+     而 agent 跑 shell 命令时的当前目录是用户的工作区。修法：afterPack 把 kit 同时铺到 `resources/windows-bash/usr/bin`，
+     并且 runcheck 从**中性目录**启动探针，避免当前目录恰好是应用根目录造成的假通过。
+5. **代理会改变结论**：同一个流程带 `HTTP(S)_PROXY` 时 git 与系统 curl 的 TLS 握手失败，不带则正常（见上一节）。
+   记录这一点是因为「构建失败」与「打包不可复现」常常其实是同一台机器上的网络路径差异。
 ## 发布门禁
 
 1. `make kit` → 兼容层自身必须通过 `win7 imports`（0 缺失符号、0 UCRT 导入），且每个前转件

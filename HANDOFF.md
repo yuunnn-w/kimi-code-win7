@@ -1130,3 +1130,8 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 已成立：判据 (1)（多次完整构建 + CI transcript 两条链 0 unresolved）；CI 两次全绿；发布资产 = 修正后的构建 `148,590,903 B / sha256 1146a444…`（`release upload` 报 local==published）；`make check` 7/7；`node --test` **18/18，0 skip**（前转读取测试改用 kit 产物做 fixture，CI 里把 `compat kit` 排到 tool tests 之前）。
 - 待办按优先级：**(a) 真机**（`192.168.0.107` 仍关机；`make win7-hostprobe`，报告头会写 installer sha256）→ 才谈 (2)(3)；**(b)** 正在跑的 CI `50912412456`：确认新顺序的 series job 全绿、且干净 runner 上的包清单与本地一致（`gh run download … -n win7-installer`，用 `package manifest compare`）；**(c)** 四个 declared 商业面（落点测绘在 docs/decommercialization.md）。
 - 不要重做/别踩：`cp -r` 快照不可信；`work prepare` 清 node_modules（配方已自带 install）；在 work/ 手工提交要 `--no-verify`，先登记 series 再 reroll；系统 api-set stub 在 Win11 不是文件。
+
+## 1bf. 节点 11:3x：我改出的第二个错（测试对 fixture 的错误假设）让 CI 红了一次，已修回绿
+- CI `50912412456`：series **失败在 `tool tests`**。原因不是流水线，而是**我刚写的那条测试假设错**：干净 runner 上 `kit build` 在打包前**没有** forward 导出（前转项只在描述符被改归属后才出现，而那发生在 packaging 里）。
+- 修法（`f5a9716`）：两种状态都测出能证的东西——有 forward 时校验 `forward{dll,symbol}` 与导出名不含 forward 串；没有时断言**解析器不得凭空造出 forward**，并给出有理由的 skip。本地两条路都验证过：有报告 → 18/18；移掉报告（等价 CI 状态）→ 17 pass + 1 stated skip、0 fail。
+- CI `50913455413`（push）：series **success**（app 按规则 skip）。**修正后的流水线在 CI 上端到端（含 app job）还没跑绿过**——已触发 `50914129765`（full dispatch），它同时会带自己的 `package-manifest.json`，可与本地清单对照。

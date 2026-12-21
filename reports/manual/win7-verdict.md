@@ -133,3 +133,9 @@ bash 从中性目录执行命令）。新增的直接证据：`work/apps/desktop
 **不存在**（前一次尝试把它留在包里，因为对象字面量里后面的 `publish:` 键覆盖了前面的 spread —— 构建全绿但产物不对，
 只有检查产物才会发现；补丁说明记了这个坑）。全仓 grep 确认除 electron-updater 自己外没有代码读这个文件。
 真机仍未复测（目标机关机）。
+## 发布物完整性（2026-12-22 03:3x）
+
+- v0.1.0 的资产与本地构建**逐字节一致**：GitHub 报告的 asset digest 与本地文件的 sha256 相同,
+  （`sha256:2b9e5ff10fba0778e6f855e2868d7d58ec35353ec4fe9e2873a003b08a8fab49`，148,632,806 字节，state=uploaded）。,
+  该检查现在由 `release upload` 自己执行（size + state + digest），重跑同一条命令即为一次完整性核验。,
+- 对该资产对应的解包树再次复核：两条 `win7 graph` 链 0 unresolved（`--known-open false`）、`win7 runcheck` 2/2。

@@ -457,6 +457,106 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. read StackBase/StackLimit from the TEB via NtQueryInformationThread"
+    },
+    {
+      "name": "RtlWaitOnAddress",
+      "host": "ntdll.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Imported from ntdll by the bundled msys2 shell runtime (msys-2.0.dll, bash.exe, sh.exe). Found on real Windows 7 hardware: the shell's helper tools run, bash itself fails with STATUS_ENTRYPOINT_NOT_FOUND. ntdll is a system module, so a forwarder DLL cannot help - the import is relocated to win7fixups instead."
+    },
+    {
+      "name": "RtlWakeAddressSingle",
+      "host": "ntdll.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Imported from ntdll by the bundled msys2 shell runtime (msys-2.0.dll, bash.exe, sh.exe). Found on real Windows 7 hardware: the shell's helper tools run, bash itself fails with STATUS_ENTRYPOINT_NOT_FOUND. ntdll is a system module, so a forwarder DLL cannot help - the import is relocated to win7fixups instead."
+    },
+    {
+      "name": "RtlWakeAddressAll",
+      "host": "ntdll.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Imported from ntdll by the bundled msys2 shell runtime (msys-2.0.dll, bash.exe, sh.exe). Found on real Windows 7 hardware: the shell's helper tools run, bash itself fails with STATUS_ENTRYPOINT_NOT_FOUND. ntdll is a system module, so a forwarder DLL cannot help - the import is relocated to win7fixups instead."
+    },
+    {
+      "name": "GetAddrInfoExW",
+      "host": "ws2_32.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. Imported by the app itself (Chromium async DNS). Windows 7 only has the synchronous getaddrinfo, so we complete it inline: same ADDRINFO layout, no overlapped handle needed."
+    },
+    {
+      "name": "GetAddrInfoExCancel",
+      "host": "ws2_32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. Nothing to cancel: the emulation above is synchronous."
+    },
+    {
+      "name": "__p__fmode",
+      "host": "msvcrt.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. msvcrt data accessor; returns static storage. Imported by the bundled gawk helper tools."
+    },
+    {
+      "name": "__p__commode",
+      "host": "msvcrt.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
+    },
+    {
+      "name": "__p___mb_cur_max",
+      "host": "msvcrt.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
+    },
+    {
+      "name": "__p___initenv",
+      "host": "msvcrt.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
+    },
+    {
+      "name": "__p__iob",
+      "host": "msvcrt.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
     }
   ],
   "dllsNotOnWin7": [

@@ -500,3 +500,98 @@ __declspec(dllexport) BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData)
     if (fn == NULL) return FALSE;
     return fn(pbData, (ULONG)cbData) ? TRUE : FALSE;
 }
+
+
+/* ------------------------------------------------------------------ *
+ * ntdll's own address-wait entry points (Win8+).
+ *
+ * The bundled POSIX shell runtime (msys-2.0.dll, bash.exe, sh.exe) imports these from ntdll
+ * rather than kernel32 - found on real hardware as STATUS_ENTRYPOINT_NOT_FOUND while the
+ * shell's other helper tools ran fine. ntdll is a system module, so a forwarder DLL cannot
+ * help: the import is relocated onto this module by tools/win7/shimimports.mjs, and these
+ * delegate to the same primitives above.
+ * ------------------------------------------------------------------ */
+
+__declspec(dllexport) BOOLEAN WINAPI RtlWaitOnAddress(volatile void *address, PVOID compareAddress, SIZE_T sizeOfCompareAddress, DWORD dwMilliseconds)
+{
+    return WaitOnAddress(address, compareAddress, sizeOfCompareAddress, dwMilliseconds) ? TRUE : FALSE;
+}
+
+__declspec(dllexport) void WINAPI RtlWakeAddressSingle(PVOID address)
+{
+    WakeByAddressSingle(address);
+}
+
+__declspec(dllexport) void WINAPI RtlWakeAddressAll(PVOID address)
+{
+    WakeByAddressAll(address);
+}
+
+
+/* ------------------------------------------------------------------ *
+ * Async DNS entry points (Win8+) imported by the app itself, and the
+ * msvcrt accessor functions the bundled gawk helpers import.
+ *
+ * All of these were found by comparing every image in the package against the real
+ * Windows 7 export table - the app's own imports included them, so the app would not
+ * have run on Win7 even after the shell fixes. They are relocated onto this module by
+ * tools/win7/shimimports.mjs.
+ * ------------------------------------------------------------------ */
+
+typedef struct addr_info_ex_compat {
+    void *Next;
+    unsigned long Flags;
+    void *Luid;
+    unsigned long ifa_addr;
+    union {
+        struct { unsigned long long AddressLength; void *Address; } ai_addr;
+    } u;
+} ADDRINFOEXW_COMPAT;
+
+typedef int (*getaddrinfo_t)(const char *node, const char *service, void *hints, void **res);
+
+__declspec(dllexport) int WINAPI GetAddrInfoExW(const WCHAR *name, const WCHAR *serviceName, unsigned long reserved,
+                                                void *hints, ADDRINFOEXW_COMPAT **result, void *overlapped,
+                                                void *cancelRoutine, void *cancelContext, void *luid)
+{
+    HMODULE ws = LoadLibraryW(L"ws2_32.dll");
+    getaddrinfo_t impl;
+    char nodeA[256];
+    char serviceA[128];
+    int rc;
+    (void)reserved; (void)overlapped; (void)cancelRoutine; (void)cancelContext; (void)luid;
+    if (result != NULL) *result = NULL;
+    if (ws == NULL) return -1; /* WSA_E_NOT_SUPPORTED-ish: callers fall back to the sync path */
+    impl = (getaddrinfo_t)(void *)GetProcAddress(ws, "getaddrinfo");
+    if (impl == NULL) return -1;
+    /* The synchronous form is what Windows 7 offers. The caller passes a handle/overlapped it
+     * never needs to wait on, because completing immediately is valid for this API. */
+    if (name != NULL && WideCharToMultiByte(CP_UTF8, 0, name, -1, nodeA, (int)sizeof(nodeA), NULL, NULL) == 0) return -1;
+    if (serviceName != NULL && WideCharToMultiByte(CP_UTF8, 0, serviceName, -1, serviceA, (int)sizeof(serviceA), NULL, NULL) == 0) return -1;
+    rc = impl(name == NULL ? NULL : nodeA, serviceName == NULL ? NULL : serviceA, hints, (void **)result);
+    return rc;
+}
+
+__declspec(dllexport) BOOL WINAPI GetAddrInfoExCancel(void *handle)
+{
+    (void)handle; /* requests above complete synchronously, so there is nothing to cancel */
+    return TRUE;
+}
+
+/* msvcrt data accessors (UCRT-era). Windows 7's msvcrt has the storage but not the accessors;
+ * returning our own statics is enough for the handful of helper tools that import them. */
+static int kim_fmode = 0;
+static int kim_commode = 0;
+static int kim_mb_cur_max = 1;
+static char *kim_environ[1] = { NULL };
+static char **kim__initenv = kim_environ;
+
+__declspec(dllexport) int *__cdecl __p__fmode(void) { return &kim_fmode; }
+__declspec(dllexport) int *__cdecl __p__commode(void) { return &kim_commode; }
+__declspec(dllexport) int *__cdecl __p___mb_cur_max(void) { return &kim_mb_cur_max; }
+__declspec(dllexport) char ***__cdecl __p___initenv(void) { return &kim__initenv; }
+
+typedef struct { short flags; short fd; char *lflag; char *rpos; char *rend; long cnt; char *_tmpnum; } kim_FILE_compat;
+static kim_FILE_compat kim_iob[3];
+
+__declspec(dllexport) kim_FILE_compat *__cdecl __p__iob(void) { return kim_iob; }

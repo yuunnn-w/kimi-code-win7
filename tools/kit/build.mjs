@@ -61,7 +61,7 @@ export async function verifyImplementations(table) {
   for (const row of table.functions) {
     if (row.kit !== 'win7fixups' && row.kit !== 'apiset') continue;
     const name = row.name;
-    const declared = new RegExp(`\\b WINAPI\\s+${name}\\s*\\(`).test(source);
+    const declared = new RegExp(`__declspec\\(dllexport\\)[^;{]*\\b${name}\\s*\\(`).test(source);
     if (!declared) problems.push(`${name} (kit=${row.kit}) has no implementation in compat/src/win7fixups.c`);
   }
   return problems;

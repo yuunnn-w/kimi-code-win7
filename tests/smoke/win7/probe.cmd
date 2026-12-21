@@ -19,6 +19,7 @@ if /i "%~1"=="start" goto start
 if /i "%~1"=="fingerprint" goto fingerprint
 if /i "%~1"=="collect" goto collect
 if /i "%~1"=="events" goto events
+if /i "%~1"=="shell" goto shell
 if /i "%~1"=="cleanup" goto cleanup
 goto usage
 
@@ -98,6 +99,22 @@ echo == [events] recent Application-log entries about this app ==
 wevtutil qe Application /c:12 /rd:true /f:text 2>nul | findstr /i /c:"Source:" /c:"KimiCode" /c:"APPCRASH" /c:"SideBySide" /c:"Application Hang" /c:"exception code"
 goto end
 
+:shell
+echo == [shell] the bundled POSIX runtime inside the installed app ==
+set BIN=%INSTALLDIR%\resources\windows-bash\usr\bin
+if not exist "%BIN%\bash.exe" (echo MISSING bash.exe& exit /b 2)
+if not exist "%BIN%\msys-2.0.dll" (echo MISSING msys-2.0.dll& exit /b 2)
+echo -- bash identity --
+"%BIN%\bash.exe" --version 2>&1 | findstr /i "version"
+echo -- a real shell command (what the agent Bash tool does) --
+"%BIN%\bash.exe" -lc "echo SHELL_OK; uname -srm; echo PWD_OK" 2>&1
+echo -- helper tools the shell tool depends on --
+for %%t in (ls grep sed tar which cygpath cat) do (
+  "%BIN%\%%t.exe" --version >/dev/null 2>&1
+  if errorlevel 1 (echo FAIL %%t) else (echo ok %%t)
+)
+exit /b 0
+
 :collect
 echo == [collect] what the app wrote on this host ==
 if exist "%APPDATA%\KimiCodeCommunity\chrome_debug.log" (echo ---- chrome_debug.log (tail)
@@ -117,7 +134,7 @@ echo done
 goto end
 
 :usage
-echo usage: probe.cmd snapshot ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
+echo usage: probe.cmd snapshot | shell ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
 exit /b 1
 
 :end

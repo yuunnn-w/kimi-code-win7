@@ -49,7 +49,8 @@ async function walk(dir, depth = 0, out = []) {
  * Shared by this tool (the report) and by `kit build` (which forwarders it must provide).
  * @returns {{report: object, perBinary: object[]}}
  */
-export async function collectImports(dir, tableArg) {
+export async function collectImports(dir, tableArg, options = {}) {
+  const allMachines = options.allMachines === true;
   const table = tableArg ?? (await loadWin7Table());
   const byFunction = new Map(table.functions.map((f) => [f.name, f]));
   const absentSets = new Set([
@@ -74,6 +75,7 @@ export async function collectImports(dir, tableArg) {
 
   const shippedDll = (dll) => shipped.has(String(dll).toLowerCase());
   const perBinary = [];
+  const skipped = [];
   const missing = new Map();
   const unknownDlls = new Map();
   let total = 0;
@@ -86,6 +88,11 @@ export async function collectImports(dir, tableArg) {
       continue;
     }
     if (!pe.isPe) continue;
+    const arch = pe.ntHeader.machine;
+    if (arch && arch !== 'x64' && !allMachines) {
+      skipped.push({ file, machine: arch });
+      continue; // our target is Win7 x64; foreign-architecture binaries are not loaded there
+    }
     const flat = flattenImports(pe.imports());
     const findings = [];
     for (const [dll, names] of flat) {
@@ -103,7 +110,13 @@ export async function collectImports(dir, tableArg) {
           const host = knownHostFor(name);
           if (host) continue;                       // present on Windows 7 (possibly under another host DLL)
           if (isCrtSet(dll)) { findings.push({ kind: 'needs-crt-floor', dll, name }); continue; }
-          if (byFunction.has(name)) continue;       // already covered by a policy row below
+          if (byFunction.has(name)) {
+            const covered = byFunction.get(name);
+            // Covered is not the same as fine: the kit has to provide it on every build.
+            findings.push({ kind: 'needs-kit-covered', dll, name, strategy: covered.strategy, kit: covered.kit });
+            record(missing, { name, host: dll, strategy: covered.strategy, kit: covered.kit, confidence: covered.confidence, covered: true });
+            continue;
+          }
           findings.push({ kind: 'missing-on-win7', dll, name });
           record(missing, { name, host: dll, strategy: 'undefined', kit: 'unknown', confidence: 'verified' });
           continue;
@@ -145,6 +158,7 @@ export async function collectImports(dir, tableArg) {
     absentDlls: [...absentSets],
     ucrtImporters: perBinary.filter((b) => b.findings.some((f) => f.kind === 'needs-crt-floor')).map((b) => b.file),
     unknownDlls: [...unknownDlls.entries()].sort((a, b) => b[1] - a[1]),
+    skippedNonTargetArch: skipped,
     binariesWithFindings: perBinary.filter((b) => b.findings.length).map((b) => b.file),
   };
   return { report, perBinary };
@@ -198,7 +212,7 @@ export async function run(argv) {
   const table = await loadWin7Table();
   const merged = { scannedDirs: [], binaries: 0, importsSeen: 0, needsKit: [], unhandled: [], ucrtImporters: [], unknownDlls: [], binariesWithFindings: [], absentDlls: [] };
   for (const dir of dirs) {
-    const { report } = await collectImports(dir, table);
+    const { report } = await collectImports(dir, table, { allMachines: argv['--all-machines'] === true });
     merged.scannedDirs.push(report.scannedDir);
     merged.binaries += report.binaries;
     merged.importsSeen += report.importsSeen;
@@ -211,6 +225,9 @@ export async function run(argv) {
 
   log(`win7-imports: scanned ${merged.scannedDirs.join(', ')}`);
   log(`  ${merged.binaries} PE file(s), ${merged.importsSeen} import entries`);
+  const covered = merged.needsKit.filter((x) => x.covered);
+  log(`  symbols needing the kit (covered by a policy row): ${covered.length}`);
+  for (const m of covered) log(`    ${m.name.padEnd(34)} ${m.strategy.padEnd(9)} via ${m.host}`);
   log(`  symbols needing our kit: ${merged.needsKit.length - merged.unhandled.length}`);
   for (const m of merged.needsKit.filter((x) => x.strategy !== 'undefined')) {
     log(`    ${m.name.padEnd(34)} ${m.strategy.padEnd(9)} via ${m.host}${m.confidence === 'assumed' ? '   [assumed — confirm on Win7]' : ''}`);

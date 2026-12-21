@@ -10,7 +10,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fail, log, resolveRepo, timestamp } from '../lib/fsx.mjs';
+import { fail, log, resolveRepo, sha256File, timestamp } from '../lib/fsx.mjs';
 import { REPORTS_DIR, WORK_DIR } from '../lib/paths.mjs';
 
 const HOST = process.env.WIN7_HOST ?? 'azusa@192.168.0.107';
@@ -44,8 +44,13 @@ export async function run(argv) {
   const installer = argv['--installer']
     ? resolveRepo(argv['--installer'])
     : findInstaller();
+  // A real-machine result is only evidence about the bytes it ran on. Record the digest in the report
+  // header so "the host probe passed" can always be tied to a specific artifact - including the one
+  // published on the release, which is what a user installs.
+  const installerSha = installer && existsSync(installer) ? await sha256File(installer) : null;
 
   log(`host: ${HOST}  dest: ${DEST}`);
+  if (installerSha) log(`installer: ${path.basename(installer)} sha256 ${installerSha}`);
   const sections = [];
   const stamp = timestamp().replace(/[:.]/g, '-');
   const outFile = path.join(REPORTS_DIR, 'manual', `win7-hostprobe-${stamp}.md`);
@@ -54,7 +59,7 @@ export async function run(argv) {
     writeFileSync(outFile, [
       `# Windows 7 host probe — ${timestamp()}`,
       '',
-      `host \`${HOST}\` · dest \`${DEST}\` · installer \`${installer ? path.basename(installer) : 'none'}\``,
+      `host \`${HOST}\` · dest \`${DEST}\` · installer \`${installer ? path.basename(installer) : 'none'}\` sha256 \`${installerSha ?? 'unknown'}\``,
       '',
       `steps recorded: ${sections.map((s) => s.name).join(' → ') || 'none'}`,
       '',

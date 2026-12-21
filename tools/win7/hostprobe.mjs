@@ -26,7 +26,10 @@ function sh(cmd) {
 }
 
 function copy(local, remote) {
-  const r = spawnSync('scp', ['-o', 'BatchMode=yes', '-O', local, `${HOST}:${remote}`], { stdio: 'inherit' });
+  // scp parses backslashes in the local argument as escapes; forward slashes work on both sides.
+  const src = local.replace(/\\/g, '/');
+  const dst = remote.replace(/\\/g, '/');
+  const r = spawnSync('scp', ['-o', 'BatchMode=yes', '-O', src, `${HOST}:${dst}`], { stdio: 'inherit' });
   if (r.status !== 0) fail(`scp failed for ${local}`);
 }
 
@@ -34,7 +37,7 @@ function probe(step) {
   return sh(`"${DEST}\\probe.cmd" ${step}`);
 }
 
-const STEPS = ['snapshot', 'install', 'launch', 'fingerprint', 'collect', 'cleanup'];
+const STEPS = ['snapshot', 'install', 'kit', 'start', 'launch', 'fingerprint', 'events', 'collect', 'cleanup'];
 
 export async function run(argv) {
   const action = argv._?.[0] ?? 'all';
@@ -54,7 +57,10 @@ export async function run(argv) {
   }
   if (action === 'push' || action === 'all') {
     sh(`if not exist "${DEST}" mkdir "${DEST}"`);
-    copy(resolveRepo('tests', 'smoke', 'win7', 'probe.cmd'), `${DEST.replace(/\\Code.*$/, '')}\\Windows\\Temp\\probe.cmd`.replace('Windows\\Temp', 'Temp'));
+    sh(`if not exist "${DEST}\\kit" mkdir "${DEST}\\kit"`);
+    // The kit is uploaded as a unit: its smoke test loads an api-set forwarder by path, which only
+    // proves something on a system whose apisetschema does not know that name — Windows 7.
+    for (const f of kitFiles()) copy(resolveRepo('compat', 'out', f), `${DEST}\\kit\\${f}`);
     copy(resolveRepo('tests', 'smoke', 'win7', 'probe.cmd'), `${DEST}\\probe.cmd`);
     if (installer) {
       log(`uploading ${path.basename(installer)} (${Math.round(statSync(installer).size / 1e6)} MB) — a few minutes on a LAN`);
@@ -84,6 +90,14 @@ export async function run(argv) {
   writeFileSync(out, body, 'utf8');
   log(`\nreport: ${path.relative(resolveRepo('.'), out).replace(/\\/g, '/')}`);
   return { ok: true, host: HOST, sections: sections.length, report: out };
+}
+
+function kitFiles() {
+  const dir = resolveRepo('compat', 'out');
+  if (!existsSync(dir)) return [];
+  const wanted = readdirSync(dir).filter((f) => /\.(dll)$/.test(f));
+  const smoke = readdirSync(dir).find((f) => f === 'kit-smoke.exe');
+  return smoke ? [...wanted, smoke] : wanted;
 }
 
 function findInstaller() {

@@ -1,5 +1,5 @@
 @echo off
-REM kimi-code-win7 — Windows 7 host probe. Runs on the target machine (cmd.exe, no dependencies,
+REM kimi-code-win7 - Windows 7 host probe. Runs on the target machine (cmd.exe, no dependencies,
 REM no admin rights). Driven by `node tools/cli.mjs win7 hostprobe …`; every step prints one
 REM section so the collected log can be read as evidence afterwards.
 setlocal
@@ -14,8 +14,11 @@ if "%~1"=="" goto usage
 if /i "%~1"=="snapshot" goto snapshot
 if /i "%~1"=="install" goto install
 if /i "%~1"=="launch" goto launch
+if /i "%~1"=="kit" goto kit
+if /i "%~1"=="start" goto start
 if /i "%~1"=="fingerprint" goto fingerprint
 if /i "%~1"=="collect" goto collect
+if /i "%~1"=="events" goto events
 if /i "%~1"=="cleanup" goto cleanup
 goto usage
 
@@ -41,13 +44,35 @@ dir /b "%INSTALLDIR%\*.dll" 2>nul | findstr /i "win7fixups api-ms bcryptprimitiv
 goto end
 
 :launch
-echo == [launch] run in the interactive session (SSH is session 0 on Windows) ==
-schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\"" /sc once /st 00:00 /f >nul
-schtasks /run /tn kimi-win7-probe >nul
-timeout /t 45 /nobreak >nul
+echo == [launch] via Task Scheduler in the interactive session ==
+schtasks /delete /tn kimi-win7-probe /f >nul 2>nul
+schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\"" /sc once /st 23:59 /f >nul
+schtasks /run /tn kimi-win7-probe
+ping -n 45 127.0.0.1 >nul
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
-echo -- is the compat kit loaded into the process? --
 tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups api-ms-win-core-synch bcryptprimitives"
+goto end
+
+:kit
+echo == [kit] the compat layer itself, on Windows 7 ==
+if not exist "%ROOT%kit\kit-smoke.exe" (echo MISSING kit files - push them first& exit /b 2)
+cd /d "%ROOT%kit"
+kit-smoke.exe .
+echo kit_smoke_exit=%ERRORLEVEL%
+cd /d "%ROOT%"
+echo -- which api-set names the OS does not know, resolved from disk --
+dir /b "%ROOT%kit\*.dll"
+goto end
+
+:start
+echo == [start] direct launch with file logging (session-0 safe) ==
+if exist "%ROOT%launch.out" del "%ROOT%launch.out"
+start "" "%INSTALLDIR%\KimiCodeCommunity.exe" --enable-logging --disable-gpu --no-sandbox
+ping -n 50 127.0.0.1 >nul
+tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
+tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups api-ms-win-core-synch bcryptprimitives d3dcompiler"
+echo -- renderer/gpu child processes --
+tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv | find /c "KimiCodeCommunity.exe"
 goto end
 
 :fingerprint
@@ -68,9 +93,16 @@ for /f %%c in ('dir /a-d /s /b "%~1\*" 2^>nul ^| find /c /v ""') do set CNT=%%c
 for %%f in ("%~1") do echo %~2: files=%CNT% last_written=%%~tf
 goto :eof
 
+:events
+echo == [events] recent Application-log entries about this app ==
+wevtutil qe Application /c:12 /rd:true /f:text 2>nul | findstr /i /c:"Source:" /c:"KimiCode" /c:"APPCRASH" /c:"SideBySide" /c:"Application Hang" /c:"exception code"
+goto end
+
 :collect
 echo == [collect] what the app wrote on this host ==
-if not exist "%COMMUNITY_HOME%" (echo MISSING community home — the app did not start or did not use it& goto end)
+if exist "%APPDATA%\KimiCodeCommunity\chrome_debug.log" (echo ---- chrome_debug.log (tail)
+ powershell -NoProfile -Command "Get-Content -Tail 40 \"%APPDATA%\KimiCodeCommunity\chrome_debug.log\"" 2>nul)
+if not exist "%COMMUNITY_HOME%" (echo MISSING community home - the app did not start or did not use it& goto end)
 for /r "%COMMUNITY_HOME%\logs" %%f in (*.log) do (
   echo ---- %%f
   type "%%f"

@@ -86,6 +86,10 @@ export function render(data) {
   lines.push(`## 补丁集 / Patch series (${data.patches.length})`);
   for (const p of data.patches) lines.push(`- \`${p.rel}\` — ${p.subject}  · upstream: ${p.upstream}`);
   lines.push('');
+  if (data.appliedEdition?.rules?.length) {
+    lines.push('', '构建期证据 / build-time proof: these upstream modules were replaced in a real build (substitution report, verified by `make check-bundle`):');
+    for (const r of data.appliedEdition.rules) lines.push(`- ${r}`);
+  }
   lines.push(`按主题: ${Object.entries(data.byTopic).map(([k, v]) => `${k} × ${v}`).join(', ')}`);
   if (data.drift) lines.push(`漂移检查 / drift: ${data.drift.exact} exact, ${data.drift.drifted} need 3-way, ${data.conflicts ?? data.drift.conflicts.length} conflicts (against ${shortSha(data.drift.commit)})`);
   lines.push('');

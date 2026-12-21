@@ -82,7 +82,7 @@ export async function run(argv) {
     return { ok: true, uploaded: false, id: same.id };
   }
 
-  const url = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`;
+  const url = `https://uploads.github.com/repos/${repo}/releases/${release.id}/assets?name=${encodeURIComponent(stale.length ? `${assetName}.swapping` : assetName)}`;
   // A 148 MB upload over a shared line takes minutes, and "no output" is indistinguishable from a
   // stalled connection - one such upload had to be cancelled because nothing said which it was.
   // Report progress by bytes, and give up on a deadline rather than hanging until the caller does.
@@ -123,17 +123,29 @@ export async function run(argv) {
     asset.size === size && asset.state === 'uploaded' &&
     (remoteDigest === '' || remoteDigest === localDigest);
   if (remoteDigest) log(`sha256 ${localDigest}${remoteDigest === localDigest ? " == asset digest (byte-identical)" : ` != asset digest ${remoteDigest}`}`);
-  // Only now is the previous asset dropped: an upload that fails or times out must not leave a
-  // published release with no artifact at all.
+  // GitHub refuses a second asset with the same name (HTTP 422 already_exists), and a superseded
+  // build has the same name by design - the version pair is in the file name. So when the release
+  // already carries a different byte string under this name, the new one goes up under a temporary
+  // name first: the published artifact stays downloadable until the replacement is confirmed.
   if (ok) {
     for (const a of stale) {
-      if (a.id === asset.id) continue;
       await api(token, `https://api.github.com/repos/${repo}/releases/assets/${a.id}`, { method: 'DELETE' });
       log(`removed the superseded asset ${a.id} (${a.size} bytes)`);
     }
+    if (asset.name !== assetName) {
+      const renamed = await (await api(token, `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: assetName }),
+      })).json();
+      log(`renamed ${asset.name} -> ${renamed.name}`);
+    }
+  } else {
+    await api(token, `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, { method: 'DELETE' }).catch(() => {});
+    log(`discarded the unconfirmed upload ${asset.id} so the previous asset stays available`);
   }
   log(`${ok ? 'uploaded' : 'UPLOADED BUT NOT CONFIRMED'}: ${assetName} ${size} bytes -> ${tag} (asset ${asset.id}, state=${asset.state}, size=${asset.size})`);
-  log(`download: ${asset.browser_download_url}`);
+  log(`download: https://github.com/${repo}/releases/download/${tag}/${assetName}`);
   if (!ok) fail(`the uploaded asset does not match (${asset.size} of ${size} bytes, state=${asset.state})`);
   return { ok: true, uploaded: true, id: asset.id, size };
 }

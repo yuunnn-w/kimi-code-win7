@@ -1089,3 +1089,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 另外：在同一个 Bash 调用里用 `&` 起后台任务会干扰后续命令（我第一次 `git add` 因此失败）；要后台就用工具的 run_in_background。
 
 **更正（09:0x，同一节点）**：§1az 里「多余前转件来自打包前的 extraFiles 拷贝」这个因果**已被对照实验否定**——去掉它之后三次构建的清单完全一致（7256 文件，四个前转件路径都在），所有门禁仍绿。20-build/0007 因此是**中性**的重复机制清理（仍值得保留），而那些文件是 afterPack 自己放的；「为什么 CI 那份没有它们」仍是开着的真问题，下一步诊断（把 afterPack 的铺放集合写进 reports/）见 `reports/manual/win7-verdict.md` 的「撤回一条因果判断」一节。
+
+## 1ba. 节点 09:2x：把「kit 到底铺放了什么」变成可观测的数据（新补丁 20-build/0008，series 13 条）
+- afterPack 现在写 `reports/win7-kit-staged.json`：`kitDir` 里生成的每个 DLL（名字+大小）、它扫描的目录（`appOutDir`）、以及它把 kit 铺到哪些目标；日志里也直接列出文件名。CI 的 `win7-installer` artifact 现在带这个文件 + `package-manifest.json`。
+- 目的：回答仍然开着的真问题——「为什么 CI 那份包里没有那两个 api-set 前转件」。不再靠猜扫描输入，而是两台机器各留一份事实再对照。
+- 正在跑：`build package` 配方（task bash-3wganhap，日志 `.cache/build-pkg-kitreport.log`），跑完 `cat reports/win7-kit-staged.json`。**判据**：把它的 `kitFiles` 名单与 CI 那条 run（下一条绿的）同一字段对照；若本地多出的两项在本地 `scanned` 目录里确有需要（谁引用了它们），那就是合法差异；否则就是生成条件不同，需要把条件钉住。
+- `make check` 7/7 已通过（13/13 补丁干净应用）。已推送 `e09e63d`。

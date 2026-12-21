@@ -1054,3 +1054,12 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 为什么值得加：ABI 不匹配、缺 VC 运行库、或导入表被改坏，都会在这里失败并**指名模块**；这正是「全部运行时组件都能实际工作」的可执行版本，而不是一句断言。
 - 真机侧把它并入 `probe.cmd terminal` 步骤（批处理形式已在构建主机 dry-run：`NATIVE_OK 3/8`、exit 0；probe.cmd 仍是纯 CRLF）。
 - 文档：`docs/win7-compat.md` 终端小节与 verdict 的 5/5 描述同步。
+
+## 1ay. 状态板（2026-12-22 07:2x，压缩前必读）
+已成立（有工具/构建证据）：判据 (1)（本地 3 次完整 `build dist` exit=0 + CI transcript 里两条 graph 链 0 unresolved）；`package check` 655 条；`win7 runcheck` 5/5（含 `PTY_OK`、`NATIVE_OK 3/8`）；`install-check` 对**已发布那份字节**也全绿；`make check` 7/7；`node --test` 18/18；CI 全绿一条（run 50893325430，transcript 核对过）；配方确定性（两次同机只有 4 项、文件集合一致）。
+未成立：判据 (2)(3) 的**真机**证据——`192.168.0.107` 至今关机（连续多轮探测超时）。判据 (4) 的当前一条 run 50901217155 在跑（app job build install），它会产出 CI 的 `reports/package-manifest.json` artifact。
+下一步（按序）：
+1. 等 50901217155 绿 → `gh run download 50901217155 -n win7-installer -D .cache/ci` → 用 `package manifest compare --a .cache/manifests/b.json --b .cache/ci/package-manifest.json` 回答「CI 与本机文件集合差在哪」（+76 个 unpacked 文件的疑问）。
+2. 真机开机 → `node tools/cli.mjs win7 hostprobe`（会 push→install→kit→shell→terminal→start→launch→events→collect；用 `dist/` 里那份=已发布字节）。期望 `[shell]` 有 bash 版本与 `SHELL_OK`、`[terminal]` 有 `TERM_OK` 与 `NATIVE_OK x/y`、`[start]` 后有日志；失败则 events/collect 会给故障模块与 WER dump。
+3. 拿到 (2)(3) 后才更新 verdict/README/CHANGELOG 的边界措辞；不要提前写「Win7 可用」。
+剩下 4 个商业面仍是 declared（落点测绘在 docs/decommercialization.md，别照搬别猜）。

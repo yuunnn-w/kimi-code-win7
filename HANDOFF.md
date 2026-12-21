@@ -570,4 +570,4 @@ win7-runcheck: 2/2 image(s) load and run
   真机复测时也会发生，所以应在真机测试之前处理。
 - 修法与陷阱已写进 `docs/decommercialization.md` 的 `auto-update-channel` 行：在调用点加判断，但 `companion/edition` 的 FALLBACK 也是
   `autoUpdate:false` —— 直接用 `autoUpdateEnabled()` 会让**纯上游构建**关掉自动更新（补丁必须在没有本版清单时保持上游行为）。
-  需要的是「只有注入了本版清单时才改变行为」的判断（例如按 ${bt}edition().id !== 'unspecified'${bt} 分支，或给 companion 增加一个显式的 ${bt}autoUpdateAllowed()${bt}）。
+  需要的是「只有注入了本版清单时才改变行为」的判断（例如按 `edition().id` 是否等于 'unspecified' 分支，或给 companion 增加一个显式的 ${bt}autoUpdateAllowed()${bt}）。

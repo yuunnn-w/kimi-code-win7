@@ -1,17 +1,18 @@
-From b2d7d933e6a233e1264c5229bf2d7ad925971c59 Mon Sep 17 00:00:00 2001
+From a45e5a3d4f31c9d7e56e956eb33ac412b06ec35b Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 05:36:14 +0800
-Subject: [PATCH] 20-build/0007: stage the Windows 7 kit only from the packaged
- import tables
+Subject: [PATCH] 20-build/0007: stage the kit only from the packaged binaries
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
 
-20-build/0001 copied compat/out/*.dll into the package as extraFiles. afterPack already re-stages the kit from the import tables of the binaries actually in the package (20-build/0004), so that second, earlier copy ships whatever a previous scan left behind. Measured by comparing two packages of the same recipe: the workstation tree carried api-ms-win-core-synch-l1-2-0.dll and bcryptprimitives.dll that no image in it imports (win7 imports finds no attribution for them, and they are absent from win7-shimimports.json); a clean CI build did not have them.
+20-build/0001 copied compat/out/*.dll into the package as extraFiles, while 20-build/0004's afterPack regenerates and stages the kit from the import tables of the binaries actually in the package. Two mechanisms writing the same directory is a maintenance trap: the earlier one ships files the later one never asked for, and which one wins depends on ordering rather than on fact.
+
+Behavior-neutral, measured: three full builds with identical inputs produced the same tree before and after this change - 7256 files, the same set including api-ms-win-core-synch-l1-2-0.dll and bcryptprimitives.dll at the app root and next to bash.exe - and every gate stayed green (package check; win7 imports, depends, graph 0 unresolved on both chains; runcheck 5/5; check-bundle 4/4). Honest consequence: this does not explain why a CI-built package lacks those two forwarders; that question stays open, and the answer lies in what afterPack decides to stage.
 
 Upstream: not-required
 Topic: 20-build
 Risk: low
-Verified: 2026-12-22 9d2c7ea - pending a fresh build through imports/depends/graph/runcheck and package check
+Verified: 2026-12-22 9d2c7ea
 ---
  apps/desktop/electron-builder.config.cjs | 5 ++++-
  1 file changed, 4 insertions(+), 1 deletion(-)

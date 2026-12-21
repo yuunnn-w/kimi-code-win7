@@ -246,3 +246,22 @@ node-pty/bin/win32-x64-150/node-pty.node            ← 按 Node ABI 版本号�
 **因此真机要测的对象必须是 CI 发布的那一份**（用户装到的就是它：它带的是源码编译的 node-pty）。
 **还不能下的结论**：本地为何多两个 api-set 前转件、CI 少 `default_app.asar`/`version` 的原因；以及这些差异是否会影响 Win7 行为
 （两棵树各自都通过了 `imports/depends/graph/runcheck`，所以没有已知故障）。下一步若要查，从 `win7 imports` 的报告入手。
+
+
+## 撤回一条因果判断（2026-12-22 09:0x）：`extraFiles` 不是那两个前转件出现的原因
+
+上一轮我写：本地多出 `api-ms-win-core-synch-l1-2-0.dll` / `bcryptprimitives.dll` 是因为 20-build/0001 的
+打包前整份拷贝（`extraFiles`）。**做了对照实验后这个因果不成立**：
+
+- 去掉那行拷贝（新补丁 `20-build/0007`）之后再跑一次完整 `build dist`：三份清单（改动前两次 a/b、改动后 c）
+  **文件数完全相同（7256）**，四个前转件路径也**一模一样**（应用根 + `resources/windows-bash/usr/bin/`）。
+- 所有门禁保持绿：`package check`（两次，含对装出来的树）、`win7 imports/depends`、**两条 `win7 graph` 链 0 unresolved**、
+  `win7-runcheck: 5/5`、`check-bundle: 4 rule(s), 0 did not fire`。
+
+所以：这些文件是 **afterPack 那条按事实铺放的规则**放的（不是我先前指的那条）；`extraFiles` 只是**重复**机制，
+删掉它是去掉一个维护陷阱（两个机制写同一个目录），效果上是中性的——这一点现在有三次构建的清单为证。
+
+**仍然开着的真问题**：为什么 CI 那份包里没有这两个文件。答案只能在 afterPack 决定铺放什么的那段逻辑里
+（它按 `--scan appOutDir` 生成 kit）；两台机器的 appOutDir 内容确实不同（node-pty 一边是源码编译、一边是 prebuild），
+这可能是入口，但**没有证据前不下结论**。下一步若要查：给 afterPack 的铺放集合加一条日志（它已经有
+`win7 kit re-staged from the packaged import tables: N file(s)`，把 N 与文件名写进 reports/），下一次 CI 与本地各跑一次就能直接比对。

@@ -28,29 +28,29 @@ const PACKAGE_FOR = {
   'msys-stdc++-6.dll': 'gcc-libs',
 };
 
-function sh(cmd, args, opts = {}) {
+export function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...opts });
   if (r.error) fail(`${cmd}: ${r.error.message} (is it installed?)`);
   if (r.status !== 0) fail(`${cmd} ${args.join(' ')} failed: ${String(r.stderr || r.stdout || '').slice(0, 400)}`);
   return r.stdout ?? '';
 }
 
-function sha256(file) {
+export function sha256(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
-function listRemotePackages() {
+export function listRemotePackages() {
   const html = sh('curl', ['-fsSL', '--retry', '3', REPO], { maxBuffer: 128 * 1024 * 1024 });
   return [...html.matchAll(/href="([^"]+\.pkg\.tar\.zst)"/g)].map((m) => m[1]);
 }
 
-function extractPkg(archive, into) {
+export function extractPkg(archive, into) {
   mkdirSync(into, { recursive: true });
   sh(TAR, ['-xf', archive, '-C', into]);
   return into;
 }
 
-function findFile(root, name, depth = 0) {
+export function findFile(root, name, depth = 0) {
   if (depth > 7) return null;
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const full = path.join(root, entry.name);

@@ -73,4 +73,6 @@ reports/ ◀── tools/audit + tools/win7（清单与门禁）
 - 不在 `work/` 里长期编辑，也不手改 `patches/*.patch`：补丁是产物（`make reroll` 回写）。
 - 不在上游源码里加 `if (win7)`：平台判断集中在 `companion/win7`，落点用能力而不是版本号散开。
 - 不写「请安装 X 以获得完整功能」：缺什么原语就自己补（`compat/`）或走内部门控降级（`plan.json`）。
+- **不为了兼容性降版本**：版本决定 agent 面对的语言/API 面，模型是在新版本的使用上训练的。
+  差异由外侧吸收（PE 修补、兼容层、能力门控），吸收不了就从上游源码构建 —— 见 `docs/adr/0005-bundled-shell-floor.md`。
 - 不把补丁当长期归宿：通用修复应推上游（`Upstream: pending#…` → `merged#…` → 删除补丁）。

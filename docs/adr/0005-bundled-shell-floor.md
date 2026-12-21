@@ -12,7 +12,7 @@
 真机上的对应现象：内置 shell 的 `ls/grep/sed/tar/which/cygpath/cat` 全部可用，
 而 `bash.exe`/`sh.exe` 因为链接 `msys-2.0.dll` 得到 `STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139)`。
 
-决定：**把内置 shell 的 runtime 降到 3.3.x（数据层 override），不动它的 PE**。
+决定（已收回）：先试过把内置 shell 的 runtime 降到 3.3.x，**这个方向被否决**，理由见下面的「为什么不降版本」。现在保持上游钉住的最新版本（3.6.11-4），把缺口放在我们这一侧解决：导入迁移（已实现，见 `tools/win7/shimimports.mjs` 的新增节回退），必要时从上游源码构建。
 理由：那是 msys2 自己放弃 Win7 支持的位置；对一个第三方运行时做导入表搬移（它的 `.idata`
 只有 1.5 KB 空余，需要 6.7 KB，而节表后没有插入新节头的位置）是在替别人维护一个 unsupported
 配置。降低版本是一条可复核的 lock 变化，功能面（bash/grep/sed/tar）不缩水。

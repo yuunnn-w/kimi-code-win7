@@ -130,6 +130,8 @@ export async function shimImage(file, shims) {
     rvaOf = (fileOffset) => placed.va + (fileOffset - placed.raw);
   }
 
+  const outBuf0 = buf;
+
   // --- lay it out ------------------------------------------------------------------------------
   const scratchStart = startAt;
   let cursor = scratchStart;
@@ -144,7 +146,7 @@ export async function shimImage(file, shims) {
     const iatAt = alloc((d.thunks.length + 1) * tsize);
     for (let i = 0; i < d.thunks.length; i += 1) {
       const thunk = d.thunks[i];
-      const value = thunk.name ? BigInt(rvaOf(thunk.byNameAt)) : (BigInt(thunk.ordinal) | BigInt(ordBit));
+      const value = thunk.name ? BigInt(rvaOfAny(outBuf0, ho, thunk.byNameAt)) : (BigInt(thunk.ordinal) | BigInt(ordBit));
       if (ho.six4) {
         scratch.writeBigUInt64LE(value, at_(iltAt) + i * 8);
         scratch.writeBigUInt64LE(value, at_(iatAt) + i * 8);
@@ -168,13 +170,16 @@ export async function shimImage(file, shims) {
 
   // The image may have grown (appended section at EOF); keep a single buffer variable.
   let outBuf = buf;
-  const payloadEnd = startAt + (cursor - scratchStart);
+  // SizeOfRawData is rounded up to FileAlignment, so the file must be padded to match:
+  // a section header that claims more bytes than the file holds is rejected with STATUS_INVALID_IMAGE_FORMAT.
+  const fileAlignment = buf.readUInt32LE(ho.fileAlignment) || 0x200;
+  const payloadEnd = startAt + Math.max(cursor - scratchStart, alignUp(cursor - scratchStart, fileAlignment));
   if (outBuf.length < payloadEnd) {
     const grown = Buffer.alloc(payloadEnd + 64);
     outBuf.copy(grown, 0);
     outBuf = grown;
   }
-  outBuf.write(scratch.subarray(0, cursor - scratchStart), startAt);
+  scratch.copy(outBuf, startAt, 0, Math.min(scratch.length, payloadEnd - startAt));
   outBuf.writeUInt32LE(rvaOf(descTableAt), ho.dataDirectory + 8);
   outBuf.writeUInt32LE(written.length * 20 + 20, ho.dataDirectory + 12);
   await writeFile(file, outBuf);
@@ -193,6 +198,21 @@ export async function shimImage(file, shims) {
     for (const name of plan.wanted) if (stillThere?.has(name)) problems.push(`${name} still imported from ${plan.dll}`);
   }
   return { file, changed: moved.length, written, problems };
+}
+
+
+/* Map any file offset to its RVA through the section table: an image's IMAGE_IMPORT_BY_NAME records
+   can live in a different section than the import directory itself (msys's .idata vs .rdata), so a
+   single-section closure silently produces wrong RVAs. */
+function rvaOfAny(buf, ho, fileOffset) {
+  const nsec = buf.readUInt16LE(ho.fileHeader + 2);
+  for (let i = 0; i < nsec; i += 1) {
+    const o = ho.sectionTable + i * 40;
+    const raw = buf.readUInt32LE(o + 20);
+    const rawSize = buf.readUInt32LE(o + 16);
+    if (raw > 0 && fileOffset >= raw && fileOffset < raw + rawSize) return buf.readUInt32LE(o + 12) + (fileOffset - raw);
+  }
+  return fileOffset;
 }
 
 function bySetKey(map, key) { return map.has(String(key).toLowerCase()); }
@@ -231,11 +251,15 @@ function appendSection(buf, ho, size) {
     maxRawEnd = Math.max(maxRawEnd, buf.readUInt32LE(o + 20) + buf.readUInt32LE(o + 16));
     maxVaEnd = Math.max(maxVaEnd, buf.readUInt32LE(o + 12) + alignUp(buf.readUInt32LE(o + 8) || buf.readUInt32LE(o + 16), sectionAlignment));
   }
-  // The new section header has to fit in the gap between the section table and the first section's
-  // raw data; that gap is where linkers leave slack for exactly this kind of edit.
+  // A new section header has to fit between the section table and the first section's raw data.
+  // Sections with PointerToRawData 0 (e.g. .bss in images produced by GNU ld) are not file data and
+  // must not be counted, or the gap looks negative when 72 bytes are actually free.
   let firstRaw = Infinity;
-  for (let i = 0; i < nsec; i += 1) firstRaw = Math.min(firstRaw, buf.readUInt32LE(ho.sectionTable + i * 40 + 20));
-  if (firstRaw - tableEnd < 40) return null;
+  for (let i = 0; i < nsec; i += 1) {
+    const raw = buf.readUInt32LE(ho.sectionTable + i * 40 + 20);
+    if (raw > 0) firstRaw = Math.min(firstRaw, raw);
+  }
+  if (firstRaw === Infinity || firstRaw - tableEnd < 40) return null;
 
   const raw = alignUp(Math.max(maxRawEnd, buf.length), fileAlignment);
   const va = alignUp(maxVaEnd, sectionAlignment);

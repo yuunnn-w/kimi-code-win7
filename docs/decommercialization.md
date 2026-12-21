@@ -18,7 +18,7 @@
 | `business-membership` | `account/business-membership.ts`、`renderer/components/BusinessMembershipRevokedDialog.vue` | 去掉企业成员状态与弹窗 | L0 + L1 | 待实现 |
 | `telemetry` | `packages/telemetry/*`、`main/diagnostics/telemetry*.ts`、`track.ts` | 关闭产品遥测与崩溃上报（本地日志保留） | L0 `telemetry.*=false` + L1 替换 sink 为 no-op | 待实现 |
 | `feedback-survey` | `account/managed-feedback*.ts`、`renderer/components/feedback/` | 去掉反馈上传 | L0 + L1 | 待实现 |
-| `auto-update-channel` | `apps/desktop/package.json`(electron-updater)、`main/release/*`、`electron-builder.config.cjs` | 不自动更新；更新检查也不做（安装包自带渠道） | L0 `channels.autoUpdate=false` + L3 | 未实现（已有的 `20-build/0001` 只处理安装包形态与内置兼容层） |
+| `auto-update-channel` | `apps/desktop/src/main/app/lifecycle.ts:322`（无条件 `initAutoUpdater`，只排除 Preview）、`main/release/updater.ts`、生成的 `resources/app-update.yml` |   **实测后果**：社区包里 `app-update.yml` 是 `url: https://code.kimi.com/kimi-code/desktop/`、`channel: latest`，而 lifecycle 无条件启动自动更新   ⇒ 社区版会从官方渠道下载并装上更新，把自己换成**另一个产品**（不是少个功能）。决定：不从商业渠道自动更新（安装渠道由本仓库的 release 提供）。   机制：L0 `channels.autoUpdate=false` + L3（在调用点判断）。陷阱：`companion/edition` 的 FALLBACK 里 `autoUpdate:false`，   直接用 `autoUpdateEnabled()` 会让**纯上游构建**也关掉自动更新；需要「只有注入了本版清单才改变行为」的判断。   状态：未实现（缺陷与落点已实测写清，是本清单里对使用影响最直接的一条） |
 | `remote-control` | `packages/remote-control`、`app-core/lib/rcDevices*.ts` | 云端远程控制设备功能关闭（本地会话不受影响） | L0 | 待实现 |
 | `managed-catalog` | `account/{custom-registry,refreshProviderModels}.ts`、`app-core/lib/providerPresets.ts` | **保留**：这是模型目录能力，不是账户能力；BYOK 也用它 | watch | 不改动 |
 | `marketplace` | `apps/kimi-code/src/utils/plugin-marketplace.ts` 等 | **保留**：插件/技能安装是功能，不是订阅 | watch | 不改动 |

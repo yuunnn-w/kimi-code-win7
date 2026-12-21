@@ -22,7 +22,7 @@
     "build": "node tools/cli.mjs build app",
     "dist": "node tools/cli.mjs build dist",
     "gate:win7": "node tools/cli.mjs win7 depends",
-    "test": "node --test tests/",
+    "test": "node --test \"tests/**/*.test.mjs\"",
     "release:notes": "node tools/cli.mjs release prepare",
     "win7:symbols": "node tools/cli.mjs win7 symbols",
     "kit:smoke": "node tools/cli.mjs kit smoke"

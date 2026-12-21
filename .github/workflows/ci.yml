@@ -32,7 +32,7 @@ jobs:
       - name: stub surfaces
         run: node tools/cli.mjs edition check-stubs
       - name: tool tests
-        run: node --test tests/
+        run: node --test "tests/**/*.test.mjs"
       - name: compat kit
         run: node tools/cli.mjs kit build
       - name: kit must be self-sufficient on Win7

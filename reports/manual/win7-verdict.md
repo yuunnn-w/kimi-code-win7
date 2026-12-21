@@ -19,12 +19,15 @@
    `resources/windows-bash/usr/bin/bash.exe` 两条链 0 unresolved、`win7 runcheck`（现在多一条真实 pty 探针：
    用包内 exe 以 `ELECTRON_RUN_AS_NODE=1` 加载包内 node-pty 并 spawn 出 `PTY_OK` —— 在发布物里测终端能力本身）、
    `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
-3. CI 的 app job 之前红在 `win7 depends`：根因是 `vendor fetch` 用宿主的 `Expand-Archive`，它报错却退出 0，
-   于是「成功」但什么都没解压。现在 `.zip` 由本仓库自己的读取器解压，钉住的路径取不出来就失败。
-   **CI 已在干净 runner 上把整套门禁跑绿**（run `50886457012`：`build the installer` → `vendor fetch` → `win7 depends`
-   → `build dist` 配方 exit 0，也就是 imports / depends / 两条 graph 链 / `package check` / `check-bundle 4/4` 在 CI 上成立）；
-   那次唯一红的是我方 publish 步骤的写法（`VERSION=$(…)` 是 bash，runner 默认 shell 是 pwsh）。已修（版本从 `package.json` 读），
-   一条完整绿的 run 待 `50889635838`（这次还会跑新增的 pty 探针）。
+3. CI 侧的真相（我之前写过「CI 已把整套门禁跑绿」，那句**不成立**，在此撤回并给出实测顺序）：
+   干净 runner 上确实跑绿的是 `work prepare`→`check`→`kit`→打包（含 renderer）→`package check` 655 条→`win7 imports` 0 未覆盖→
+   独立的 `win7 depends`（真分析器，260 个二进制 0 failing）。**但 `build dist` 配方内部在它的 `win7 depends` 那一步中止了**：
+   当时 `vendor fetch` 还排在打包之后，分析器不在磁盘上，工具正确地拒绝用自己的扫描顶替；而那步的退出码又被
+   `exit "${PIPESTATUS[0]}"` 吞掉 —— runner 默认 shell 是 PowerShell，没有 `PIPESTATUS`，展开成空串 ⇒ `exit ""` ⇒ 步骤报成功。
+   所以 `win7 graph` / `runcheck` / `check-bundle` **没有在 CI 上跑过**（只有构建主机跑过）。
+   已修：`vendor fetch` 移到打包之前、`build the installer` 明确 `shell: bash`、删掉与配方重复的独立 `win7 depends`。
+   发布步骤此前两次失败也都是我方的写法问题：bash 的 `VERSION=$(…)`，以及产物只从 `dist/` 找（runner 上它在 `work/…/dist-app/`）。
+   完整一条绿的 run 待 `50892775627` 或其后。
 4. 去商业化：`telemetry` 面按实测落点接线（desktop 主进程 + kap-server 两条 cloud appender 都被替换，
    且已由 `package-check` 在发布字节里证明），`config/edition-surface.json` 里 implemented 的有
    `plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry`；

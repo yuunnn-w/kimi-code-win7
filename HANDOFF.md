@@ -934,9 +934,13 @@ CI 步骤变成一条命令；本地验证了两件事：YAML 解析通过、`no
 
 ## 1aq. 节点 2026-12-22 05:0x：CI 第二次只剩 publish 步骤红——原因仍然是我方的（它只看 `dist/`）
 
-run `50889635838`（headSha 48c1fac）：`series` success；`app` 里 **`build the installer`（= 完整 `build dist` 配方：
-renderer、打包、`package check`、imports、两条 graph、runcheck 含新的 PTY 探针、check-bundle）成功**，
-随后 `vendor fetch` 与 `win7 depends` 也成功；唯一失败是 publish 步骤：
+run `50889635838`（headSha 48c1fac）：`series` success；`app` 里 **`build the installer` 报成功**，随后
+`vendor fetch` 与独立 `win7 depends` 也成功（260 binary，0 failing）。**但我当时写的「完整配方在 CI 上跑绿」不成立**：
+把那一步的 transcript 下载下来看（`gh run download … -n build-dist-log`），配方其实在内部 `win7 depends` 处
+`step exited with 1`（分析器当时还没被取来 —— `vendor fetch` 排在打包之后），而 `exit "${PIPESTATUS[0]}"` 在
+runner 默认的 PowerShell 下展开成空串 ⇒ 步骤仍然报成功。⇒ **CI 上从未跑过 `win7 graph` / `runcheck` / `check-bundle`**，
+只有构建主机跑过。已修：`vendor fetch` 前置、`build the installer` 明确 `shell: bash`、删掉与配方重复的独立 `win7 depends`。
+唯一实际失败的步骤是 publish：
 
 ```
 node tools/cli.mjs release upload

@@ -82,7 +82,18 @@ jobs:
       - run: node tools/cli.mjs work prepare
       - run: node tools/cli.mjs lockfile use   # install the same graph that was verified
       - run: node tools/cli.mjs build install
+      # The second opinion (YY.Depends.Analyzer) has to be on disk before the recipe reaches its
+      # win7 depends step. It used to be fetched afterwards, so the recipe fell back to our own
+      # scan, refused to substitute it, and stopped there - graph, runcheck and check-bundle never
+      # ran on CI. The standalone `win7 depends` step after packaging is gone for the same reason:
+      # it repeated a gate the recipe already runs, and made it look like coverage we did not have.
+      - name: fetch the pinned vendor tooling
+        run: node tools/cli.mjs vendor fetch
       - name: build the installer
+        # $PIPESTATUS is bash. Under the runner's default PowerShell `exit "${PIPESTATUS[0]}"`
+        # evaluates to an empty string, so the step reported success no matter what the build did
+        # (run 50889635838: the recipe exited 1 inside it and the job carried on).
+        shell: bash
         env:
           # The last two app-job runs stopped inside electron packaging with no error text at all.
           # Asking for its debug log is how a silent stop becomes a diagnosable one - the gate
@@ -100,12 +111,6 @@ jobs:
           name: build-dist-log
           path: ci-build-dist.log
           if-no-files-found: error
-      - name: fetch the pinned vendor tooling
-        run: node tools/cli.mjs vendor fetch
-        # `win7 depends` is the second opinion (YY.Depends.Analyzer). It deliberately fails
-        # rather than substituting our own scan, so the job has to provide the pinned tool -
-        # the hashes are in vendor/manifest.json and the download is a few MB.
-      - run: node tools/cli.mjs win7 depends --dir work/apps/desktop/dist-app/win-unpacked
       - name: publish the installer on the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -28,10 +28,17 @@ make sync && make work && make check
 ## 提交前
 
 ```sh
-make check             # 补丁契约 / overlay 规则 / series 可用 / 清单未变
-make test              # 工具自身的测试（node --test）
+make check                       # 补丁契约 / overlay 规则 / series 可用 / stub 面 / API 表 / 清单未变
+make test                        # 工具自身的测试（node --test）
+make kit && make kit-smoke       # 改了 config/win7-missing.json 或 compat/ 时必跑
+make win7-relink DIR=work/apps/desktop/dist-app/win-unpacked   # 改了打包相关时
+make lockfile-save               # 依赖图变了（加了 workspace 包或 override）之后固化一次
 node tools/cli.mjs audit --edition --update-baseline   # 只有当你确实处理了新出现的面
 ```
+
+CI 会执行同一套步骤（`ci.yml`），所以本地绿而 CI 红通常意味着工具链差异 —— 兼容层的
+self-check 就是为了把这种差异暴露成构建失败而不是用户端的启动失败（确实发生过一次：
+另一种 MinGW 构建下 `win7fixups.dll` 引入了 `api-ms-win-crt-*`）。
 
 PR 描述里请写清楚：这条改动为什么不能放在更上层（L0/L1/L2）的机制里。series 里的补丁数量应当随时间减少，
 不是增加。把通用修复推上游时，在补丁 trailer 里写 `Upstream: pending#<编号>`。

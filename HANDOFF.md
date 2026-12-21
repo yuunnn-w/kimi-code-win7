@@ -651,3 +651,18 @@ electron-builder …` —— electron-builder 在 CI 环境里**隐式尝试发�
      （属于 `20-build/0001`，需要 `git commit --fixup` + `rebase --autosquash` 改到那条补丁里，
      不要在 0005 上凑）。同时这也避免 CI 与我们本地的 `release upload` 抢同一个资产名。
   2. 真机 (2)(3)：`make win7-hostprobe`（挑安装包的问题已修，报告会自动引用当前资产那份）。
+
+## 1w. 节点 2026-12-22 02:4x：下一处要收的尾巴（等 CI 结论再动，别在长构建中途改配置）
+
+事实（都已实测）：
+- `work/apps/desktop/electron-builder.config.cjs:216` 的 `publish:` 是**双重身份**：(a) 生成包里的
+  `resources/app-update.yml`（实测内容 = generic / https://code.kimi.com/kimi-code/desktop/ / latest），
+  (b) electron-builder 在 CI 里的「隐式发布」（日志里那句 `Implicit publishing triggered by CI detection`）。
+- `00-edition/0004` 已经让 (a) 变成不再生效的死配置（社区版不跑 updater）。更干净的是让社区包**不带**商业渠道：
+  在 win7 分支加 `publish: null`。
+- 耦合点：`20-build/0001` 里有个 afterPack 函数会读写 `app-update.yml`（canary 的 `updaterCacheDirName`）。
+  `publish: null` 后该文件不存在 ⇒ 那个函数必须先判断存在再改（否则 build 失败）。两处必须同一轮改完，
+  并重新 `build package` + `release upload` 复验。
+- 因此这一步不要顺手做：它需要一次完整的本地构建复验。先等 CI run `50867832775` 的 `app` job 结果：
+  若它仍停在 `searching for node modules`（无错误文本），再判断是否与发布/网络相关；
+  若是 runner 层的中断，就不要用改配置去「解释」它。

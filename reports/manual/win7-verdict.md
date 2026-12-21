@@ -1,6 +1,30 @@
 # Windows 7 结论（当前状态在最前；下面是按时间的测量记录）
 
-## 当前结论（2026-12-22 02:1x）
+## 当前结论（2026-12-22 04:1x）
+
+**「在 Windows 7 上可用」仍未有结论**（真机自 02:5x 起关机）。这一节变化的是**发布物本身的可信度**：
+
+1. 之前挂在 v0.1.0 上的安装包，是在一棵刚 re-roll 的树上用不含 renderer 的配方打出来的：
+   `resources/app.asar` 里 4463 个条目、**没有任何 HTML** —— 应用能启动、写日志，但不会有窗口。
+   这不是 Win7 的问题，也不是上游的问题，是我方配方的问题（上游脚本名 `dist:prebuilt-renderer` 已暗示它只搬已经在的东西）。
+   已修（配方加 `npm run build:renderer`），并新增只读发布物的门禁 `make package-check`
+   （`config/package-assertions.json`、`tools/lib/asar.mjs`）：655 条断言全绿，包括 UI 文档在、
+   主进程入口在、两处 `win7fixups.dll` 在、`app-update.yml` 不在、被替换模块的指纹不在打包字节里。
+2. 替换后的 v0.1.0 资产 = 这次完整通过全部门禁的构建：`148,628,423` 字节，
+   `sha256 cee31089015c832814b6e6400466ca4c6a9b87fc92159a632646f817edfa07e8`。同一构建在构建主机上：
+   `win7 imports` 未覆盖 0、`win7 depends` 0 failing、`win7 graph` 对 `KimiCodeCommunity.exe` 与
+   `resources/windows-bash/usr/bin/bash.exe` 两条链 0 unresolved、`win7 runcheck` 3/3、
+   `edition check-bundle` 4 条规则 0 条未触发。（权威计数在 `reports/win7-*.json`，不抄机器相关的数字。）
+3. CI 的 app job 之前红在 `win7 depends`：根因是 `vendor fetch` 用宿主的 `Expand-Archive`，它报错却退出 0，
+   于是「成功」但什么都没解压。现在 `.zip` 由本仓库自己的读取器解压，钉住的路径取不出来就失败。
+   **CI 全绿仍未确认**（要在修好之后重跑一次 dispatch）。
+4. 去商业化：`telemetry` 面按实测落点接线（desktop 主进程 + kap-server 两条 cloud appender 都被替换，
+   且已由 `package-check` 在发布字节里证明），`config/edition-surface.json` 里 implemented 的有
+   `plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry`；
+   `account-oauth`、`business-membership`、`feedback-survey`、`remote-control` **仍是 declared**（未接线）。
+
+## 上一版结论（2026-12-22 02:1x，被上面取代；表格里的「旧包」指 02:1x 之前的构建）
+
 
 **还没有「在 Windows 7 上可用」的结论。** 有结论的是这些：
 
@@ -89,7 +113,7 @@ Win7 的运行时事实。下一步按阶梯进入第 3 档：以 `electron@22`�
 一次不带实验改动的完整 `build package`（用 §1j 的 `KIMI_WIN7_ELECTRON_DIST` 逃生口，因为这台机器到
 GitHub release-asset 主机不通）跑完并 **exit=0**。产物：
 `work/apps/desktop/dist-app/kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`
-（148,632,991 字节，2026-12-22 01:59）。同一棵解包树上：
+（148,632,991 字节，2026-12-22 01:59）。**注意：这一节及之后的 03:3x 小节记录的是已被替换的构建；那份包里没有 renderer（见顶部 04:1x 结论）。** 同一棵解包树上：
 
 | 门禁 | 结果 |
 | --- | --- |

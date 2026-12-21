@@ -52,7 +52,9 @@ async function api(token, url, options = {}) {
 
 export async function run(argv) {
   const version = argv['--version'] ?? argv._?.[0];
-  if (!version) fail('usage: node tools/cli.mjs release upload --version 0.1.0 [--file dist/….exe]');
+  if (typeof version !== 'string' || version.length === 0) {
+    fail('usage: node tools/cli.mjs release upload --version 0.1.0 [--file dist/….exe]  (--version needs a value)');
+  }
   // The artifact name carries our version and upstream's, which is exactly the part a hand-typed
   // command gets wrong. Find it instead: the newest matching file under dist/.
   const wanted = argv['--file']

@@ -12,3 +12,4 @@
 20-build/0004-stage-shell-modules-upstream-omits.patch
 20-build/0005-build-the-package-from-a-verified-electron-copy.patch
 00-edition/0004-do-not-update-the-community-build-from-a-commercial-feed.patch
+20-build/0006-drop-the-commercial-update-feed-from-community-builds.patch

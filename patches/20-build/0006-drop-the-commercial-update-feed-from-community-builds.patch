@@ -1,0 +1,55 @@
+From 0a5e92eb0bf3ca2108aa3c241725d3bbe7901999 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 02:33:39 +0800
+Subject: [PATCH 11/11] 20-build/0006: drop the commercial update feed from
+ community builds
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+`publish` has two jobs in this config: it generates resources/app-update.yml inside the package, and
+it tells electron-builder to publish artifacts when it detects CI. Both are wrong for this build:
+the community edition does not run the updater at all (00-edition/0004), so shipping a file that
+names https://code.kimi.com/kimi-code/desktop/ as its update channel is a commercial behaviour left
+lying in the package; and publishing from the packer would fight `make release-upload`, which uploads
+the artifact itself and then verifies the size and state it got back.
+
+With no publish target there is no app-update.yml to rewrite, so the canary helper that patches
+updaterCacheDirName into that file now returns early instead of reading a missing file.
+
+Upstream: not-required
+Topic: 20-build
+Risk: medium
+Anchors: apps/desktop/electron-builder.config.cjs#win7, apps/desktop/electron-builder.config.cjs#patchCanaryUpdateConfig
+Verified: 2026-12-22 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index e8c690b..f5ac266 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -88,6 +88,11 @@ async function embedTahoeIconCatalog(context) {
+ 
+ function patchCanaryUpdateConfig(context) {
+   if (!canary) return;
++  // With no publish target there is no app-update.yml to rewrite - see the win7 override below.
++  const hasUpdaterConfig =
++    fs.existsSync(path.join(context.appOutDir, 'resources', 'app-update.yml')) ||
++    fs.existsSync(path.join(context.appOutDir, 'Resources', 'app-update.yml'));
++  if (!hasUpdaterConfig) return;
+   Object.defineProperty(context.packager.appInfo, 'updaterCacheDirName', {
+     value: 'kimi-code-canary-updater', configurable: true,
+   });
+@@ -213,6 +218,11 @@ module.exports = {
+ 
+   files: ['out/**', 'package.json'],
+ 
++  // The community build publishes its own installer through node tools/cli.mjs release upload --version ; it does not
++  // publish to GitHub from the packer, and it must not carry the commercial update feed
++  // (resources/app-update.yml) that an automatic update would install over it.
++  ...(win7 ? { publish: null } : {}),
++
+   publish: preview
+     ? null
+     : [

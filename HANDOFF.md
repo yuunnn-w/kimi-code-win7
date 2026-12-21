@@ -666,3 +666,17 @@ electron-builder …` —— electron-builder 在 CI 环境里**隐式尝试发�
 - 因此这一步不要顺手做：它需要一次完整的本地构建复验。先等 CI run `50867832775` 的 `app` job 结果：
   若它仍停在 `searching for node modules`（无错误文本），再判断是否与发布/网络相关；
   若是 runner 层的中断，就不要用改配置去「解释」它。
+
+## 1x. 节点 2026-12-22 02:5x：新补丁 20-build/0006（去掉商业更新渠道），正在复验
+
+- series 现在 11 条。`20-build/0006` 做两件事：win7 分支 `publish: null`（包里不再生成
+  `resources/app-update.yml`；也不再让 electron-builder 在 CI 里隐式发布 —— 那会和我们自己的
+  `release upload` 抢同一个资产名），并让 canary 那个改 `updaterCacheDirName` 的 helper 在文件不存在时直接返回。
+  两处必须同一轮改，否则 `fs.readFileSync` 会炸。
+- 顺手修了一个真实口误：`release upload` 不带 `--version` 值时报 `TypeError: version.replace is not a function`，
+  现在给的是用法提示。
+- 复验中：task `bash-o7vncjty`（日志 `.cache/pkg17.log`）。要看的证据：(a) exit=0 且全部门禁绿；
+  (b) `ls work/apps/desktop/dist-app/win-unpacked/resources/app-update.yml` **不存在**；
+  (c) 然后 `release upload --version 0.1.0` 替换资产。
+- CI run `50867832775` 的 `app` job 之前仍在跑（它用的是不含 0006 的提交）。若它也报 `build dist` 失败，
+  先看是不是隐式发布/网络；0006 正好消掉「隐式发布」这一路，因此修完后应当再触发一次 `[build-app]`。

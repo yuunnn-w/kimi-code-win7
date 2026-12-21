@@ -39,6 +39,14 @@ jobs:
         run: node tools/cli.mjs win7 imports --dir compat/out --report-only
       - name: kit runtime smoke
         run: node tools/cli.mjs kit smoke
+      - name: keep the packaging transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-dist-log
+          path: .ci-build-dist.log
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,7 +77,11 @@ jobs:
           # Asking for its debug log is how a silent stop becomes a diagnosable one - the gate
           # itself stays strict (this step still fails the job).
           DEBUG: electron-builder
-        run: node tools/cli.mjs build dist
+        run: |
+          # The last three runs died after "collected node modules" with no error text at all.
+          # Keep the transcript: a failing job must leave the reason behind, not just a red mark.
+          node tools/cli.mjs build dist 2>&1 | tee "$GITHUB_WORKSPACE/.ci-build-dist.log"
+          exit "${PIPESTATUS[0]}"
       - run: node tools/cli.mjs win7 depends --dir work/apps/desktop/dist-app/win-unpacked
       - name: publish the installer on the release
         env:

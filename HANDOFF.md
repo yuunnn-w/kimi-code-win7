@@ -931,3 +931,31 @@ CI 步骤变成一条命令；本地验证了两件事：YAML 解析通过、`no
 - 判据 (2)(3)：真机仍关机（本轮又试了两次，连接超时）。开机后第一件事是 `make win7-hostprobe`
   （现在会跑 terminal 步骤），并且**必须**用这次带 UI 的包测。
 - 提交：`8ef3d29`（terminal 探针）、`d84b422`（release upload 的版本与 CI 步骤）。工作区干净。
+
+## 1aq. 节点 2026-12-22 05:0x：CI 第二次只剩 publish 步骤红——原因仍然是我方的（它只看 `dist/`）
+
+run `50889635838`（headSha 48c1fac）：`series` success；`app` 里 **`build the installer`（= 完整 `build dist` 配方：
+renderer、打包、`package check`、imports、两条 graph、runcheck 含新的 PTY 探针、check-bundle）成功**，
+随后 `vendor fetch` 与 `win7 depends` 也成功；唯一失败是 publish 步骤：
+
+```
+node tools/cli.mjs release upload
+no artifact for 0.1.0 under dist/ - build the package first, or pass --file
+```
+即：`newestArtifact` 只在 `dist/`（工作站复制出来的地方）找。runner 上产物在
+`work/apps/desktop/dist-app/`，从来没有人复制过。**修**：与 `release prepare` 用同一处搜索列表
+（`dist/` 与 `work/apps/desktop/dist-app/`，按 mtime 取最新）。本地两种布局都验证过：
+`dist/` 有 → 正确 no-op；把 `dist/*.exe` 挪走 → 从 dist-app 找到、仍然 no-op 并核对 digest。
+
+已提交 `f6d9f3e`，新 run `50892775627` 正在跑（这条如果全绿，判据 (4) 的 CI 半边才算真成立）。
+
+**注意一个会发生的状态变化**：CI 全绿的最后一步会把它自己构建的产物发布到 v0.1.0（走
+`*.swapping` → 核对 → 删旧 → 改名）。CI 的字节与我本地那份不保证相同，因此
+CHANGELOG/verdict 里那条 `cee31089…` 只是**当时**那次发布的记录。收尾时把「当前资产」改成
+**如何核对**（`node tools/cli.mjs release upload` 会打印 size/state/digest 是否一致；
+或 `gh api repos/.../releases/tags/v0.1.0` 读 asset digest），而不是再抄一个新的固定值。
+
+本轮另有：`tools/lib/asar.mjs` 的单元测试（自己按 electron-builder 的布局造归档：三段长度字段 +
+padded JSON + blocks；断言块偏移、路径展平、unpacked 条目无 range、逐条字节与 index 里的 SHA256 相等、
+**目录前缀必须锚定在归档根**——不锚定会把 47 个第三方 `*/out/` 文件扫进「无商业指纹」断言，
+等于让依赖的代码决定我们的门禁是否通过）。`node --test` 17/17。

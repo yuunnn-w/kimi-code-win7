@@ -93,7 +93,7 @@ GitHub release-asset 主机不通）跑完并 **exit=0**。产物：
 
 | 门禁 | 结果 |
 | --- | --- |
-| `win7 imports`（包内全部 PE） | 未覆盖 0；无 UCRT 导入者 |
+| `win7 imports`（包内全部 PE） | 未覆盖 0；无 UCRT 导入者（计数按机器不同：本地 249/2868，CI 251/3404；权威值在 `reports/win7-imports.json`） |
 | `win7 depends`（YY.Depends 第二意见） | 258 个二进制，0 failing |
 | `win7 graph --known-open false` · `KimiCodeCommunity.exe` | **0 unresolved** |
 | `win7 graph --known-open false` · `resources/windows-bash/usr/bin/bash.exe` | **0 unresolved** |

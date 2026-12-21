@@ -58,7 +58,9 @@
 - 漂移分级：`1.8.0-canary`、`1.7.1` 下补丁全部 `exact`；对更早几个月的 `1.4.0` 也 **0 冲突**
   （当时 4 条补丁需 3-way 自动合）。
 - 打包产物门禁（2026-12-22 干净重建，完整输出在 `reports/manual/win7-verdict.md`）：
-  `win7 imports` 扫解包目录 249 个 PE、2868 条**系统模块**导入 → 未覆盖 0、UCRT 导入者 0；来自 kit 的导入
+  `win7 imports` 扫解包目录（本地 249 个 PE / 2868 条**系统模块**导入；GitHub runner 上同一构建是 251 / 3404，
+  多出来的是全新安装带进来的额外 prebuild 文件 —— 计数随机器变，权威值是 `reports/win7-imports.json`，别把它抄进文档）→
+  未覆盖 0、UCRT 导入者 0；来自 kit 的导入
   不算「随包模块所以构造上满足」，每一条都必须能被策略行或本次生成的 forward 列表解释，否则
   `kit-name-unexplained` 直接失败。`win7 graph`（主门禁）对 **主程序** 与 **内置 shell** 两条链、
   带 `--known-open false`（不使用任何豁免）→ 0 unresolved，且它会沿前转件走到系统导出为止。

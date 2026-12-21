@@ -77,7 +77,7 @@ Win7 的运行时事实。下一步按阶梯进入第 3 档：以 `electron@22`�
    的 sha256 与上游 lock 中的 `sourceSha256` 一致；包内是 cygwin 源码 + msys2 的补丁序列），
    给这几处 Win8+ 原语加 Windows 7 回退。
 2. 应用：加载后 0xC0000005，且没有任何日志（我们的 JS 未执行到）。需要 crash dump 才能定位；
-   在此之前 release 只能声明「未在 Windows 7 上可用」。
+   在此之前 release 能声明的只是**未复测** —— 既不能说可用，也不能说不可用。（这一节后来被 §1f-§1n 取代：那两条缺口都找到了我们自己的原因并已修复；见下面的复现小节。）
 
 对工具的一条正确理解（避免误读证据）：`YY.Depends.Analyzer /IgnoreReady` 会跳过「YY-Thunks 已有桩」的 API，
 而那正是我们自己提供的那些，所以它报 0 failing 不代表没有问题；去掉该参数时它与 `win7 graph` 一致

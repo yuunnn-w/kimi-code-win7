@@ -135,3 +135,4 @@ jobs:
           path: |
             work/apps/desktop/dist-app/*.exe
             reports/package-manifest.json
+            reports/win7-kit-staged.json

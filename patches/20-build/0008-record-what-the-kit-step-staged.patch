@@ -1,0 +1,49 @@
+From 444bc3469c3d563c5e0c3dc0b7b814e3d3639da5 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 05:48:11 +0800
+Subject: [PATCH] 20-build/0008: write down what the kit step staged and from
+ where
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+Two machines building this recipe have produced different file sets in the package, and the only honest way to find out why is to make the decision observable. afterPack now writes reports/win7-kit-staged.json: the kit directory contents (name+size), the directory it scanned, and the exact destination list it staged. It also prints the names it staged, so a CI log answers the question without downloading anything.
+
+Upstream: not-required
+Topic: 20-build
+Risk: low
+Verified: 2026-12-22 9d2c7ea
+---
+ apps/desktop/electron-builder.config.cjs | 20 +++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index fc6f16c..5a9aebd 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -155,7 +155,25 @@ async function prepareImagesForWindows7(context) {
+       staged.add(`${path.relative(context.appOutDir, dir)}/${f}`);
+     }
+   }
+-  console.log(`[afterPack] win7 kit re-staged from the packaged import tables: ${staged.size} file(s)`);
++  // Record what the kit step actually produced and where it was put. Two machines building the same
++  // recipe have shipped different file sets here, and "it depends on the scan" is only checkable if
++  // the scan's output is written down: this file is what `package manifest compare` lines up against.
++  const kitFiles = fs.readdirSync(win7KitDir).filter((f) => /\.dll$/i.test(f)).map((f) => ({ name: f, size: fs.statSync(path.join(win7KitDir, f)).size }));
++  try {
++    const reportDir = path.join(process.env.KIMI_WIN7_ROOT || path.resolve(__dirname, '..', '..'), 'reports');
++    fs.mkdirSync(reportDir, { recursive: true });
++    fs.writeFileSync(path.join(reportDir, 'win7-kit-staged.json'), JSON.stringify({
++      generatedBy: 'afterPack (20-build/0008)',
++      kitDir: win7KitDir,
++      scanned: context.appOutDir,
++      kitFiles,
++      staged: [...staged],
++    }, null, 2) + '\n');
++  } catch (error) {
++    console.log(`[afterPack] could not write reports/win7-kit-staged.json: ${error.message}`);
++  }
++  console.log(`[afterPack] win7 kit re-staged from the packaged import tables: ${staged.size} file(s): ${kitFiles.map((k) => k.name).join(
++)}`);
+   console.log(`[afterPack] win7 images: ${floors.changed} floor(s) lowered, ${imports.changes} import(s) retargeted, ${moved.changed} import(s) moved to the kit`);
+ }
+ 

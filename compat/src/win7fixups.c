@@ -26,6 +26,33 @@
 #include <windows.h>
 #include <shlwapi.h>
 
+/* Answer only where the system does not. If the loaded Windows exports the real function, call it:
+ * the emulations below exist for the versions that lack the primitive, and shadowing a working
+ * system implementation changes behaviour on newer systems (measured: a fail-open stub for
+ * GetProcessMitigationPolicy stopped the packaged application before it wrote any log). */
+static void *kim_system(const char *module, const char *name)
+{
+    HMODULE m = GetModuleHandleA(module);
+    if (m == NULL) m = LoadLibraryA(module);
+    return m != NULL ? (void *)GetProcAddress(m, name) : NULL;
+}
+
+/* KIMI_KIT_EMULATE_ONLY=1 keeps this DLL own code in charge even where the system exports the real
+ * function. The kit smoke test does exactly that: on a modern Windows the deferrals above would
+ * otherwise make the run measure the OS instead of the emulation Windows 7 needs. */
+static int kim_emulate_only(void)
+{
+    static int cached = -1;
+    if (cached < 0) {
+        WCHAR value[4];
+        cached = GetEnvironmentVariableW(L"KIMI_KIT_EMULATE_ONLY", value, 4) > 0 ? 1 : 0;
+    }
+    return cached;
+}
+
+#define KIM_REAL(slot, module, name) \
+    ((slot) != NULL ? (slot) : (kim_emulate_only() ? NULL : ((slot) = (typeof(slot))kim_system(module, name))))
+
 #define KIMICOMPAT_VERSION 1
 
 /* winnt.h does not carry NTSTATUS codes unless the SDK pulls in ntstatus.h; we need exactly two. */
@@ -78,6 +105,11 @@ __declspec(dllexport) void WINAPI GetSystemTimePreciseAsFileTime(LPFILETIME lpSy
  * from the real one, which the API does not promise (it is documented as monotonic only). */
 __declspec(dllexport) void WINAPI QueryInterruptTimePrecise(ULONGLONG *pInterruptTimePreciseIn100ns)
 {
+    typedef void (WINAPI *QueryInterruptTimePrecise_t)(ULONGLONG *pInterruptTimePreciseIn100ns);
+    static QueryInterruptTimePrecise_t QueryInterruptTimePrecise_f = NULL;
+    QueryInterruptTimePrecise_f = KIM_REAL(QueryInterruptTimePrecise_f, "kernel32", "QueryInterruptTimePrecise");
+    if (QueryInterruptTimePrecise_f != NULL) { QueryInterruptTimePrecise_f(pInterruptTimePreciseIn100ns); return; }
+
     static LARGE_INTEGER frequency = { 0, 0 };
     LARGE_INTEGER now;
     ULONGLONG value = 0;
@@ -134,6 +166,11 @@ static kimia_wait_slot *kimia_slot_for(const volatile void *address)
  * collisions are allowed), FALSE with ERROR_TIMEOUT on timeout. */
 __declspec(dllexport) BOOL WINAPI WaitOnAddress(volatile void *address, PVOID compareAddress, SIZE_T sizeOfCompareAddress, DWORD dwMilliseconds)
 {
+    typedef BOOL (WINAPI *WaitOnAddress_t)(volatile void *address, PVOID compareAddress, SIZE_T sizeOfCompareAddress, DWORD dwMilliseconds);
+    static WaitOnAddress_t WaitOnAddress_f = NULL;
+    WaitOnAddress_f = KIM_REAL(WaitOnAddress_f, "kernel32", "WaitOnAddress");
+    if (WaitOnAddress_f != NULL) return WaitOnAddress_f(address, compareAddress, sizeOfCompareAddress, dwMilliseconds);
+
     kimia_wait_slot *slot;
     BOOL woke;
     (void)sizeOfCompareAddress;
@@ -154,6 +191,11 @@ __declspec(dllexport) BOOL WINAPI WaitOnAddress(volatile void *address, PVOID co
 
 __declspec(dllexport) void WINAPI WakeByAddressSingle(PVOID address)
 {
+    typedef void (WINAPI *WakeByAddressSingle_t)(PVOID address);
+    static WakeByAddressSingle_t WakeByAddressSingle_f = NULL;
+    WakeByAddressSingle_f = KIM_REAL(WakeByAddressSingle_f, "kernel32", "WakeByAddressSingle");
+    if (WakeByAddressSingle_f != NULL) { WakeByAddressSingle_f(address); return; }
+
     kimia_wait_slot *slot;
     if (address == NULL) return;
     slot = kimia_slot_for(address);
@@ -164,6 +206,11 @@ __declspec(dllexport) void WINAPI WakeByAddressSingle(PVOID address)
 
 __declspec(dllexport) void WINAPI WakeByAddressAll(PVOID address)
 {
+    typedef void (WINAPI *WakeByAddressAll_t)(PVOID address);
+    static WakeByAddressAll_t WakeByAddressAll_f = NULL;
+    WakeByAddressAll_f = KIM_REAL(WakeByAddressAll_f, "kernel32", "WakeByAddressAll");
+    if (WakeByAddressAll_f != NULL) { WakeByAddressAll_f(address); return; }
+
     kimia_wait_slot *slot;
     if (address == NULL) return;
     slot = kimia_slot_for(address);
@@ -181,6 +228,11 @@ __declspec(dllexport) void WINAPI WakeByAddressAll(PVOID address)
  * unequal, which is the safe direction. */
 __declspec(dllexport) BOOL WINAPI CompareObjectHandles(HANDLE hFirstObjectHandle, HANDLE hSecondObjectHandle)
 {
+    typedef BOOL (WINAPI *CompareObjectHandles_t)(HANDLE hFirstObjectHandle, HANDLE hSecondObjectHandle);
+    static CompareObjectHandles_t CompareObjectHandles_f = NULL;
+    CompareObjectHandles_f = KIM_REAL(CompareObjectHandles_f, "kernel32", "CompareObjectHandles");
+    if (CompareObjectHandles_f != NULL) return CompareObjectHandles_f(hFirstObjectHandle, hSecondObjectHandle);
+
     HANDLE dup = NULL;
     if (hFirstObjectHandle == hSecondObjectHandle) return hFirstObjectHandle != NULL;
     if (hFirstObjectHandle == NULL || hSecondObjectHandle == NULL || hFirstObjectHandle == INVALID_HANDLE_VALUE || hSecondObjectHandle == INVALID_HANDLE_VALUE) return FALSE;
@@ -192,6 +244,11 @@ __declspec(dllexport) BOOL WINAPI CompareObjectHandles(HANDLE hFirstObjectHandle
 /* Win8+ overlapped wait with a timeout, composed from the Vista primitives. */
 __declspec(dllexport) BOOL WINAPI GetOverlappedResultEx(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD lpNumberOfBytes, DWORD dwMilliseconds, BOOL bWait)
 {
+    typedef BOOL (WINAPI *GetOverlappedResultEx_t)(HANDLE hFile, LPOVERLAPPED lpOverlapped, LPDWORD lpNumberOfBytes, DWORD dwMilliseconds, BOOL bWait);
+    static GetOverlappedResultEx_t GetOverlappedResultEx_f = NULL;
+    GetOverlappedResultEx_f = KIM_REAL(GetOverlappedResultEx_f, "kernel32", "GetOverlappedResultEx");
+    if (GetOverlappedResultEx_f != NULL) return GetOverlappedResultEx_f(hFile, lpOverlapped, lpNumberOfBytes, dwMilliseconds, bWait);
+
     if (lpOverlapped == NULL) return FALSE;
     if (bWait && lpOverlapped->hEvent != NULL) {
         DWORD wait = WaitForSingleObjectEx(lpOverlapped->hEvent, dwMilliseconds, TRUE);
@@ -215,6 +272,11 @@ typedef struct {
 
 __declspec(dllexport) HANDLE WINAPI CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, DWORD dwCreationDisposition, const kimicompat_createstruct2 *lpCreateStruct)
 {
+    typedef HANDLE (WINAPI *CreateFile2_t)(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, DWORD dwCreationDisposition, const kimicompat_createstruct2 *lpCreateStruct);
+    static CreateFile2_t CreateFile2_f = NULL;
+    CreateFile2_f = KIM_REAL(CreateFile2_f, "kernel32", "CreateFile2");
+    if (CreateFile2_f != NULL) return CreateFile2_f(lpFileName, dwDesiredAccess, dwShareMode, dwCreationDisposition, lpCreateStruct);
+
     if (lpCreateStruct == NULL) {
         return CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, NULL, dwCreationDisposition, 0, NULL);
     }
@@ -292,12 +354,22 @@ __declspec(dllexport) LPWSTR WINAPI PathCchRemoveFileSpec(LPWSTR pszPath, size_t
 
 __declspec(dllexport) HRESULT WINAPI SetThreadDescription(HANDLE hThread, LPCWSTR lpThreadDescription)
 {
+    typedef HRESULT (WINAPI *SetThreadDescription_t)(HANDLE hThread, LPCWSTR lpThreadDescription);
+    static SetThreadDescription_t SetThreadDescription_f = NULL;
+    SetThreadDescription_f = KIM_REAL(SetThreadDescription_f, "kernel32", "SetThreadDescription");
+    if (SetThreadDescription_f != NULL) return SetThreadDescription_f(hThread, lpThreadDescription);
+
     (void)hThread; (void)lpThreadDescription;
     return S_OK;
 }
 
 __declspec(dllexport) HRESULT WINAPI GetThreadDescription(HANDLE hThread, LPWSTR *lpThreadDescription)
 {
+    typedef HRESULT (WINAPI *GetThreadDescription_t)(HANDLE hThread, LPWSTR *lpThreadDescription);
+    static GetThreadDescription_t GetThreadDescription_f = NULL;
+    GetThreadDescription_f = KIM_REAL(GetThreadDescription_f, "kernel32", "GetThreadDescription");
+    if (GetThreadDescription_f != NULL) return GetThreadDescription_f(hThread, lpThreadDescription);
+
     (void)hThread;
     if (lpThreadDescription != NULL) *lpThreadDescription = NULL;
     return E_NOTIMPL;
@@ -309,6 +381,11 @@ __declspec(dllexport) HRESULT WINAPI GetThreadDescription(HANDLE hThread, LPWSTR
 
 __declspec(dllexport) HRESULT WINAPI CreatePseudoConsole(COORD size, HANDLE hInput, HANDLE hOutput, DWORD dwFlags, void **phPC)
 {
+    typedef HRESULT (WINAPI *CreatePseudoConsole_t)(COORD size, HANDLE hInput, HANDLE hOutput, DWORD dwFlags, void **phPC);
+    static CreatePseudoConsole_t CreatePseudoConsole_f = NULL;
+    CreatePseudoConsole_f = KIM_REAL(CreatePseudoConsole_f, "kernel32", "CreatePseudoConsole");
+    if (CreatePseudoConsole_f != NULL) return CreatePseudoConsole_f(size, hInput, hOutput, dwFlags, phPC);
+
     (void)size; (void)hInput; (void)hOutput; (void)dwFlags;
     if (phPC != NULL) *phPC = NULL;
     return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
@@ -316,12 +393,22 @@ __declspec(dllexport) HRESULT WINAPI CreatePseudoConsole(COORD size, HANDLE hInp
 
 __declspec(dllexport) HRESULT WINAPI ResizePseudoConsole(void *hPC, COORD size)
 {
+    typedef HRESULT (WINAPI *ResizePseudoConsole_t)(void *hPC, COORD size);
+    static ResizePseudoConsole_t ResizePseudoConsole_f = NULL;
+    ResizePseudoConsole_f = KIM_REAL(ResizePseudoConsole_f, "kernel32", "ResizePseudoConsole");
+    if (ResizePseudoConsole_f != NULL) return ResizePseudoConsole_f(hPC, size);
+
     (void)hPC; (void)size;
     return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
 }
 
 __declspec(dllexport) void WINAPI ClosePseudoConsole(void *hPC)
 {
+    typedef void (WINAPI *ClosePseudoConsole_t)(void *hPC);
+    static ClosePseudoConsole_t ClosePseudoConsole_f = NULL;
+    ClosePseudoConsole_f = KIM_REAL(ClosePseudoConsole_f, "kernel32", "ClosePseudoConsole");
+    if (ClosePseudoConsole_f != NULL) { ClosePseudoConsole_f(hPC); return; }
+
     (void)hPC;
 }
 
@@ -380,32 +467,6 @@ __declspec(dllexport) BOOL WINAPI SetDefaultDllDirectories(DWORD DirectoryFlags)
     return TRUE;
 }
 
-/* Answer only where the system does not. If the loaded Windows exports the real function, call it:
- * the emulations below exist for the versions that lack the primitive, and shadowing a working
- * system implementation changes behaviour on newer systems (measured: a fail-open stub for
- * GetProcessMitigationPolicy stopped the packaged application before it wrote any log). */
-static void *kim_system(const char *module, const char *name)
-{
-    HMODULE m = GetModuleHandleA(module);
-    if (m == NULL) m = LoadLibraryA(module);
-    return m != NULL ? (void *)GetProcAddress(m, name) : NULL;
-}
-
-/* KIMI_KIT_EMULATE_ONLY=1 keeps this DLL own code in charge even where the system exports the real
- * function. The kit smoke test does exactly that: on a modern Windows the deferrals above would
- * otherwise make the run measure the OS instead of the emulation Windows 7 needs. */
-static int kim_emulate_only(void)
-{
-    static int cached = -1;
-    if (cached < 0) {
-        WCHAR value[4];
-        cached = GetEnvironmentVariableW(L"KIMI_KIT_EMULATE_ONLY", value, 4) > 0 ? 1 : 0;
-    }
-    return cached;
-}
-
-#define KIM_REAL(slot, module, name) \
-    ((slot) != NULL ? (slot) : (kim_emulate_only() ? NULL : ((slot) = (typeof(slot))kim_system(module, name))))
 
 /* Process/thread information and mitigation policies: priority, memory priority, power
  * throttling, CFG simulation. Where the OS has the API it is used directly; the fail-open answer
@@ -485,6 +546,11 @@ __declspec(dllexport) void WINAPI DiscardVirtualMemory(void *address, SIZE_T siz
  * Windows 7 the APIs do not exist. Reporting "no package" is the truthful answer. */
 __declspec(dllexport) long WINAPI GetCurrentPackageFullName(unsigned long *length, WCHAR *buffer)
 {
+    typedef long (WINAPI *GetCurrentPackageFullName_t)(unsigned long *length, WCHAR *buffer);
+    static GetCurrentPackageFullName_t GetCurrentPackageFullName_f = NULL;
+    GetCurrentPackageFullName_f = KIM_REAL(GetCurrentPackageFullName_f, "kernel32", "GetCurrentPackageFullName");
+    if (GetCurrentPackageFullName_f != NULL) return GetCurrentPackageFullName_f(length, buffer);
+
     if (length != NULL) *length = 0;
     (void)buffer;
     return (long)APPMODEL_ERROR_NO_PACKAGE;
@@ -492,6 +558,11 @@ __declspec(dllexport) long WINAPI GetCurrentPackageFullName(unsigned long *lengt
 
 __declspec(dllexport) long WINAPI GetPackageFamilyName(HANDLE process, unsigned long *length, WCHAR *buffer)
 {
+    typedef long (WINAPI *GetPackageFamilyName_t)(HANDLE process, unsigned long *length, WCHAR *buffer);
+    static GetPackageFamilyName_t GetPackageFamilyName_f = NULL;
+    GetPackageFamilyName_f = KIM_REAL(GetPackageFamilyName_f, "kernel32", "GetPackageFamilyName");
+    if (GetPackageFamilyName_f != NULL) return GetPackageFamilyName_f(process, length, buffer);
+
     (void)process;
     if (length != NULL) *length = 0;
     (void)buffer;
@@ -500,6 +571,11 @@ __declspec(dllexport) long WINAPI GetPackageFamilyName(HANDLE process, unsigned 
 
 __declspec(dllexport) long WINAPI GetPackagePathByFullName(const WCHAR *fullName, unsigned long *length, WCHAR *buffer)
 {
+    typedef long (WINAPI *GetPackagePathByFullName_t)(const WCHAR *fullName, unsigned long *length, WCHAR *buffer);
+    static GetPackagePathByFullName_t GetPackagePathByFullName_f = NULL;
+    GetPackagePathByFullName_f = KIM_REAL(GetPackagePathByFullName_f, "kernel32", "GetPackagePathByFullName");
+    if (GetPackagePathByFullName_f != NULL) return GetPackagePathByFullName_f(fullName, length, buffer);
+
     (void)fullName;
     if (length != NULL) *length = 0;
     (void)buffer;
@@ -508,6 +584,11 @@ __declspec(dllexport) long WINAPI GetPackagePathByFullName(const WCHAR *fullName
 
 __declspec(dllexport) long WINAPI GetPackagesByPackageFamily(const WCHAR *familyName, unsigned long *count, WCHAR **names)
 {
+    typedef long (WINAPI *GetPackagesByPackageFamily_t)(const WCHAR *familyName, unsigned long *count, WCHAR **names);
+    static GetPackagesByPackageFamily_t GetPackagesByPackageFamily_f = NULL;
+    GetPackagesByPackageFamily_f = KIM_REAL(GetPackagesByPackageFamily_f, "kernel32", "GetPackagesByPackageFamily");
+    if (GetPackagesByPackageFamily_f != NULL) return GetPackagesByPackageFamily_f(familyName, count, names);
+
     (void)familyName;
     if (count != NULL) *count = 0;
     (void)names;
@@ -528,6 +609,11 @@ typedef NTSTATUS(WINAPI *nt_query_information_thread_t)(HANDLE, int, void *, ULO
 
 __declspec(dllexport) BOOL WINAPI GetCurrentThreadStackLimits(PULONGLONG lowLimit, PULONGLONG highLimit)
 {
+    typedef BOOL (WINAPI *GetCurrentThreadStackLimits_t)(PULONGLONG lowLimit, PULONGLONG highLimit);
+    static GetCurrentThreadStackLimits_t GetCurrentThreadStackLimits_f = NULL;
+    GetCurrentThreadStackLimits_f = KIM_REAL(GetCurrentThreadStackLimits_f, "kernel32", "GetCurrentThreadStackLimits");
+    if (GetCurrentThreadStackLimits_f != NULL) return GetCurrentThreadStackLimits_f(lowLimit, highLimit);
+
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     nt_query_information_thread_t query;
     kim_thread_basic_information info;
@@ -565,16 +651,31 @@ __declspec(dllexport) BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData)
 
 __declspec(dllexport) BOOLEAN WINAPI RtlWaitOnAddress(volatile void *address, PVOID compareAddress, SIZE_T sizeOfCompareAddress, DWORD dwMilliseconds)
 {
+    typedef BOOLEAN (WINAPI *RtlWaitOnAddress_t)(volatile void *address, PVOID compareAddress, SIZE_T sizeOfCompareAddress, DWORD dwMilliseconds);
+    static RtlWaitOnAddress_t RtlWaitOnAddress_f = NULL;
+    RtlWaitOnAddress_f = KIM_REAL(RtlWaitOnAddress_f, "ntdll", "RtlWaitOnAddress");
+    if (RtlWaitOnAddress_f != NULL) return RtlWaitOnAddress_f(address, compareAddress, sizeOfCompareAddress, dwMilliseconds);
+
     return WaitOnAddress(address, compareAddress, sizeOfCompareAddress, dwMilliseconds) ? TRUE : FALSE;
 }
 
 __declspec(dllexport) void WINAPI RtlWakeAddressSingle(PVOID address)
 {
+    typedef void (WINAPI *RtlWakeAddressSingle_t)(PVOID address);
+    static RtlWakeAddressSingle_t RtlWakeAddressSingle_f = NULL;
+    RtlWakeAddressSingle_f = KIM_REAL(RtlWakeAddressSingle_f, "ntdll", "RtlWakeAddressSingle");
+    if (RtlWakeAddressSingle_f != NULL) { RtlWakeAddressSingle_f(address); return; }
+
     WakeByAddressSingle(address);
 }
 
 __declspec(dllexport) void WINAPI RtlWakeAddressAll(PVOID address)
 {
+    typedef void (WINAPI *RtlWakeAddressAll_t)(PVOID address);
+    static RtlWakeAddressAll_t RtlWakeAddressAll_f = NULL;
+    RtlWakeAddressAll_f = KIM_REAL(RtlWakeAddressAll_f, "ntdll", "RtlWakeAddressAll");
+    if (RtlWakeAddressAll_f != NULL) { RtlWakeAddressAll_f(address); return; }
+
     WakeByAddressAll(address);
 }
 

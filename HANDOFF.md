@@ -485,3 +485,36 @@ app with a forward-only kernel32: ALIVE → 主程序正常启动并打出自己
 3. 让 `tools/kit/smoke.mjs` 默认带 `KIMI_KIT_EMULATE_ONLY=1`（现在只有手工跑时才设）。
 4. 修好后：完整 `build package` 复跑门禁 → 删 `config/win7-known-open.json` 的 3 条 → 更新 verdict/CHANGELOG →
    `gh release upload` 换资产 → 提交信息带 `[build-app]` 让 CI 独立复跑打包 → 真机复测（判据 2/3）。
+
+## 1n. 节点 2026-12-22 02:1x：**主程序在完整 Win7 流水线下启动了**（构建主机），根因是 kit 实现遮蔽系统 API
+
+把「系统有就用系统的」规则机械地应用到其余实现（`.cache/patch-kit-defer-all.mjs`）：新增 20 个
+（`QueryInterruptTimePrecise`、`WaitOnAddress/WakeByAddress*`、`CompareObjectHandles`、`GetOverlappedResultEx`、
+`CreateFile2`、`Set/GetThreadDescription`、`Create/Resize/ClosePseudoConsole`、包身份 4 个、`GetCurrentThreadStackLimits`、
+`RtlWaitOnAddress/RtlWakeAddressSingle/RtlWakeAddressAll`），连同 §1m 的 8 个共 **28 个**导出改为先 `kim_system()` 解析系统导出。
+辅助块移到文件顶部（否则早期函数用不到宏）。
+
+验证（都在构建主机，工具即判据）：
+```
+$ node tools/cli.mjs win7 runcheck --dir work/apps/desktop/dist-app/win-unpacked
+PASS  resources/windows-bash/usr/bin/bash.exe: exit 0 — RUNCHECK_OK
+PASS  KimiCodeCommunity.exe: alive after 11999ms (killed) — …INFO [launch] version=1.7.1 …
+win7-runcheck: 2/2 image(s) load and run
+```
+同一棵树 `win7 graph --known-open false`：app 链 **0 unresolved**；`kit smoke` 现在跑**两种模式**
+（`KIMI_KIT_EMULATE_ONLY=1` 测我们自己的实现；默认测「延迟到系统」这条路），都 exit=0。
+`make check` 7/7、`node --test` 14/14。
+
+结论：真机上那次 `0xC0000005` 与 §1k 的 `0x80000003` 同源 —— 描述符改归属后，Win11 上也由我们的实现回答，
+而某些实现的行为与系统不一致（现在不再可能）。这条修完，判据 (3) 的「崩溃点定位 + 修复」在构建主机侧已经闭环，
+剩下的只是真机复测确认。
+
+待做（下一轮）：
+1. 完整 `build package`（带 `KIMI_WIN7_ELECTRON_DIST`，见 §1j）复跑全部门禁 → 新安装包。
+2. 删 `config/win7-known-open.json` 的 3 条（已无必要，§1j/§1n 都有证据）。
+3. `reports/manual/win7-verdict.md` + `CHANGELOG.md` + README 更新为「构建主机 2/2 通过」并保留真机待测的明确边界；
+   `gh release upload v0.1.0 dist/…-win-x64.exe --clobber`（**不带代理**），`release prepare` 刷新正文；
+   提交信息带 `[build-app]` 触发 CI 的完整打包 job 独立复跑。
+4. 真机（开机后）：`make win7-hostprobe` → 判据 (2)(3)。
+注意：`.cache/app-backup.exe` 是 §1l/§1n 实验用的主程序备份（已改归属），当前 `win-unpacked` 里的 exe/kit
+是实验后的状态 —— 正式结论要用第 1 步重新生成的包。

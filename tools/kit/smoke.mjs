@@ -17,7 +17,12 @@ export async function run() {
   if (!compiler) fail('no C compiler on PATH (set KIMI_KIT_CC)');
   const build = spawnSync(compiler, ['-O1', '-static', path.join(COMPAT_DIR, 'tests', 'kit-smoke.c'), '-o', exe], { stdio: 'inherit' });
   if (build.status !== 0) fail(`kit-smoke build failed (exit ${build.status})`);
+  // Two runs, because the DLL now answers two different ways. Forced emulation measures our own code
+  // (what Windows 7 will get); the default run measures the deferral to the system export, which must
+  // not break on a host that has the real API. On Windows 7 both paths are the same path.
+  const forced = spawnSync(exe, [outDir], { stdio: 'inherit', env: { ...process.env, KIMI_KIT_EMULATE_ONLY: '1' } });
+  log(`kit-smoke (emulation) exit=${forced.status}`);
   const run_ = spawnSync(exe, [outDir], { stdio: 'inherit' });
-  log(`kit-smoke exit=${run_.status}`);
-  return { ok: run_.status === 0 };
+  log(`kit-smoke (as shipped) exit=${run_.status}`);
+  return { ok: forced.status === 0 && run_.status === 0 };
 }

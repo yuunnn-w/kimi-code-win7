@@ -125,3 +125,11 @@ GitHub release-asset 主机不通）跑完并 **exit=0**。产物：
 
 这一版还去掉了「从官方渠道自动更新 ⇒ 会把社区版换成官方版」的行为（`00-edition/0004`）。
 仍未观察：真机 Windows 7 上 bash 与应用的实际运行，以及自动更新在真机上确实不再发生。
+
+## 复现 2026-12-22 02:5x（含 `20-build/0006`：包里不再有商业更新渠道）
+
+同一条流水线再一次 exit=0：两条 `win7 graph` 链 0 unresolved、`win7 runcheck` 2/2（主程序 alive + `[launch]` 日志；
+bash 从中性目录执行命令）。新增的直接证据：`work/apps/desktop/dist-app/win-unpacked/resources/app-update.yml`
+**不存在**（前一次尝试把它留在包里，因为对象字面量里后面的 `publish:` 键覆盖了前面的 spread —— 构建全绿但产物不对，
+只有检查产物才会发现；补丁说明记了这个坑）。全仓 grep 确认除 electron-updater 自己外没有代码读这个文件。
+真机仍未复测（目标机关机）。

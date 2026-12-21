@@ -690,3 +690,9 @@ electron-builder …` —— electron-builder 在 CI 环境里**隐式尝试发�
 正在重跑验证：task（后台）日志 `.cache/pkg18.log`；判据：exit=0、门禁全绿、**且**
 `ls work/apps/desktop/dist-app/win-unpacked/resources/app-update.yml` 不存在。
 之后：`release upload --version 0.1.0` 换资产 + `release prepare`/`gh release edit` 刷新正文。
+
+## 1z. 节点 2026-12-22 03:0x：0006 验证通过，正在换资产
+
+pkg18：exit=0，两条 `win7 graph` 0 unresolved，`win7 runcheck` 2/2，且 `resources/app-update.yml` 已不存在（验证了 0006 生效）。
+verdict 追加了这节（含「构建全绿但产物不对」的教训）。新包已复制到 `dist/`，`release upload` 正在替换资产（task `bash-uzqhtsjy`，日志 `.cache/upload5.log`）。
+下一步只剩：(a) 资产确认后 `release prepare` + `gh release edit` 刷新正文；(b) CI run `50867832775` 的 `app` job 结论（若仍失败，0006 已消掉隐式发布这一路，需要用新提交再触发 `[build-app]`）；(c) 真机 (2)(3)。

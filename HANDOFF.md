@@ -402,3 +402,32 @@ electron-builder 会无声停在 “unpacking default Electron distribution”�
   而仓库的 `build package` 走 `dist-app/`：两边路径不同，别把门禁指错目录。
 - 判据 (1) 的「图」这条在两条链上都已 0 unresolved（且前转目标也被验到）；判据 (2) 的真机 shell 仍待开机；
   判据 (3) 现在**在构建主机上就有了可复现的应用失败**，比等真机更快。修好它之前，release 正文不能声称应用可用。
+
+## 1k. 节点 2026-12-22 01:5x：流水线二分完成 —— 坏在 shimimports 那一步（构建主机上可复现）
+
+在 `.cache/bisect`（= 纯净上游打包产物 `work/apps/desktop/dist/win-unpacked` 的副本，vanilla 基线 **能活**，
+还会打印自己的 `[launch]` 日志）上按流水线顺序逐步加，每步之后跑 `win7 runcheck`：
+
+| 累加步骤 | runcheck |
+| --- | --- |
+| vanilla（fuses/签名/改名都做了，未做任何 Win7 处理） | **PASS** |
+| + `subsystem`（16 个下限降到 6.1） | **PASS** |
+| + `relink`（3 处原位改名） | **PASS** |
+| + `shimimports`（17 个导入改归属、488 条转发） | **FAIL**：立即退出 `0x80000003`（STATUS_BREAKPOINT），在任何日志之前 |
+
+同一时刻的反例：把**同样的改归属**应用到未 fused/未签名的 pristine `electron.exe` 上 → **能活**。
+所以触发条件是「改归属 × 打包后的主程序」，不是改归属单独致命。
+
+**下一步（已定的最小判定实验）**：造一个**只转发、不实现**的测试 kit（把主程序 kernel32 描述符里全部 411 个名字
+都 `name=kernel32.name` 转发；在 Win11 上这与系统行为等价），再跑同一条 runcheck 探针：
+- 若 PASS ⇒ 坏的是我们那 13 个**实现**在 Win11 上不等价（例如 `GetProcessMitigationPolicy` 返回 FALSE+NOT_SUPPORTED、
+  `SetDefaultDllDirectories` 空操作 TRUE）。修法明确且通用：**每个 kit 实现先运行时解析系统导出**
+  （`GetProcAddress(kernel32, name)`，存在就调用它），只有 OS 上没有时才用自己的实现 —— 这样新系统上行为不变，
+  Win7 上才降级。
+- 若仍 FAIL ⇒ 与 Electron 启动期对**自己导入表**的处理有关（Chromium 有按模块名遍历 IAT 的补丁/检测代码），
+  那时改归属对主程序就是不可用的机制，主程序要走 ADR-0004 的第 2 档（重编译关键二进制/源码路线），
+  而 shell 的改归属保留（那条链已被 §1h/§1j 证明可用）。
+
+**判据状态**：(1) 图/表：两条链 0 unresolved（含前转目标），`depends` 258 个 0 failing ✓（已在 §1j 的新包上验证）。
+(2) 真机 shell：待开机。 (3) 应用：现在**在构建主机上就有可复现失败**，比等真机快；上表就是定位过程，未修完之前
+release 正文与 README 不得声称应用可用（当前文档已按此写）。 (4) `make check` 7/7、`node --test` 14/14、CI `series` 绿。

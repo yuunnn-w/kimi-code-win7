@@ -17,14 +17,20 @@ import { DIST_DIR } from '../lib/paths.mjs';
 /** newest dist artifact matching this version, whatever upstream version it was built against */
 function newestArtifact(version) {
   const pattern = new RegExp(`^kimi-code-win7-${version.replace(/\./g, '\\.')}\\+upstream-.*-win-x64\\.exe$`);
-  let files = [];
-  try {
-    files = readdirSync(DIST_DIR).filter((f) => pattern.test(f));
-  } catch {
-    return null;
+  // Two places, in the order `release prepare` already looks: the copied-out artifact under dist/,
+  // and the one electron-builder just wrote. CI has only the second — a publish step that looked in
+  // dist/ alone reports "no artifact" on a runner that built the thing three steps earlier.
+  const searchDirs = [DIST_DIR, resolveRepo('work', 'apps', 'desktop', 'dist-app')];
+  const found = [];
+  for (const dir of searchDirs) {
+    try {
+      for (const f of readdirSync(dir)) if (pattern.test(f)) found.push(path.join(dir, f));
+    } catch {
+      /* that place does not exist here */
+    }
   }
-  files.sort((a, b) => statSync(path.join(DIST_DIR, b)).mtimeMs - statSync(path.join(DIST_DIR, a)).mtimeMs);
-  return files.length ? path.join(DIST_DIR, files[0]) : null;
+  found.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  return found[0] ?? null;
 }
 
 /** owner/name from the origin remote - the release we publish to is the one this checkout pushes to. */

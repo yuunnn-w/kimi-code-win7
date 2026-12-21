@@ -613,3 +613,28 @@ verdict 已追加这节。新包已复制到 `dist/`，`release upload`（task `
 旧资产不含 00-edition/0004，所以这一步是判据 (4) 的必要条件。上传成功后：`release prepare` + `gh release edit`
 （正文/标题都来自生成物）。CI：run `50867832775` 的 `series` success，`app` 当时 in_progress（含新门禁，
 若在 runner 上不稳定按 §1s 的办法修探针而不是放宽门禁）。
+
+## 1u. 节点 2026-12-22 02:4x：CI 的 `app` job 失败（原因待定，已请求重跑）
+
+run `50867832775`：`series` success；**`app` job 在 `build dist` 失败**。日志到最后一行没有错误文本：
+
+```
+• packaging  platform=win32 arch=x64 electron=45.1.0 appOutDir=dist-app\win-unpacked
+• downloaded label=electron progress=100%
+• downloaded electron zip extracted successfully
+• searching for node modules  pm=npm searchDir=...work\apps\desktop      ← 到这里结束
+```
+
+线索：更早一行是 `• Implicit publishing triggered by CI detection. This behavior will be disabled in
+electron-builder …` —— electron-builder 在 CI 环境里**隐式尝试发布**（发布需要 `GH_TOKEN`/`GITHUB_TOKEN`
+与仓库权限）。本地跑同一条 `build package` 是 exit=0（§1t），所以差异来自 CI 环境（隐式发布、或 runner
+把进程终止）。已 `gh run rerun 50867832775 --failed`。
+
+下一步（按结果二选一，不要放宽门禁）：
+- 若重跑同样停在同一处：显式关掉隐式发布 —— 在 `config/build.json` 的 dist 步骤里带上
+  `-c publish=null` 之类的**数据**（或在 workflow 里取消 CI 触发发布），发布动作只由本仓库的
+  `release upload` 做（它自己核对 size/state）。这条也解释了为什么本地/CI 都必须用同一个工具路径。
+- 若是偶发（网络/runner）：记录一次成功复跑，判据 (4) 的 CI 半边才算完成。
+
+另外：`release upload`（task `bash-yoojqnfb`）已删除旧资产、正在上传新包（148,632,991 字节）；
+在它确认之前 **release 上没有资产** —— 不要把此刻当成「已发布」。

@@ -43,11 +43,22 @@ KimiCodeCommunity.exe --enable-logging --user-data-dir=…   → app_exit=3（�
 
 在真机（有桌面会话）上，用**已安装的发布产物**作为运行时，指向一个最小应用：
 
+```
+D:\Code\kimi-code-win7\mini\package.json   {"name":"mini","main":"m.js"}
+D:\Code\kimi-code-win7\mini\m.js           写一个 proved.txt，内容是 process.versions.electron
 
+KimiCodeCommunity.exe <该目录>   →   mini_exit=3，proved.txt 不存在
+```
 
-⇒ 失败发生在我们的应用代码之前，且与入口无关：**任何** Electron 应用用这个产物在这台 Win7 上都是 exit 3。这把判据 (3) 的问题定位到运行时/启动层。
+⇒ 失败发生在我们的应用代码之前，也与入口无关：这个产物在这台 Win7 上跑**任何** Electron 应用都是 exit 3。
+判据 (3) 的问题因此落在运行时/启动层，不是我们的 main 进程代码。
 
-**对照实验无效，必须说明**：我随后只把上游  单个文件拷到真机跑同一mini 应用，得到同样的 3 —— 但那次缺少 、、快照与 DLL，所以它**不能**用来判断「是不是 Electron 45 本身不支持 Win7」。要做这条对照，需要完整分发（我的两次打包传输在真机解包都失败： 与  都是 exit 3 —— 顺带说明：这两个 msys 工具在真机上被绝对路径调用时也有问题，值得单独查，因为产品也会用它们）。
+**对照实验无效，必须写清**：随后我只把上游 `electron.exe` 单个文件拷到真机跑同一个 mini 应用，也得到 3 ——
+但那次缺少 `icudtl.dat`、`*.pak`、快照 blob 与随包 DLL，所以它**不能**用来判断「是不是 Electron 45 本身不支持 Win7」。
+完整的对照需要把整个 distribution 传到真机；我两次尝试都在真机解包失败（`tar -xzf` 与 `unzip -o` 都是 exit 3）。
+这两条 msys 工具在真机被绝对路径调用时为何失败，值得单独查 —— 产品的 shell 工具会用到它们，
+所以这可能不是「实验脚手架」问题而是真实能力问题（先不结论，待测）。
+
 ## 还缺的证据
 
 按产品路径的 `[gui]` 取证（正常启动 + 独立 `--user-data-dir` + `--enable-logging` + WER LocalDumps）目前

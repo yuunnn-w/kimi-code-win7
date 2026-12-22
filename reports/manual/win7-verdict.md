@@ -503,3 +503,18 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 ### 关键更正：产品路径与 node 模式是**两种不同**的失败
 真机现在有可交互桌面（`console azusa Active` + `explorer.exe` 在运行）。前台直接启动发布产物：`app_exit=3`，加 `--no-sandbox` 仍是 3；没有任何日志、没有引擎主目录、没有输出、也没有 WER dump。
 ⇒ 判据 (3) 要解释的是「**在日志初始化之前静默退出 3**」；我之前追踪的 `0x80000003` int3（ProcessPrng 查找失败）只出现在 `ELECTRON_RUN_AS_NODE` 求值路径里，两者不是一回事。ADR-0008 已按这条更正改写。
+
+
+### 新的待查项（可能是产品能力问题，而不是实验脚手架）
+
+真机上按产品使用 shell 的方式调用工具（`bash -lc "... tar -czf ... && tar -xzf ... && unzip -o ..."`）：
+**没有任何输出，`bash.exe` 返回 3**。同一条通道此前跑 `echo SHELL_OK; uname -srm` 与单独的 `tar --version` 都正常
+（`[shell]` 步骤里 7 个工具都是 ok）。
+
+两种可能，都需要单独验证，现在不下结论：
+
+1. `&&` 组合与重定向在 cmd → bash 的引号层里被破坏（我的调用方式问题）。
+2. `tar` 的 gzip 路径或 `unzip` 在 Win7 上确实不可用（产品能力问题，会影响判据 (2) 里「文件/shell 工具可用」的完整含义）。
+
+判别方法（下一步）：把同样的命令写进一个 `.sh` 文件推到真机，用 `bash script.sh` 跑，绕开 cmd 的引号层；
+再单独跑 `gzip --version` 与 `tar -czf`（不组合）看是否成功。做完才知道 (2) 是否完整。

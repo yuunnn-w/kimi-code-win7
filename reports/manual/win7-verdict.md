@@ -38,6 +38,15 @@
 - **真机本轮全部结果**（安装包 sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）：默认安装到 `C:\Program Files\KimiCodeCommunity`、PowerShell `7.2.24` 就位、系统 `2.0` 未变；shell `SHELL_OK`/`ALL_HELPER_TOOLS_OK`、kit-smoke、`TERM_OK`/`NATIVE_OK 3/8` 全过（`win7-hostprobe-2026-12-22T16-14-20Z.md`）；`os.hostname()` 与文件往返通过；GUI 默认启动到 **`ui-ready at=+3255ms`**、主窗口 `Kimi Code` 可见最大化、官方主日志 0 字节变化。完整记录见 `win7-installer-ps72-permachine-verification.md`。
 - **体积与边界说明**：因内嵌约 105.9 MB 的 PowerShell MSI，安装包大小为 **253,368,228 字节**（约 241.6 MiB）。在仅 WMF 2.0 的 Win7 上，`pwsh` 内的 `Get-CimInstance` 实测仍不可用（且 PS7 已移除 `Get-WmiObject`），故主进程后台进程状态查询保留系统 `powershell.exe` 的 `Get-WmiObject` 兼容回退；用户交互终端默认使用 PowerShell 7.2。
 - **升级提示**：若之前装过按用户（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）的旧社区版，请先卸载该旧按用户版本，避免与新的按机器安装目录并存。
+### 线上 `v0.1.0` 当前实际资产复核（管理员默认安装 + PowerShell 7.2.24，CI 构建发布，已通过）
+
+- CI run **`51109220877`**（commit `8c76493`）的 `series` 与 `app` job 均为 **`success`**，由 CI `release upload` 发布到 `v0.1.0`（asset `updated_at` `2026-12-22T16:37:47Z`）。`v0.1.0` 当前**唯一** Windows 安装包资产为 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`。
+- 从 GitHub 下载这份线上安装包实测：大小 **`255960858` 字节**（约 244.1 MiB）、sha256 **`0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`**，与 GitHub API 的 `size` 与 `digest`（`sha256:0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`）**完全一致**。
+- **把这份下载回来的线上安装包本身**传到 Win7（先卸载测试环境旧社区版、保持无 VxKex 的 `PRECONDITIONS_OK`，测试后零手工替换）默认安装并复测：
+  - 默认安装（不带任何跳过开关）：`installer_exit=0`，安装到 **`C:\Program Files\KimiCodeCommunity\`**（按机器管理员路径）；PowerShell 7.2 自动就位 **`PW72_VERSION=7.2.24`** 且可执行；系统自带 PowerShell **`SYSTEM_POWERSHELL_VERSION=2.0` 未改动**；shell（`SHELL_OK`/`ALL_HELPER_TOOLS_OK`）、kit-smoke（`kit_smoke_exit=0`）、terminal（`TERM_OK`/`NATIVE_OK 6/12`）全部通过（原始报告 ``reports/manual/win7-hostprobe-2026-12-22T16-42-25Z.md``）。
+  - 普通权限（非 `/rl highest`）计划任务默认参数启动 GUI（仅 `--enable-logging`）45 秒后：**7 个社区进程在 Session 1 存活**，主窗口 **`hwnd=1180078`、`vis=1`、标题 `Kimi Code`、最大化可见**；主日志含 `win7-compat` 降级开关生效、内嵌 server `listening`/`connected` 并到达 **`ui-ready at=+1803ms`**；已装 exe sha256 实测 `4d94fedf06fe0b9c35f3f643e3cd25810bbb028292588857d0158f7d7f1586e2`（零手工替换）；官方主日志保持 **732,806 字节**零变化。
+- 因此线上 `v0.1.0` 上当前实际安装包与本段「管理员默认安装、默认勾选 PowerShell 7.2.24 选项、不碰系统 2.0、卸载不卸 PowerShell 7、Win7 运行到 `ui-ready`」的全部声明一一对应且均已实测验证。
+
 ## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 
 ## 历史记录（pin `1.8.0-canary.20261221034113-9d2c7ea` 的干净包与线上资产复核，2026-12-22 19:4x–20:07）：干净安装包在裸 Windows 7 SP1 x64 上端到端跑通（无 VxKex、零手工替换）

@@ -1779,3 +1779,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 ### PS 7.2.24 选项与 per-machine 真机验证已完成，准备 push 发布（2026-12-23 00:2x）
 - 最新本地包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（253,368,228 字节，sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）build dist exit=0。真机完整验证全过：默认装到 `C:\Program Files\KimiCodeCommunity`、自动装 `PowerShell 7.2.24`（`PWRSH_VERSION` 实测）、系统 PS 仍为 `2.0`、卸载约 2 秒完成且不卸 PS7、已有 PS7 重装走跳过分支秒装、GUI 到 `ui-ready at=+3255ms` 且主窗口可见最大化、官方日志 0 变化。新增 `10-win7/0003`（16 个补丁）修复上游卸载电源锁在 PS 2.0 下卡 185 秒缺陷并隔离状态目录。
 - 下一步：commit（带 `[build-app]`）push → CI `series`+`app` 全绿（CI 上传同名资产自动替换 `v0.1.0` 的 `.exe`）→ 下载线上新资产核对 `digest` 并在 Win7 做线上资产复核（默认安装、PS72、shell/kit/terminal、GUI）→ 更新 `win7-verdict.md` 当前结论末尾线上资产复核段 → `node tools/cli.mjs release prepare` + `gh release edit v0.1.0 --notes-file dist/release-notes.md`（标题 pin 未变不用改）→ 最后文档小 commit（不带 `[build-app]`）push 确认 `series` 绿 → 清理目标机测试计划任务（`kimi-win7-probe`、`kimi-win7-enum`、`kimi-win7-un`、`kimi-win7-final`、`kimi-win7-reset`、`kimi-win7-ur`）和 `kprobes` 里测试脚本垃圾（**保留已装好的社区版和 PowerShell 7.2.24**，保留 `probe.cmd`/`kit`/`installer.exe` 或按干净情况），向用户汇报。
+
+### 本任务已全部完成（2026-12-23 00:46 本地）
+- CI run `51109220877`（commit `8c76493`，per-machine + PowerShell 7.2.24 选项）`series` 与 `app` 均 `success`。
+- 线上 `v0.1.0` 唯一安装包：`size=255960858`，`sha256=0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`。这份线上安装包本身已下载核对 `digest` 并在 Win7 真机复核全过（默认装到 `C:\Program Files\KimiCodeCommunity`、`PW72_VERSION=7.2.24`、系统 `2.0` 未变、shell/kit/terminal 全过 `NATIVE_OK 6/12`、普通权限 GUI 到 `ui-ready at=+1803ms` 主窗口可见最大化，报告 `win7-hostprobe-2026-12-22T16-42-25Z.md`）。线上标题（带上游版本号）与正文（`release prepare` 只含当前结论段）已更新核对一致。
+- 目标机已清理全部测试计划任务（8 个均 ABSENT）和测试脚本临时文件，保留已装好的社区版与 PowerShell 7.2.24 供用户直接使用，官方目录和 `dumps` 未动，本地 CronList 为 0。
+- 最后一步：commit（`win7-verdict.md`、线上 A 组报告 `16-42-25Z`、本 HANDOFF，**不带 `[build-app]`**）push，确认该 push 的 `series` success 后向用户做最终汇报（无需 UpdateGoal，原 goal 已完成，本轮是用户新增需求）。

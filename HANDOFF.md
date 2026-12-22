@@ -1246,3 +1246,48 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   2) 进不去就 F8 → **带命令提示符的安全模式**，同样两条命令。
   3) 还不行就 F8 → 修复计算机 → **系统还原**到今天之前，或用启动 U 盘在 WinPE 里改这两个文件。
 - 规则（写进 ADR-0008 的风险栏）：**不要为了取证去改系统级文件**——它同时违反了产品原则（不要求系统级前置条件），又会让测试机依赖同一个子系统的健康来还原。要做同名代理实验，必须在我们产物 + 应用目录里做（配静态导入），或者用可完全丢弃的副本机器。
+
+
+## 1bx. 节点 12:4x：真机不可达 + 压缩前的完整交接（下一件事：做 PE 启动盘）
+
+### 真机当前状态（重要）
+
+- `192.168.0.107`：ping 一度通、随后 **ping/22/445/3389 都不可达**；用户报告「桌面加载不出来」，安全模式也只有光标。
+- 原因高度指向我的实验：我把 `C:\Windows\System32\bcryptprimitives.dll`（原始 **298,288** 字节）改名为
+  `bcryptprimitives_orig.dll`，换上我的代理（**39,770** 字节，6 个原导出用前转指向改名后的原件）。
+  登录/图形链早期要用 `bcryptprimitives`，前转在启动早期不一定能解析 ⇒ 登录链断掉。
+  **我至今没能还原这个文件**（没有可交互会话、也没有可写的远程通道）。这是当前最高优先级。
+- 我已经在 32GB U 盘上放了修复材料：
+  `U:\FIX-BACKUP\win7-bcryptprimitives.dll`（真正的原文件，298,288 字节）、
+  `U:\FIX-BACKUP\pe-repair.cmd`（幂等修复脚本：优先用盘上的 `_orig`，否则用 U 盘这份；结果写 `U:\PE-REPAIR-RESULT.log`）、
+  `U:\FIX-BACKUP\README.txt`（手工两条命令的说明）。
+
+### PE 制作：这台工作站的工具链缺件（已试过，别再重复踩）
+
+- ADK 里有 `Windows Preinstallation Environment\amd64\en-us\winpe.wim`，但 `copype.cmd amd64 <dir>` 报
+  `ERROR: The following processor architecture was not found: amd64. / Failed!`（32 位与 64 位 PowerShell 都试过；
+  也把 `Deployment Tools\amd64\DISM`、`Oscdimg` 加进 PATH 也试过）⇒ 本机 ADK 的 WinPE 组件不完整。
+- 可选组件里**没有 WinPE-WiFi** 包（只有 Dot3Svc/RNDIS/PPPoE 等）⇒ 用户已同意：**PE 不做 Wi-Fi**，也不需要 sshd。
+
+### 压缩后要做的这件事（用户明确指定）
+
+做一个可启动的 PE U 盘：**启动后自动执行修复脚本并把日志写到 U 盘**。可行路径按代价从低到高：
+
+1. 补装 ADK 的 “Windows Preinstallation Environment” 组件（需下载），然后 `copype` → 挂 boot.wim →
+   写入 `Windows\System32\startnet.cmd`（内容：`wpeinit` 之后 `call X:\sources\recovery\pe-repair.cmd`）→
+   `MakeWinPEMedia /UFD ... U:`。注意 MakeWinPEMedia 会**格式化 U 盘**：先把它上面的 `FIX-BACKUP` 备份到本机，
+   做完再放回去（U 盘要在 PE 里能被识别为日志目标）。
+2. 若组件仍装不上：用本机 `C:\Windows\System32\Recovery\Winre.wim` 作为 PE 底（WinRE 自带网络与 cmd/PowerShell），
+   手工做启动盘：U 盘 MBR + 活动主分区 FAT32，拷 `bootmgr`、`\Boot\BCD`、`\Boot\boot.sdi`，把 `Winre.wim` 放成
+   `\sources\boot.wim`，并用 `bcdedit /store` 建立 ramdisk 启动项；再把 `pe-repair.cmd` 塞进 wim（dism 挂载）或放在 U 盘上由 startnet 调用。
+3. 兜底：如果 PE 做不出来，就用任何已有的 WinPE/安装介质，进「命令提示符」执行 `U:\FIX-BACKUP\pe-repair.cmd`——
+   修复效果相同，只是不是自动的。
+
+### 其余判据状态（不变）
+
+- (1) 成立；(4) 的本地与 CI 部分成立（三条 CI 全绿；发布资产 = 修正后的构建）；(5) 文档只写实测。
+- (2) 的 shell 部分已在真机成立；终端部分与 (3) 需要这台机器可用。
+- 已定位（源码级）：Chromium `base/rand_util_win.cc` 里 `CHECK(process_prng_fn)`，`ProcessPrng` 是 Win8+ API；
+  我提出的自有修法（应用目录代理 + 在 exe 里新增对 `bcryptprimitives.dll!ProcessPrng` 的静态导入）**尚未实现与验证**。
+- 已确立的规则：真机实验**不要改系统级文件**；每个能力步骤前先 `call :pre`；一次只跑一个探测并确认无残留进程；
+  退出码要区分「shell 找不到路径」与「进程状态码」。

@@ -4,7 +4,7 @@
 
 当前 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`），上游当时最新桌面 canary release，**Electron 仍 `45.1.0`、Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)`**（未在任何版本上妥协降级）。
 
-本地干净 `build dist`（与 CI `app` job 完全同一配方）一次跑通（exit=0）的安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（148,636,126 字节，sha256 `b5194c06df1d5c7420b4f6654ec38565fdb178cd9521993b162fd96427cfba23`）已在 `192.168.0.107`（Win7 SP1 `6.1.7601`）完成零手工替换真机验证（已装 exe sha256 `63feb5eb311f0f2fbbcd8183daf53d3f3b8f46a2fe615fb66c01b1b121f57706` == `win-unpacked` 内同名字节）。线上 `v0.1.0` 当前实际资产请以 GitHub API `size`/`digest` 为准（CI `app` job 发布同 commit 构建的安装包后，线上资产复核结果另行附入本段）。
+本地干净 `build dist`（与 CI `app` job 完全同一配方）一次跑通（exit=0）的安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（148,636,126 字节，sha256 `b5194c06df1d5c7420b4f6654ec38565fdb178cd9521993b162fd96427cfba23`）已在 `192.168.0.107`（Win7 SP1 `6.1.7601`）完成零手工替换真机验证（已装 exe sha256 `63feb5eb311f0f2fbbcd8183daf53d3f3b8f46a2fe615fb66c01b1b121f57706` == `win-unpacked` 内同名字节）。线上 `v0.1.0` 当前挂载的实际资产（CI 构建的同 pin 安装包）已下载复核并在 Win7 实测通过，见本段末尾「线上 `v0.1.0` 当前实际资产复核」。
 
 1. **导入链与打包门禁（构建机全过）**：`win7 graph`（含 delay-load 与 forwarder）对 `KimiCodeCommunity.exe` 与内置 `resources/windows-bash/usr/bin/bash.exe` 均 **0 unresolved**；`win7 imports` 0 未覆盖、0 UCRT；`win7 depends` **254 个二进制 0 failing**；`package-check` **668/668**（构建目录与 `install-check` 装出的树各 668 项）；`win7 runcheck` **5/5**；`edition check-bundle` **5/5 触发**（含新 L1 别名 `useDesktopAnnouncement`）。
 2. **内置 shell、终端与文件工具（真机全过，`PRECONDITIONS_OK` 无 VxKex）**：
@@ -19,7 +19,7 @@
 4. **社区版与官方 desktop 完全分离**：
    - 社区只写 `~/.kimi-code-community`（日志/崩溃目录）与 `%APPDATA%\KimiCodeCommunity`（userData），AppUserModelID `dev.kimi-code-win7.community`；
    - 本 pin 测试前后官方主日志均为 **732,806 字节**（0 行追加、无社区 PID 泄漏）；
-   - 注：本 pin 测试时官方 GUI 进程未在运行——官方主日志显示它于 20:19:18（本测试前 23 分钟）正常 `quitting`（`C:\Program Files\Kimi Code` 文件未改动），并非测试所终止。与运行中官方实例（7 个进程）同时共存且零干扰的实测已在 pin `9d2c7ea` 的干净包和线上 CI 资产上做过（见下方历史记录与 `win7-gui-clean-2026-12-22T11-36Z.md`）。
+   - 注：本 pin 测试时官方 GUI 进程未在运行——官方主日志显示它于 20:19:18（本测试前 23 分钟）正常 `quitting`（`C:\Program Files\Kimi Code` 文件未改动），并非测试所终止。与运行中官方实例（7 个进程）同时共存且零干扰的实测已在 pin `9d2c7ea` 的干净包和线上 CI 资产上做过（见本文件历史记录区与 `win7-gui-clean-2026-12-22T11-36Z.md`）。
 5. **本地测试与 CI**：`make check` 7/7 PASS、`make stub-check` 5 rules PASS、`node --test` 30/30 PASS。CI `series` 与 `app` 状态以 GitHub Actions 为准。
 
 **仍然保留的边界（如实声明）**：
@@ -27,6 +27,13 @@
 - 去商业化已生效 6 项（含新公告弹窗 `desktop-announcement` 在内的 alias/flag 面），另有 `account-oauth`、`business-membership`、`feedback-survey`、`remote-control` 仍为 `declared`（已建模未接线）；`managed-catalog`、`marketplace` 为 `unchanged`（有意保留观察）。
 - GUI 日志 `Windows Bash selected bundled=false source=system` 是上游在系统 Git Bash 可用时的优先策略，内置自带 shell 已由 `probe.cmd shell` 独立证明可用。
 - 产物未做代码签名。
+
+### 线上 `v0.1.0` 当前实际资产复核（pin `f36086c`，CI 构建发布，已通过）
+
+- CI run **`51061235206`**（commit `4f68165`）的 `series` 与 `app` job 均为 **`success`**；`v0.1.0` 上旧 pin 名称的资产已移除，当前**唯一** Windows 安装包资产是 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`。
+- 从 GitHub 下载这份线上资产实测：`151230650` 字节、sha256 `9e81320cc906e8973049ba79a510a9ad2ae94e468c8582935d3ca14a733ad621`，与 GitHub API 的 `size` 和 `digest`（`sha256:9e81320cc906e8973049ba79a510a9ad2ae94e468c8582935d3ca14a733ad621`）**完全一致**。
+- 将**这份下载回来的线上安装包本身**在裸 Win7（无 VxKex、零手工替换已装文件）安装复测：`installer_exit=0`（已装 exe sha256 `96b62389d711397c76440fe87491a44a37d39c0828ca2a79f46576d0ea426f30`），shell（`SHELL_OK`/`ALL_HELPER_TOOLS_OK`）、kit（`kit_smoke_exit=0`）、terminal（`TERM_OK`/`NATIVE_OK 6/12`）全部通过（报告 `win7-hostprobe-2026-12-22T13-03-01Z.md`）；默认参数 GUI 启动到 **`ui-ready at=+2680ms`**，主窗口 `title=[Kimi Code]` `vis=1` 最大化可见，`win7fixups` 7/7 加载、外部注入模块 0，官方主日志 732,806 → 732,806 字节零追加（完整证据：`reports/manual/win7-online-asset-f36086c-verification.md`）。
+- **当前挂在 `v0.1.0` 上的安装包、release 标题（带新上游版本号）与本段声明的已验证事实完全对应。**
 
 ## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 

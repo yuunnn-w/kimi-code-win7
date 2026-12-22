@@ -492,3 +492,10 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 - 已在 `tests/smoke/win7/probe.cmd` 加 `[gui]` 步骤（hostprobe STEPS 也加了）：以用户的方式启动应用（不带 `ELECTRON_RUN_AS_NODE`），等 25 秒，然后检查进程、`--enable-logging` 写的 `chrome_debug.log`、引擎主目录、stdout/stderr、以及 WER dump 目录。这是判据 (3) 的正确取证形式。
 - 真机第一次跑它的结果：`processes_alive=0`、`NO chrome_debug.log`、`NO engine home`、无任何输出、无 dump。结合 `ssh` 会话属于服务/非交互窗口站这一事实，这**不能**读成「应用崩溃」，只能读成「我的自动化没有可交互桌面可用」。
 - 因此 (3) 的下一步是环境条件：需要那台 Win7 上有一个**已登录、有桌面（explorer 运行）的会话**；`query session` 显示 console 会话存在，但 `explorer.exe` 查询没有返回。之前我说「需要管理员权限」是错的（已撤回）：HKLM 写入成功、管理员组启用。
+
+### 一条会改变解释的事实：我最早那次 `hostprobe` 其实**跑了一个小时才被超时终止**
+后台任务 `bash-h3jmhjf0` 现在回报 `timed_out`（3599s）。也就是说在我做 A/B、C/D 各种对照的整个时间段里，机器上**一直有一个未结束的探测进程**（它停在 `fingerprint`/`events`/`collect` 附近）。
+影响：
+- 它足以解释我之前观察到的「同一条命令在不同时刻给出不同退出码」（`0x80000003` vs `exit 3`）与「System32 的 DLL 占用/拒绝访问」——**宿主状态在我实验期间并不稳定**。
+- 因此那些对照结论要降级为「在污染的宿主状态下得到的观察」；ADR-0008 里的观测事实（WER 报告、字节与上游一致、反汇编形状）不依赖这段状态，仍然成立。
+- 方法修正：`hostprobe` 必须**串行、且一次只跑一个**；结束时要确认远端没有残留进程（`tasklist` 检查 + `taskkill`），否则后续对照不可信。已把这一点写进 ADR 的证据边界。

@@ -1187,3 +1187,7 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 ## 1bp. 节点 11:5x：撤回「需要管理员权限」——用户的质疑是对的，实测证据在这里
 - `whoami /groups`：Administrators **enabled** + High IL ⇒ 是管理员令牌。之前的 Access is denied 更可能是文件被占用（我留下的挂住进程），现已清理并确认 System32 的 `bcryptprimitives.dll` 完好（298,288 字节，无 .orig）。
 - 真正的问题在探针方法：发布产物在 `ELECTRON_RUN_AS_NODE` 下不执行任何脚本（`-e`、脚本文件都是 exit 3、无副作用）⇒ 那两条探针不构成 Win7 证据。已在配置与文档里标注为 build-host-only，并给出正确取证路径（桌面会话里启动应用）。
+
+## 1bq. 节点 12:0x：隔离实验的两次尝试与一个被澄清的假警报
+- 第一次：真机上用内置 `tar -xzf` 解包失败（`extract_exit=3`）。查了包内容：`gzip.exe`、`unzip.exe`、`tar.exe`、`bzip2.exe` **都在** `resources/windows-bash/usr/bin`。⇒ 失败原因是我从 `cmd /c` 用绝对路径调用 tar，而 msys `tar` 通过 **PATH** 找 `gzip`；这不是产品缺陷，是我的调用方式（产品的 Bash 工具会把那个目录放进 PATH）。教训已记：真机上做工具实验要按产品的 PATH 条件来，否则会把测试方法当成产品问题（这类错误我已经犯过三次）。
+- 第二次：改用自己的 zip + 包内 `unzip.exe`（后台任务 bash-qgdz7yc7），跑原始 `electron.exe` 是否能在 Win7 桌面会话里驻留。结果未回，未回就不写结论。

@@ -426,3 +426,26 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 结论边界：断点语义已经清楚（运行期 `GetProcAddress` 失败），修复路径也具体了；但**根因还没确定**，(3) 仍未成立。
 
 **假设 (1) 的状态更正（不要误记为已否证）**：把 shim 放进 `C:\Windows\System32` 的测试**没有做成** —— 该账户对 System32 无写权限（`0 file(s) copied`、`Access is denied`），随后的探针仍断是因为什么都没装进去。要验证需要提权（可用我们已经用到的 `schtasks /rl HIGHEST` 路径）。这是下一步，不是结论。
+
+
+### 三种吸收方式都在真机上试过：都没让断点消失
+
+| 尝试 | 做法 | 真机结果 |
+| --- | --- | --- |
+| A | 应用目录放 `bcryptprimitives.dll`，导出 `ProcessPrng` 前转到 `win7fixups.ProcessPrng`（前转形状已在 PE 里确认） | 仍 `0x80000003` |
+| B | 同上，但改成**自己实现** `ProcessPrng`（MinGW 直接编译，导出表 `forward:null`） | 仍 `0x80000003` |
+| C | 改二进制里的**模块名字符串**：`bcryptprimitives.dll`(UTF-16) → `win7fixups.dll`（第一次误写成 ANSI 乱码，已按 UTF-16 重做；原文件备份为 `kcc.bak.exe`） | 仍 `0x80000003`，且 WER 桶签名不变（同一异常码、同一偏移） |
+
+同时确认了两条**排除性事实**：
+
+- Win7 SP1 的 `C:\Windows\System32\bcryptprimitives.dll` **存在**（298,288 字节），只导出 6 个 `Get*Interface`，**没有 `ProcessPrng`**；KnownDLLs 里没有 bcrypt*。
+- 我们的 `win7fixups.dll` 确实导出真实的 `ProcessPrng`；`SetDefaultDllDirectories` 在兼容层里是 no-op（不改变搜索顺序）。
+
+断点的代码位置与形状是清楚的（一次模块句柄取得成功 → `GetProcAddress("ProcessPrng")` 返回 0 → `int3`），但**为什么应用目录里的替身没有被采用，尚未确定**：那两处间接调用在文件里指向运行期填充的函数指针（不是 IAT thunk），静态追不下去。
+
+继续推进需要的外部条件（都不在我这侧）：
+
+1. 测试机的**管理员权限**：一是启用 WER `LocalDumps` 取崩溃 dump（`collect` 步骤已实现，但写 HKLM 返回 `Access is denied`），从 dump 里读出那次调用的真实参数；二是把替身放进 `System32` 做对照，同样需要提权。
+2. 有 dump 才能选修复路径：上游源码补丁（在 Win7 上退回 `BCryptGenRandom`/`RtlGenRandom`）、我们的 PE 层改写调用点、或从上游源码构建 Electron。
+
+在此之前判据 (3) 保持**未成立**；文档只写做过的实验和它们的否定结果。

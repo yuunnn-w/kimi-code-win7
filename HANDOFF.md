@@ -1163,3 +1163,12 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - objdump：该处是 `LoadLibrary("bcryptprimitives.dll")` 成功 → `GetProcAddress("ProcessPrng")` 返回 0 → `int3`。我们的 `win7fixups.dll` 确实实现并导出 `ProcessPrng`。
 - **冲突**：把 `bcryptprimitives.dll`（前转到 win7fixups）放进真机应用目录，结果**仍然** 0x80000003。⇒ 我的解释不充分，根因未确定。
 - 三条可检验的下一步（按优先级）：(1) 放 `C:\Windows\System32` 再试（验证是否用了 `LOAD_LIBRARY_SEARCH_SYSTEM32`，不搜应用目录）；(2) 扫描是否还有第二个同形状位置；(3) 把 shim 里的 `ProcessPrng` 改成直接实现而非前转。
+
+
+## 1bm. 节点 11:1x：三种真机吸收方式都被否定；下一步需要管理员权限
+
+- A 前转替身、B 直接实现替身、C 把二进制里的模块名改成 `win7fixups.dll`（UTF-16；原 exe 已备份为 `kcc.bak.exe`）：三者在真机都仍是 `0x80000003`，WER 桶签名不变。
+- 已确认的排除性事实：Win7 SP1 的 System32 **有** `bcryptprimitives.dll`（298,288 B）但只导出 6 个 `Get*Interface`，没有 `ProcessPrng`；KnownDLLs 不含 bcrypt*；我们的 `win7fixups.dll` 确实导出 `ProcessPrng`；`SetDefaultDllDirectories` 是 no-op。
+- 未确定：为什么应用目录的替身没被采用（那两处是运行期函数指针，不是 IAT，静态追不下去）。
+- **需要外部条件**：测试机的管理员权限（启用 WER LocalDumps 取 dump；或把替身放进 System32 做对照）。拿到 dump 才能选修复路径（上游源码补丁 / PE 层改写调用点 / 从上游源码构建 Electron）。
+- 收尾清理（真机）：`attr*.cmd`、`elev.*`、`name*.bin`、`bcryptprimitives.dll`(应用目录已删)、`kcc.bak.exe`、`electron45/`。别把实验残留当机器状态。

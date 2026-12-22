@@ -230,3 +230,20 @@ msys 的 `tar` 把 `D:` 当成 `host:`，Windows 盘符路径需要 `--force-loc
    二分设计（S1..S3）保留，但每一步的判定都要按上一条规则来写。
 3. 任何「S0 结论」之前，先确认它有没有真的运行（有没有写出它应当写的东西）——这次的错误正是把
    「没有退出码」读成了「活着」。
+
+
+### 调试器路线的第一次尝试失败（原因明确，不是权限）
+
+把 workstation 上 Win10 SDK 的 `cdb.exe + dbgeng.dll + dbghelp.dll` 拷到真机运行：
+**`cdb.exe` 自己以 `0xC0000135`（STATUS_DLL_NOT_FOUND）退出** ⇒ Win10 SDK 的调试工具不支持 Windows 7。
+（顺带：Sysinternals 现行 `procdump64.exe` 在同一台机器上也是 `0xC0000135`——同样是「只支持 Win10+」。）
+
+可用的下一步（不猜，先按顺序试，成本从低到高）：
+
+1. 装 **Windows SDK for Windows 7 and .NET Framework 4** 里的独立 `Debugging Tools for Windows`（x64 MSI，约 10 MB 量级），
+   其 `cdb.exe` 支持 Win7；用它跑 `cdb -c "sxe 3; g; r; kP 24; q" <app> --enable-logging`，
+   就能拿到那次 int3 的寄存器与调用栈 —— 这是判据 (3) 目前唯一缺的证据类型。
+2. 若 (1) 装不上：从上游源码构建 Electron（目标允许），在源码里定位那次断言。
+3. 若两条都要时间：判据 (3) 保持未成立，文档只写已经确定的部分（异常类型/位置/与上游一致/已排除的修法）。
+
+本轮的清理：真机上 `dbg/`、`cdb-run.cmd`、`cdb.out` 移除；已安装的应用保持原状（实验里也确认过它确实被加载过）。

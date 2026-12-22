@@ -1183,3 +1183,7 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 真机事实：发布产物 `-e "<fs write>"` → exit 3、**文件未写**；`-p 1` → exit 0 ⇒ node 模式下这个产物不执行脚本。
 - 因此 `terminal probe exit` / `native addon probe exit` 这两条探针的退出码**不是**终端能力的证据（它们测的是产品不用的求值路径）。这与 OpenConsole 那次是同类错误：把测试方法的失败当成了被测对象的失败。
 - 正确的下一步取证：在交互会话里正常启动应用（看 `[launch]` 日志/终端能力），或通过内嵌 server 驱动一次真实的 shell/终端操作；(2) 的终端部分与 (3) 都要靠这条路径，而不是 `-e`。
+
+## 1bp. 节点 11:5x：撤回「需要管理员权限」——用户的质疑是对的，实测证据在这里
+- `whoami /groups`：Administrators **enabled** + High IL ⇒ 是管理员令牌。之前的 Access is denied 更可能是文件被占用（我留下的挂住进程），现已清理并确认 System32 的 `bcryptprimitives.dll` 完好（298,288 字节，无 .orig）。
+- 真正的问题在探针方法：发布产物在 `ELECTRON_RUN_AS_NODE` 下不执行任何脚本（`-e`、脚本文件都是 exit 3、无副作用）⇒ 那两条探针不构成 Win7 证据。已在配置与文档里标注为 build-host-only，并给出正确取证路径（桌面会话里启动应用）。

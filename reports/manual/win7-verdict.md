@@ -475,3 +475,10 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 - `query session`：`console azusa 1 Active` ⇒ 有一个活动的控制台会话（GUI 应用需要它）。
 - 但 `tasklist /v /fi "IMAGENAME eq explorer.exe"` 没有返回任何进程，随后一条进程列表命令超时（150s）：桌面 shell 是否在运行**未确认**。
 - 结论：判据 (3) 需要的是「在那台机器上有一个正常登录的桌面会话」+（为了 dump）管理员权限。这两条都是环境条件，不是我能从代码侧替代的。
+
+### 更正：「需要管理员权限」这个说法不成立（用户指出后我重查了）
+
+- `whoami /groups` 在同一 ssh 会话里显示：`BUILTIN\Administrators … Enabled by default, Enabled group, Group owner`，以及 `Mandatory Label\High Mandatory Level (S-1-16-12288)` ⇒ **这是一个已启用管理员组、高完整性的令牌**，不是受限令牌。
+- 之前两次「Access is denied」（copy/del `C:\Windows\System32\bcryptprimitives.dll`）更合理的解释是**文件正被使用**：我为对照启动过 `--version` 的那次调用挂住并留下了进程。现在已 `taskkill` 掉残留进程，并确认系统文件完好（298,288 字节，无 `.orig` 遗留，实验文件已删）。
+- 因此「判据 (3) 需要管理员」这一条**撤回**。真正妨碍取证的是别的：对**正在发布的产物**，`ELECTRON_RUN_AS_NODE=1` 下 `-e`/`-p`/脚本文件都不执行任何东西（exit 3、没有任何副作用；只有 `-p 1` 返回 0），所以基于 node 模式的终端/插件探针在 Win7 上**根本不构成证据**——已把这两条探针在 `config/win7-run-probes.json` 与 `docs/win7-compat.md` 里明确标注为「只在构建主机成立」。
+- 剩下的真实前置条件也更正为：需要**桌面会话里的正常启动路径**（应用本身），以及若要做系统级替身对照，需要处理「目标 DLL 已被加载」的问题（不是权限问题）。

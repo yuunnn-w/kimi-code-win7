@@ -193,7 +193,13 @@ Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须�
   这才是在发布物里测「终端能力」，而不是测一个 `--version` 横幅；`.node` addon 用的 ABI、解析路径
   都和应用运行时一致。真机侧同一个动作在 `tests/smoke/win7/probe.cmd` 的 `terminal` 步骤里
   （`make win7-hostprobe` 会跑；批处理写法已在构建主机上用同样的引号干跑过，只差目标机没开机）。
-  同一步骤里还有第二条探针：**把包里所有本平台会用到的 `.node` addon 逐个 `require`**（从 `process.execPath` 解析，
+  同一步骤里还有第二条探针：**把包里所有本平台会用到的 `.node` addon 逐个 `require`**
+  **但这两条真机探针已被实测否证为无效**（2026-12-22 晚，写在 `reports/manual/win7-verdict.md`）：
+  对**正在发布的产物**在 Win7 上跑 `ELECTRON_RUN_AS_NODE=1 … -e "…"` 与 `… script.js` 都是 `exit 3`、
+  没有任何输出，连一个 `fs.writeFileSync` 都没执行；换成工作站产物则是 `0x80000003` 的断言。
+  也就是说在 Win7 上这条路径根本不进入 node 求值，**谈不上**加载插件或起 pty。
+  ⇒ 终端能力在 Win7 上的有效证据只能来自产品路径（应用在桌面会话里启动、内嵌 server 走 node-pty/winpty），
+  即 `make win7-hostprobe`；`config/win7-run-probes.json` 里这两条已明确标注为**只在构建主机成立**的证据。（从 `process.execPath` 解析，
   其它平台的 prebuild 明确跳过）。ABI 不对、缺 VC 运行库、或导入表被我们改坏，都会在这里失败并**指名那个模块**。
   构建主机实测 `win7 runcheck` 5/5，其中 `NATIVE_OK 3/8`（这棵树里 8 个 `.node`，本平台 3 个，全部加载）；
   批处理形式也在构建主机干跑通过（同样 `NATIVE_OK 3/8`，exit 0）。

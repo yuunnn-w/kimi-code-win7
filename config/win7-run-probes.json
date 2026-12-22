@@ -8,7 +8,8 @@
     "(a GUI process has nothing to print) and is then killed.",
     "OpenConsole (the ConPTY host) is not probed: launched by itself it either fails to load or segfaults depending on the console handles it inherits, so a standalone run says nothing about the product. Windows 7 has no ConPTY at all - the terminal path there is winpty-agent, which is probed below.",
     "A probe may set env (ELECTRON_RUN_AS_NODE=1 runs the packaged Electron as node: that is how the .node addons can be loaded and used, not just inspected).",
-    "A probe may also be a script run by the packaged executable with ELECTRON_RUN_AS_NODE=1: that is how native addons get loaded the way the app loads them, and how 'every runtime component works' becomes a check instead of a claim."
+    "A probe may also be a script run by the packaged executable with ELECTRON_RUN_AS_NODE=1: that is how native addons get loaded the way the app loads them, and how 'every runtime component works' becomes a check instead of a claim.",
+    "Two of these probes (pty, native addons) are build-host-only evidence - see their why fields. A Windows 7 verdict for the terminal comes from tests/smoke/win7/probe.cmd against the running app."
   ],
   "probes": [
     {
@@ -45,7 +46,7 @@
         "const path=require('path');const r=require(path.join(path.dirname(process.execPath),'resources/app.asar.unpacked/node_modules/node-pty'));try{const t=r.spawn(process.env.ComSpec||'cmd.exe',['/c','echo KIMI_PT_PROBE']);let o='';t.onData(d=>{o+=d;if(o.includes('KIMI_PT_PROBE')){console.log('PTY_OK');process.exit(0);}});setTimeout(()=>{console.log('PTY_TIMEOUT');process.exit(1);},9000);}catch(e){console.log('PTY_FAIL '+e.message);process.exit(2);}"
       ],
       "expect": "PTY_OK",
-      "why": "loads the shipped node-pty addon inside the shipped runtime and runs a real pty: this is the terminal capability, not a --version banner. On Windows 7 this exercises the winpty path (ConPTY does not exist there); on the build host it exercises whichever backend that OS picks. Resolved from process.execPath so the probe still runs from a neutral cwd."
+      "why": "Scope note: build-host only. loads the shipped node-pty addon inside the shipped runtime and runs a real pty: this is the terminal capability, not a --version banner. On Windows 7 this exercises the winpty path (ConPTY does not exist there); on the build host it exercises whichever backend that OS picks. Resolved from process.execPath so the probe still runs from a neutral cwd. Scope of these two probes, measured: they work on the build host (Windows 11) - the terminal one prints PTY_OK and the addon one NATIVE_OK. On the real Windows 7 machine they are NOT a valid test of the terminal: with the published artifact ELECTRON_RUN_AS_NODE does not execute anything at all (-e and a script file both exit 3 with no output; the workstation artifact exits with the 0x80000003 assertion), so no pty is ever attempted. The terminal capability on Windows 7 has to be evidenced by the product path - the app running in a desktop session (make win7-hostprobe) - not by these."
     },
     {
       "image": "KimiCodeCommunity.exe",
@@ -58,7 +59,7 @@
         "const fs=require('fs'),path=require('path');const root=path.join(path.dirname(process.execPath),'resources/app.asar.unpacked/node_modules');let all=[];(function w(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,e.name);if(e.isDirectory())w(f);else if(f.endsWith('.node'))all.push(f);}})(root);const mine=all.filter((f)=>{const r=path.relative(root,f).split(path.sep).join('/');return /(^|\\/)win32-x64(\\/|$)/.test(r)||/build\\/Release\\//.test(r);});const bad=[];for(const f of mine){try{require(f)}catch(e){bad.push(path.basename(f)+': '+String(e.message).split('\\n')[0])}}console.log(bad.length ? ('NATIVE_FAIL '+bad.join(' | ')) : ('NATIVE_OK '+mine.length+'/'+all.length));process.exit(bad.length?3:0);"
       ],
       "expect": "NATIVE_OK",
-      "why": "loads every native addon the packaged app would load on this platform, inside the shipped runtime: node-pty, the screenshot helper, and anything a dependency adds later. require() is the assertion - a wrong ABI, a missing Visual C runtime, or an import table this project rewrote badly each fail here and name the module. Resolved from process.execPath, so a neutral cwd is still a fair test."
+      "why": "Scope note: build-host only. loads every native addon the packaged app would load on this platform, inside the shipped runtime: node-pty, the screenshot helper, and anything a dependency adds later. require() is the assertion - a wrong ABI, a missing Visual C runtime, or an import table this project rewrote badly each fail here and name the module. Resolved from process.execPath, so a neutral cwd is still a fair test. Scope of these two probes, measured: they work on the build host (Windows 11) - the terminal one prints PTY_OK and the addon one NATIVE_OK. On the real Windows 7 machine they are NOT a valid test of the terminal: with the published artifact ELECTRON_RUN_AS_NODE does not execute anything at all (-e and a script file both exit 3 with no output; the workstation artifact exits with the 0x80000003 assertion), so no pty is ever attempted. The terminal capability on Windows 7 has to be evidenced by the product path - the app running in a desktop session (make win7-hostprobe) - not by these."
     }
   ]
 }

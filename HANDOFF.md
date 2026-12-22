@@ -1172,3 +1172,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 未确定：为什么应用目录的替身没被采用（那两处是运行期函数指针，不是 IAT，静态追不下去）。
 - **需要外部条件**：测试机的管理员权限（启用 WER LocalDumps 取 dump；或把替身放进 System32 做对照）。拿到 dump 才能选修复路径（上游源码补丁 / PE 层改写调用点 / 从上游源码构建 Electron）。
 - 收尾清理（真机）：`attr*.cmd`、`elev.*`、`name*.bin`、`bcryptprimitives.dll`(应用目录已删)、`kcc.bak.exe`、`electron45/`。别把实验残留当机器状态。
+
+## 1bn. 节点 11:3x：真机实验全部收尾，机器状态干净；(3) 的范围收窄到「产物差异」
+- 真机 `D:\Code\kimi-code-win7\` 只剩测试资产：`installer.exe`、`probe.cmd`、`kit\`、`dumps\`。我的实验脚本与临时 DLL 都已删除；对照安装 `KimiCodeWS` 已卸载删除；被 C 实验改过的正式产物 exe 已从备份还原并确认能跑 `-p 1`（exit 0）。
+- 同机 A/B 的新事实（已写进 verdict）：工作站构建在同一条 `-e console.log` 上 `0x80000003`；CI 发布构建同一命令 exit 3、但 `-p 1` 是 0。两种产物**以不同方式**失败 ⇒ 问题不是「Win7 上一律断」，而是与产物差异相关（node-pty 源码编译 vs prebuild、`default_app.asar` 有无、触发路径）。
+- 仍需要的下一步（两条，都要管理员或上游源码）：(1) 提权启用 WER LocalDumps 取 dump，读那次查找的真实参数；(2) 用上游 Electron 源码定位该调用点，决定是上游补丁还是我们从源码构建。
+- 判据状态：(1)(4)(5) 成立；(2) 的 shell 部分成立、终端部分未成立；(3) 未成立（已定位、范围收窄，未修复）。

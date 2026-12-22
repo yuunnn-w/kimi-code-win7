@@ -1350,3 +1350,30 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 用户指定：每 5 分钟唤醒自己一次检查机器是否恢复；**一旦恢复 → 先删掉定时任务（绝不重建）→ 用 `UpdateGoal(status="active")` 把目标恢复为 active（用户已明确授权，不需要再问）→ 做还原闭环（核对 298,288 字节、无 `_orig`、读并删除 `C:\PE-REPAIR-RESULT.log`）写进本文件并推送 → 按完成判据自主推进，不空等**。
 - 定时任务（压缩后如果它还在跑，以 cron 里存活的那个为准，**不要重复新建**）：用 `CronList` 查当前存活的那一条，它的 `prompt` 里已经完整写了上面的执行顺序，照它做即可。它所在的表达式是 `2-59/5 * * * *`（刻意避开 :00/:30）。
 - 目标一恢复就优先做的真机无关/有关两条线：本机实现「在 exe 导入表**新增一条**对 `bcryptprimitives.dll!ProcessPrng` 的静态导入」（现有 `win7 shimimports` 只**改已有** descriptor 的模块名，所以要么扩展它支持新增 descriptor，要么新加一个 `win7 addimport` 子命令，并写进 `tools/cli.mjs` 的命令表）+ 产物目录内的同名代理 `bcryptprimitives.dll`（`ProcessPrng` 自己实现走 Win7 可用 RNG，`Get*Interface` 那 6 个前转给系统同名模块）；然后真机 `probe.cmd gui` 验证。
+
+## 1ca. 节点 14:4x：System32 已确认还原干净；SSH 卡在 exec（cmd 子进程立刻死）；SFTP 可作文件通道
+
+### 还原闭环（已完成并核实）
+
+- PE 报告 `C:\PE-REPAIR-RESULT.log`（已从 SFTP 取回，内容留档在本地 `.cache/pe/pe-log-from-sftp.txt`）里有个重要细节：
+  `--- before ---` 中 **`C:\Windows\System32\bcryptprimitives.dll` 是 `File Not Found`**（文件根本不在），只有 `bcryptprimitives_orig.dll`（298,288）。
+  也就是说在 12:21–13:00 之间、进 PE 之前，那个文件被删掉了（不是我留下的 39,770 字节代理）——这完整解释了为什么当时连安全模式都只剩鼠标没有桌面。
+  至于是谁删的我不确定（可能是用户在卡死期间自己试过清理，也可能是某次崩溃后清理动作）；能确定的是：**12:1x 是我的实验把它改名的**，整件事的起因是我的 System32 实验，这点不推给别人。
+- 现在（正常启动后）SFTP 核实：`C:\Windows\System32\bcryptprimitives.dll` = **298,288** 字节，无 `_orig`（`ls bcryptprimitives*` 只列出这一个文件）。
+- `C:\PE-REPAIR-RESULT.log` 已读并已用 SFTP 删除，复核 `not found`。`ls /C:` 上也没有别的我留下的残留。
+
+### SSH 现状（精确到哪一环坏了）
+
+- `C:\Program Files\OpenSSH\sshd.exe`（Win32-OpenSSH，1,169,808 字节，2022-03-22 版本）。
+- **认证 OK**（我这边不需要密码就被接受）；**exec 崩**：`exec request accepted` 后连接被对端 reset（`echo HELLO` 也拿不到输出），`-tt` 要 PTY 时能收到一个清屏码然后关掉。
+- **SFTP 正常**：可读可写可删（`Subsystem sftp sftp-server.exe` 不走默认 shell 套层，所以能通）。所以我现在有一条**文件通道**，只是没有执行命令的通道。
+- 为定位 exec，我临时往 `C:\ProgramData\ssh\sshd_config` 加过一行 `Subsystem win7probe ...`，**没有重启服务就测** → `subsystem request failed`，说明监听进程用的是启动时读入的配置，改配置必须重启 sshd 才生效。**随后已把 `sshd_config` 用原文件还原，并重新下载 diff 确认逐字节一致（2,334 字节）**，没有留下改动。
+- 机器上现象/证据：`C:\ProgramData\ssh\` 的 host key（含 `ssh_host_dsa_key`）在 **14:38** 被重新生成，`sshd.pid` 在 **14:46** 更新——用户在 14:38–14:46 之间重装/重配过 OpenSSH。`C:\Program Files` 目录 mtime 也是 14:38。这台机器上在动的不只是我的定时器。
+- 怀疑（未验证）：`HKLM\SOFTWARE\OpenSSH\DefaultShell`（或 `DefaultShellCommandOption`）或 cmd 的 `AutoRun`（HKLM/HKCU `...\Command Processor`）把 `cmd /c` 弄死——因为它们恰好只影响「经过默认 shell 的 exec」而不影响 `sftp-server.exe` 子系统。
+
+### 我给用户放到目标机上的东西（用完后要清理）
+
+- `C:\Users\azusa\Fix-SSH.cmd` 和 `C:\Users\azusa\Desktop\Fix-SSH.cmd`（同一份，2,800 字节，CRLF）。内容：自检提权（UAC），先导出 `.reg` 备份（`%USERPROFILE%\ssh-openssh-backup.reg`、`cp-hklm-backup.reg`、`cp-hkcu-backup.reg`），记录并删除上述可疑的 `AutoRun`/`DefaultShell`/`DefaultShellCommandOption`（恢复原默认），重启 sshd，日志写 `%USERPROFILE%\fix-ssh-result.txt`。
+- 用户在目标机上双击它、过 UAC 之后，SSHD 重启 → exec 若恢复，我的 5 分钟定时检查（`check-target.sh` 用 exec 里的 `whoami` 判定）会自动识别为 RECOVERED → 自动删定时任务、`UpdateGoal(active)`、接着推进。
+- **我这边后续要清理的残留**（恢复 SSH exec 后做）：`C:\Users\azusa\Fix-SSH.cmd`、`C:\Users\azusa\Desktop\Fix-SSH.cmd`、`%USERPROFILE%\fix-ssh-result.txt` 与三个 `.reg` 备份（先确认要不要留备份再删，保守起见把内容先拉回来再删）。
+- 未完成的 (3) 实现方向不变：在 exe 导入表**新增一条**对 `bcryptprimitives.dll!ProcessPrng` 的静态导入（现有 `win7 shimimports` 只改已有 descriptor 的模块名）+ 产物目录内同名代理。真机不可用期间可以先在本机做这部分。

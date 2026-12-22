@@ -1235,3 +1235,5 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 让加载器在进程启动阶段先按名字映射我们的代理；之后 Chromium 的 `LoadLibraryW("bcryptprimitives.dll")`
 返回已加载的（我们的）模块，`GetProcAddress` 就能拿到 `ProcessPrng`。
 这也解释了我此前四次尝试为什么都失败：没有任何东西**先**加载那个名字。
+
+（12:2x）机器状态更新：连续 5 次 ssh 都是 `Connection reset by peer`（自那次代理实验之后约 12 分钟）。**我欠那台机器的还原还没做**：`C:\Windows\System32\` 里很可能是我的代理 `bcryptprimitives.dll`，原文件是 `bcryptprimitives_orig.dll`（298,288 字节）。还原命令已写在上一条；需要机器可达（或重启/注销一次）才能执行。在那之前不要把这台机器的状态当作干净基线，也不要基于那次「应用挂住」的现象下任何结论。

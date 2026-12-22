@@ -1,0 +1,124 @@
+name: git-upstream-sync
+
+# Policy (same rules as upstream-sync.yml, applied to git-for-windows/git):
+#   * run when git-for-windows publishes a tag newer than modules/git-for-windows-win7 pins;
+#   * skip when the previous completed run of this workflow did not succeed and this repository
+#     has no new commit since that run — a broken Git adaptation is acted on, not retried hourly.
+# Unlike a GITHUB_TOKEN PR (whose pull_request events do not trigger other workflows), this job
+# performs the full CI release build, runs every Win7 gate, and only pushes the pin commit and
+# publishes release assets after all build gates pass on the runner.
+on:
+  schedule:
+    - cron: '47 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: git-upstream-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      git_tag: ${{ steps.gate.outputs.git_tag }}
+      current_pin: ${{ steps.gate.outputs.current_pin }}
+      reason: ${{ steps.gate.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: decide whether to run
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_SHA: ${{ github.sha }}
+        run: node tools/ci/git-upstream-gate.mjs
+
+  build-and-release:
+    if: needs.gate.outputs.run == 'true'
+    needs: gate
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: git identity
+        run: |
+          git config --global user.name "kimi-code-win7 patchset"
+          git config --global user.email "patchset@kimi-code-win7.invalid"
+          git config --global core.longpaths true
+
+      - run: npm install --global pnpm@10.33.0
+      - run: node tools/cli.mjs upstream sync
+      - run: node tools/cli.mjs work prepare
+      - run: node tools/cli.mjs lockfile use
+      - run: node tools/cli.mjs build install
+      - name: fetch the pinned vendor tooling
+        run: node tools/cli.mjs vendor fetch
+
+      - name: bump Git for Windows pin and verify its Win7 installer first
+        # Fail fast on Git adaptation before spending an hour on Electron packaging.
+        run: |
+          node tools/cli.mjs git bump-pin --tag "${{ needs.gate.outputs.git_tag }}"
+          node tools/cli.mjs git package
+
+      - name: static gates and tool tests
+        run: |
+          node tools/cli.mjs check
+          node --test "tests/**/*.test.mjs"
+
+      - name: build the full Kimi Code Win7 installer (all gates in recipe)
+        shell: bash
+        env:
+          DEBUG: electron-builder
+        run: |
+          node tools/cli.mjs build dist 2>&1 | tee ci-git-build-dist.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: commit the Git pin bump locally
+        shell: bash
+        env:
+          GIT_TAG: ${{ needs.gate.outputs.git_tag }}
+        run: |
+          git add modules/git-for-windows-win7/config.json
+          git commit -m "upstream: git pin $GIT_TAG [build-app]"
+
+      - name: publish release assets and notes, then advance main
+        # Nothing lands on main and no release asset is replaced until build dist has passed every
+        # gate. On failure the repo has no new commit, so the gate skips further retries on this HEAD.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "kimi-code-win7 patchset"
+          git config user.email "patchset@kimi-code-win7.invalid"
+          node tools/cli.mjs release upload
+          TAG="v$(node -p "require('./package.json').version")"
+          shopt -s nullglob
+          git_assets=(dist/git/Git-*-Win7-x64.exe)
+          if [ "${#git_assets[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${git_assets[@]}" --clobber
+          fi
+          node tools/cli.mjs release prepare
+          gh release edit "$TAG" --notes-file dist/release-notes.md
+          git push origin "HEAD:main"
+
+      - name: keep the packaging transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-upstream-sync-build-log
+          path: ci-git-build-dist.log
+          if-no-files-found: ignore

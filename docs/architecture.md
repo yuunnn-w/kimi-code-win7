@@ -14,7 +14,9 @@ overlay/           我们新增的文件；目录结构与工作树一一对应�
 tools/             维护者 CLI（纯 Node ESM，零依赖）：
                      upstream/{sync,bump} work/patch/* overlay/check edition/check-stubs
                      audit/surface win7/{imports,depends,symbols} kit/{build,install,smoke}
-                     build/run vendor/fetch ci/upstream-gate release/prepare doctor check
+                     build/run vendor/{fetch,ucrt} ci/{upstream-gate,git-upstream-gate,git-tag}
+                     git/{adapt,package,bump-pin} release/{prepare,upload} doctor check
+modules/           独立的第三方适配模块（当前为 modules/git-for-windows-win7/：自带 pin、补充 C 实现与独立 NSIS 脚本）
 config/            工具读取的声明式清单（审计信号、Win7 API 表、构建配方）
 compat/            内置 Win7 兼容层的 C 源码与构建脚本（产物在 compat/out，不提交）
 assets/            提交进仓库的第三方小体积兼容工件（MIT，可再分发）
@@ -48,6 +50,8 @@ upstream.json ──▶ .cache/upstream.git ──▶ work/（pin）
                        patches/series ──────▶└─▶ git am --3way，一条补丁一个 commit
                                              │
 config/build.json ──▶ tools/build/run.mjs ──▶ 上游自己的 pnpm/vite/tsdown/electron-builder
+modules/git-for-windows-win7/config.json ──▶ tools/git/{adapt,package} ──▶ dist/git/Git-*.exe ──▶ 主 NSIS 内嵌（默认勾选）
+                                                                                └──▶ GitHub Release 独立资产（CI 上传）
 compat/ ───────────────────────────────────▶ compat/out/*.dll ─▶ 打包时 extraFiles 到 exe 同目录
 reports/ ◀── tools/audit + tools/win7（清单与门禁）
 ```

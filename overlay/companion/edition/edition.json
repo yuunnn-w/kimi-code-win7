@@ -30,7 +30,7 @@
     "cdnBase": null
   },
   "features": {
-    "account.oauth": false,
+    "account.oauth": true,
     "account.managedWorkspace": false,
     "account.businessMembership": false,
     "plan.usage": false,

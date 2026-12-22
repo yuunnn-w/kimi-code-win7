@@ -159,6 +159,15 @@ importers:
       '@iconify-json/tabler':
         specifier: ^1.2.35
         version: 1.2.46
+      '@kimi-win7/build-plugin':
+        specifier: workspace:*
+        version: link:../../companion/build
+      '@kimi-win7/edition':
+        specifier: workspace:*
+        version: link:../../companion/edition
+      '@kimi-win7/win7-compat':
+        specifier: workspace:*
+        version: link:../../companion/win7
       '@moonshot-ai/agent-core-v2':
         specifier: workspace:^
         version: link:../../packages/agent-core-v2
@@ -683,6 +692,12 @@ importers:
         specifier: 4.1.4
         version: 4.1.4(@types/node@22.19.17)(@vitest/coverage-v8@4.1.4)(jsdom@26.1.0)(msw@2.15.0(@types/node@22.19.17)(typescript@7.0.2))(vite@6.4.6(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.9.1))
 
+  companion/build: {}
+
+  companion/edition: {}
+
+  companion/win7: {}
+
   docs:
     dependencies:
       mermaid:
@@ -899,6 +914,9 @@ importers:
 
   packages/app-client:
     dependencies:
+      '@kimi-win7/edition':
+        specifier: workspace:*
+        version: link:../../companion/edition
       '@moonshot-ai/app-composer':
         specifier: workspace:^
         version: link:../app-composer
@@ -16507,7 +16525,7 @@ snapshots:
       obug: 2.1.1
       std-env: 4.0.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.4(@types/node@24.19.2)(@vitest/coverage-v8@4.1.4)(jsdom@26.1.0)(msw@2.15.0(@types/node@24.19.2)(typescript@7.0.2))(vite@6.4.6(@types/node@24.19.2)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.9.1))
+      vitest: 4.1.4(@types/node@24.19.2)(@vitest/coverage-v8@4.1.4)(jsdom@26.1.0)(msw@2.15.0(@types/node@24.19.2)(typescript@6.0.2))(vite@6.4.6(@types/node@24.19.2)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.9.1))
 
   '@vitest/expect@4.1.4':
     dependencies:

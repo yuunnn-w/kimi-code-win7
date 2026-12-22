@@ -1,6 +1,6 @@
 {
   "kind": "edition",
-  "upstreamCommit": "9d2c7eaff94cf2a22d519b87e862a2412cb59c0e",
+  "upstreamCommit": "f36086cd81b196f75c5afcbee90434342a6716a4",
   "signals": [
     {
       "id": "marketplace",
@@ -46,12 +46,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/components/dialogs/plugins-selector.ts",
-              "line": 11,
+              "line": 14,
               "match": "marketplace"
             },
             {
               "file": "apps/kimi-code/src/tui/components/dialogs/plugins-selector.ts",
-              "line": 26,
+              "line": 29,
               "match": "marketplace"
             }
           ]
@@ -62,12 +62,12 @@
           "samples": [
             {
               "file": "packages/agent-core-v2/src/features/plugin/app/marketplace.ts",
-              "line": 32,
+              "line": 34,
               "match": "marketplace"
             },
             {
               "file": "packages/agent-core-v2/src/features/plugin/app/marketplace.ts",
-              "line": 39,
+              "line": 41,
               "match": "marketplace"
             }
           ]
@@ -78,28 +78,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/commands/plugins.ts",
-              "line": 40,
+              "line": 41,
               "match": "marketplace"
             },
             {
               "file": "apps/kimi-code/src/tui/commands/plugins.ts",
-              "line": 54,
-              "match": "marketplace"
-            }
-          ]
-        },
-        {
-          "file": "packages/agent-core-v2/src/features/plugin/app/pluginService.ts",
-          "count": 23,
-          "samples": [
-            {
-              "file": "packages/agent-core-v2/src/features/plugin/app/pluginService.ts",
-              "line": 25,
-              "match": "marketplace"
-            },
-            {
-              "file": "packages/agent-core-v2/src/features/plugin/app/pluginService.ts",
-              "line": 29,
+              "line": 55,
               "match": "marketplace"
             }
           ]
@@ -137,17 +121,33 @@
           ]
         },
         {
+          "file": "packages/agent-core-v2/src/features/plugin/app/pluginService.ts",
+          "count": 20,
+          "samples": [
+            {
+              "file": "packages/agent-core-v2/src/features/plugin/app/pluginService.ts",
+              "line": 25,
+              "match": "marketplace"
+            },
+            {
+              "file": "packages/agent-core-v2/src/features/plugin/app/pluginService.ts",
+              "line": 29,
+              "match": "marketplace"
+            }
+          ]
+        },
+        {
           "file": "packages/testkit/src/services/kimi-services.ts",
           "count": 17,
           "samples": [
             {
               "file": "packages/testkit/src/services/kimi-services.ts",
-              "line": 50,
+              "line": 52,
               "match": "marketplace"
             },
             {
               "file": "packages/testkit/src/services/kimi-services.ts",
-              "line": 247,
+              "line": 272,
               "match": "marketplace"
             }
           ]
@@ -170,16 +170,16 @@
         },
         {
           "file": "packages/agent-core-v2/src/features/plugin/app/manager.ts",
-          "count": 14,
+          "count": 16,
           "samples": [
             {
               "file": "packages/agent-core-v2/src/features/plugin/app/manager.ts",
-              "line": 64,
+              "line": 81,
               "match": "marketplace"
             },
             {
               "file": "packages/agent-core-v2/src/features/plugin/app/manager.ts",
-              "line": 360,
+              "line": 342,
               "match": "marketplace"
             }
           ]
@@ -259,7 +259,7 @@
             },
             {
               "file": "packages/kap-server/schema/openapi.json",
-              "line": 13320,
+              "line": 13321,
               "match": "marketplace"
             }
           ]
@@ -286,12 +286,12 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/daemon/client.ts",
-              "line": 1246,
+              "line": 1247,
               "match": "marketplace"
             },
             {
               "file": "packages/app-core/src/api/daemon/client.ts",
-              "line": 1251,
+              "line": 1252,
               "match": "marketplace"
             }
           ]
@@ -302,12 +302,12 @@
           "samples": [
             {
               "file": "scripts/checks/test-doubles.mjs",
-              "line": 46,
+              "line": 107,
               "match": "marketplace"
             },
             {
               "file": "scripts/checks/test-doubles.mjs",
-              "line": 71,
+              "line": 135,
               "match": "marketplace"
             }
           ]
@@ -494,12 +494,12 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/types.ts",
-              "line": 1292,
+              "line": 1297,
               "match": "marketplace"
             },
             {
               "file": "packages/app-core/src/api/types.ts",
-              "line": 1587,
+              "line": 1592,
               "match": "marketplace"
             }
           ]
@@ -558,12 +558,12 @@
           "samples": [
             {
               "file": "tests/e2e/surfaces/renderer.ts",
-              "line": 1661,
+              "line": 1664,
               "match": "marketplace"
             },
             {
               "file": "tests/e2e/surfaces/renderer.ts",
-              "line": 1825,
+              "line": 1828,
               "match": "marketplace"
             }
           ]
@@ -574,12 +574,12 @@
           "samples": [
             {
               "file": "tests/e2e/surfaces/tui.ts",
-              "line": 353,
+              "line": 360,
               "match": "marketplace"
             },
             {
               "file": "tests/e2e/surfaces/tui.ts",
-              "line": 3159,
+              "line": 3280,
               "match": "marketplace"
             }
           ]
@@ -643,7 +643,7 @@
             },
             {
               "file": "packages/agent-core-v2/src/features/plugin/app/types.ts",
-              "line": 147,
+              "line": 154,
               "match": "marketplace"
             }
           ]
@@ -654,12 +654,12 @@
           "samples": [
             {
               "file": "packages/agent-core-v2/src/index.ts",
-              "line": 244,
+              "line": 246,
               "match": "marketplace"
             },
             {
               "file": "packages/agent-core-v2/src/index.ts",
-              "line": 245,
+              "line": 247,
               "match": "marketplace"
             }
           ]
@@ -745,17 +745,6 @@
           ]
         },
         {
-          "file": ".changeset/release-plan.json",
-          "count": 1,
-          "samples": [
-            {
-              "file": ".changeset/release-plan.json",
-              "line": 106,
-              "match": "plugin-membership"
-            }
-          ]
-        },
-        {
           "file": "apps/kimi-code/scripts/dev.mjs",
           "count": 1,
           "samples": [
@@ -772,7 +761,7 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/constant/app.ts",
-              "line": 85,
+              "line": 83,
               "match": "marketplace"
             }
           ]
@@ -794,7 +783,7 @@
           "samples": [
             {
               "file": "packages/agent-core-v2/src/features/plugin/app/store.ts",
-              "line": 21,
+              "line": 22,
               "match": "marketplace"
             }
           ]
@@ -827,7 +816,7 @@
           "samples": [
             {
               "file": "scripts/checks/baselines/oxlint-ratchet.json",
-              "line": 283,
+              "line": 280,
               "match": "marketplace"
             }
           ]
@@ -877,13 +866,13 @@
           ]
         }
       ],
-      "hits": 460,
-      "fileCount": 58
+      "hits": 458,
+      "fileCount": 57
     },
     {
       "id": "account-oauth",
       "title": "Kimi account / OAuth session",
-      "decision": "flag",
+      "decision": "watch",
       "policyNote": null,
       "files": [
         {
@@ -920,16 +909,16 @@
         },
         {
           "file": "packages/testkit/src/services/kimi-services.ts",
-          "count": 10,
+          "count": 11,
           "samples": [
             {
               "file": "packages/testkit/src/services/kimi-services.ts",
-              "line": 65,
+              "line": 67,
               "match": "accessToken"
             },
             {
               "file": "packages/testkit/src/services/kimi-services.ts",
-              "line": 128,
+              "line": 150,
               "match": "accessToken"
             }
           ]
@@ -967,17 +956,17 @@
           ]
         },
         {
-          "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-          "count": 6,
+          "file": "packages/agent-core-v2/src/app/kimiCodeClientConfig/kimiCodeClientConfigService.ts",
+          "count": 7,
           "samples": [
             {
-              "file": "apps/kimi-code/src/tui/kimi-tui.ts",
+              "file": "packages/agent-core-v2/src/app/kimiCodeClientConfig/kimiCodeClientConfigService.ts",
               "line": 6,
               "match": "@moonshot-ai/kimi-code-account"
             },
             {
-              "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-              "line": 668,
+              "file": "packages/agent-core-v2/src/app/kimiCodeClientConfig/kimiCodeClientConfigService.ts",
+              "line": 150,
               "match": "accessToken"
             }
           ]
@@ -999,33 +988,17 @@
           ]
         },
         {
-          "file": "apps/kimi-code/src/tui/banner/audience.ts",
-          "count": 5,
-          "samples": [
-            {
-              "file": "apps/kimi-code/src/tui/banner/audience.ts",
-              "line": 1,
-              "match": "@moonshot-ai/kimi-code-account"
-            },
-            {
-              "file": "apps/kimi-code/src/tui/banner/audience.ts",
-              "line": 74,
-              "match": "accessToken"
-            }
-          ]
-        },
-        {
           "file": "apps/kimi-code/src/utils/effort-switch-config.ts",
           "count": 5,
           "samples": [
             {
               "file": "apps/kimi-code/src/utils/effort-switch-config.ts",
-              "line": 88,
+              "line": 89,
               "match": "accessToken"
             },
             {
               "file": "apps/kimi-code/src/utils/effort-switch-config.ts",
-              "line": 103,
+              "line": 104,
               "match": "accessToken"
             }
           ]
@@ -1036,12 +1009,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/utils/model-switch-confirm-config.ts",
-              "line": 68,
+              "line": 70,
               "match": "accessToken"
             },
             {
               "file": "apps/kimi-code/src/utils/model-switch-confirm-config.ts",
-              "line": 83,
+              "line": 85,
               "match": "accessToken"
             }
           ]
@@ -1063,33 +1036,33 @@
           ]
         },
         {
-          "file": "packages/agent-core-v2/src/app/businessSystemPrompt/businessSystemPromptService.ts",
-          "count": 5,
-          "samples": [
-            {
-              "file": "packages/agent-core-v2/src/app/businessSystemPrompt/businessSystemPromptService.ts",
-              "line": 6,
-              "match": "@moonshot-ai/kimi-code-account"
-            },
-            {
-              "file": "packages/agent-core-v2/src/app/businessSystemPrompt/businessSystemPromptService.ts",
-              "line": 169,
-              "match": "accessToken"
-            }
-          ]
-        },
-        {
           "file": "apps/kimi-code/src/tui/commands/config.ts",
           "count": 4,
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/commands/config.ts",
-              "line": 423,
+              "line": 424,
               "match": "accessToken"
             },
             {
               "file": "apps/kimi-code/src/tui/commands/config.ts",
-              "line": 515,
+              "line": 516,
+              "match": "accessToken"
+            }
+          ]
+        },
+        {
+          "file": "apps/kimi-code/src/tui/kimi-tui.ts",
+          "count": 4,
+          "samples": [
+            {
+              "file": "apps/kimi-code/src/tui/kimi-tui.ts",
+              "line": 6,
+              "match": "@moonshot-ai/kimi-code-account"
+            },
+            {
+              "file": "apps/kimi-code/src/tui/kimi-tui.ts",
+              "line": 666,
               "match": "accessToken"
             }
           ]
@@ -1228,12 +1201,12 @@
           "samples": [
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 391,
+              "line": 394,
               "match": "getOAuthRegion"
             },
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 393,
+              "line": 396,
               "match": "getOAuthRegion"
             }
           ]
@@ -1436,12 +1409,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/commands/prompts.ts",
-              "line": 12,
+              "line": 14,
               "match": "@moonshot-ai/kimi-code-account"
             },
             {
               "file": "apps/kimi-code/src/tui/commands/prompts.ts",
-              "line": 16,
+              "line": 18,
               "match": "@moonshot-ai/kimi-code-account"
             }
           ]
@@ -1554,22 +1527,6 @@
             {
               "file": "packages/account/src/token-state.ts",
               "line": 28,
-              "match": "accessToken"
-            }
-          ]
-        },
-        {
-          "file": "packages/agent-core-v2/src/app/businessSystemPrompt/businessSystemPrompt.ts",
-          "count": 2,
-          "samples": [
-            {
-              "file": "packages/agent-core-v2/src/app/businessSystemPrompt/businessSystemPrompt.ts",
-              "line": 28,
-              "match": "accessToken"
-            },
-            {
-              "file": "packages/agent-core-v2/src/app/businessSystemPrompt/businessSystemPrompt.ts",
-              "line": 71,
               "match": "accessToken"
             }
           ]
@@ -1692,12 +1649,12 @@
           "samples": [
             {
               "file": "packages/app-client/src/client/useKimiWebClient.ts",
-              "line": 3225,
+              "line": 931,
               "match": "getOAuthRegion"
             },
             {
               "file": "packages/app-client/src/client/useKimiWebClient.ts",
-              "line": 3225,
+              "line": 931,
               "match": "getOAuthRegion"
             }
           ]
@@ -1724,12 +1681,12 @@
           "samples": [
             {
               "file": "packages/node-sdk/src/lite.ts",
-              "line": 163,
+              "line": 166,
               "match": "@moonshot-ai/kimi-code-account"
             },
             {
               "file": "packages/node-sdk/src/lite.ts",
-              "line": 171,
+              "line": 174,
               "match": "@moonshot-ai/kimi-code-account"
             }
           ]
@@ -1783,6 +1740,22 @@
           ]
         },
         {
+          "file": "packages/testkit/src/fixtures/mcp-issuer.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "packages/testkit/src/fixtures/mcp-issuer.ts",
+              "line": 7,
+              "match": "accessToken"
+            },
+            {
+              "file": "packages/testkit/src/fixtures/mcp-issuer.ts",
+              "line": 47,
+              "match": "accessToken"
+            }
+          ]
+        },
+        {
           "file": "tests/e2e/scenarios/account/reports-a-declined-sign-in-and-signs-in-on-the-next-try.spec.ts",
           "count": 2,
           "samples": [
@@ -1811,17 +1784,6 @@
               "file": "tests/e2e/scenarios/account/signs-in-and-chats-with-the-account-model.spec.ts",
               "line": 26,
               "match": "accessToken"
-            }
-          ]
-        },
-        {
-          "file": ".changeset/release-plan.json",
-          "count": 1,
-          "samples": [
-            {
-              "file": ".changeset/release-plan.json",
-              "line": 185,
-              "match": "@moonshot-ai/kimi-code-account"
             }
           ]
         },
@@ -2222,6 +2184,17 @@
           ]
         },
         {
+          "file": "packages/agent-core-v2/src/app/modelSystemPrompt/modelSystemPromptService.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/agent-core-v2/src/app/modelSystemPrompt/modelSystemPromptService.ts",
+              "line": 1,
+              "match": "@moonshot-ai/kimi-code-account"
+            }
+          ]
+        },
+        {
           "file": "packages/agent-core-v2/src/app/region/region.ts",
           "count": 1,
           "samples": [
@@ -2469,7 +2442,7 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/daemon/client.ts",
-              "line": 2239,
+              "line": 2240,
               "match": "getOAuthRegion"
             }
           ]
@@ -2491,7 +2464,7 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/types.ts",
-              "line": 1686,
+              "line": 1691,
               "match": "getOAuthRegion"
             }
           ]
@@ -2766,7 +2739,7 @@
           "samples": [
             {
               "file": "packages/product/package.json",
-              "line": 58,
+              "line": 66,
               "match": "@moonshot-ai/kimi-code-account"
             }
           ]
@@ -2778,6 +2751,28 @@
             {
               "file": "packages/product/src/client-configs/node/client-configs.ts",
               "line": 7,
+              "match": "@moonshot-ai/kimi-code-account"
+            }
+          ]
+        },
+        {
+          "file": "packages/product/src/resource-configs/node/audience.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/product/src/resource-configs/node/audience.ts",
+              "line": 1,
+              "match": "@moonshot-ai/kimi-code-account"
+            }
+          ]
+        },
+        {
+          "file": "packages/product/src/resource-configs/node/select.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/product/src/resource-configs/node/select.ts",
+              "line": 1,
               "match": "@moonshot-ai/kimi-code-account"
             }
           ]
@@ -2843,19 +2838,19 @@
           "samples": [
             {
               "file": "tests/e2e/support/scenario.ts",
-              "line": 823,
+              "line": 834,
               "match": "accessToken"
             }
           ]
         }
       ],
-      "hits": 342,
-      "fileCount": 152
+      "hits": 340,
+      "fileCount": 153
     },
     {
       "id": "remote-control",
       "title": "cloud remote control / devices",
-      "decision": "flag",
+      "decision": "alias",
       "policyNote": null,
       "files": [
         {
@@ -3125,7 +3120,7 @@
             },
             {
               "file": "packages/kap-server/src/routes/registerApiV1Routes.ts",
-              "line": 79,
+              "line": 80,
               "match": "remoteControl"
             }
           ]
@@ -3312,12 +3307,12 @@
           "samples": [
             {
               "file": "apps/desktop/src/main/ipc/handlers/releaseIpc.ts",
-              "line": 60,
+              "line": 68,
               "match": "remoteControl"
             },
             {
               "file": "apps/desktop/src/main/ipc/handlers/releaseIpc.ts",
-              "line": 61,
+              "line": 69,
               "match": "remoteControl"
             }
           ]
@@ -3367,17 +3362,6 @@
               "file": "scripts/checks/test-doubles.test.mjs",
               "line": 107,
               "match": "remoteControl"
-            }
-          ]
-        },
-        {
-          "file": ".changeset/release-plan.json",
-          "count": 1,
-          "samples": [
-            {
-              "file": ".changeset/release-plan.json",
-              "line": 245,
-              "match": "@moonshot-ai/remote-control"
             }
           ]
         },
@@ -3475,7 +3459,7 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/daemon/client.ts",
-              "line": 121,
+              "line": 122,
               "match": "rcDevices"
             }
           ]
@@ -3585,7 +3569,7 @@
           "samples": [
             {
               "file": "scripts/checks/baselines/oxlint-ratchet.json",
-              "line": 737,
+              "line": 732,
               "match": "remoteControl"
             }
           ]
@@ -3602,8 +3586,8 @@
           ]
         }
       ],
-      "hits": 275,
-      "fileCount": 53
+      "hits": 274,
+      "fileCount": 52
     },
     {
       "id": "business-membership",
@@ -3628,22 +3612,6 @@
           ]
         },
         {
-          "file": "packages/app-client/src/client/useKimiWebClient.ts",
-          "count": 15,
-          "samples": [
-            {
-              "file": "packages/app-client/src/client/useKimiWebClient.ts",
-              "line": 13,
-              "match": "BusinessMembershipRevoked"
-            },
-            {
-              "file": "packages/app-client/src/client/useKimiWebClient.ts",
-              "line": 390,
-              "match": "BusinessMembershipRevoked"
-            }
-          ]
-        },
-        {
           "file": "packages/app-client/src/stores/auth.ts",
           "count": 15,
           "samples": [
@@ -3654,7 +3622,7 @@
             },
             {
               "file": "packages/app-client/src/stores/auth.ts",
-              "line": 124,
+              "line": 135,
               "match": "BusinessMembershipRevoked"
             }
           ]
@@ -3719,6 +3687,22 @@
             {
               "file": "apps/vscode/shared/errors.ts",
               "line": 99,
+              "match": "BusinessMembershipRevoked"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-client/src/composables/useMainTurnLifecycle.ts",
+          "count": 9,
+          "samples": [
+            {
+              "file": "packages/app-client/src/composables/useMainTurnLifecycle.ts",
+              "line": 3,
+              "match": "BusinessMembershipRevoked"
+            },
+            {
+              "file": "packages/app-client/src/composables/useMainTurnLifecycle.ts",
+              "line": 202,
               "match": "BusinessMembershipRevoked"
             }
           ]
@@ -3799,6 +3783,22 @@
             {
               "file": "packages/account/src/toolkit.ts",
               "line": 10,
+              "match": "BusinessMembershipRevoked"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-client/src/client/useKimiWebClient.ts",
+          "count": 7,
+          "samples": [
+            {
+              "file": "packages/app-client/src/client/useKimiWebClient.ts",
+              "line": 7,
+              "match": "BusinessMembershipRevoked"
+            },
+            {
+              "file": "packages/app-client/src/client/useKimiWebClient.ts",
+              "line": 927,
               "match": "BusinessMembershipRevoked"
             }
           ]
@@ -3937,12 +3937,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/commands/provider.ts",
-              "line": 32,
+              "line": 35,
               "match": "business-membership"
             },
             {
               "file": "apps/kimi-code/src/tui/commands/provider.ts",
-              "line": 106,
+              "line": 109,
               "match": "membershipRevoked"
             }
           ]
@@ -3969,12 +3969,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-              "line": 184,
+              "line": 182,
               "match": "business-membership"
             },
             {
               "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-              "line": 1144,
+              "line": 1127,
               "match": "membershipRevoked"
             }
           ]
@@ -3985,12 +3985,12 @@
           "samples": [
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 37,
+              "line": 40,
               "match": "BusinessMembershipRevoked"
             },
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 37,
+              "line": 40,
               "match": "BusinessMembershipRevoked"
             }
           ]
@@ -4145,12 +4145,12 @@
           "samples": [
             {
               "file": "packages/node-sdk/src/lite.ts",
-              "line": 162,
+              "line": 165,
               "match": "BusinessMembershipRevoked"
             },
             {
               "file": "packages/node-sdk/src/lite.ts",
-              "line": 165,
+              "line": 168,
               "match": "BusinessMembershipRevoked"
             }
           ]
@@ -4199,14 +4199,14 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/types.ts",
-              "line": 1832,
+              "line": 1848,
               "match": "BusinessMembershipRevoked"
             }
           ]
         }
       ],
-      "hits": 213,
-      "fileCount": 38
+      "hits": 214,
+      "fileCount": 39
     },
     {
       "id": "plan-usage-quota",
@@ -4396,12 +4396,12 @@
           "samples": [
             {
               "file": "packages/core/src/llm/builtin/protocol/openai/decode.ts",
-              "line": 448,
+              "line": 449,
               "match": "rate_limit"
             },
             {
               "file": "packages/core/src/llm/builtin/protocol/openai/decode.ts",
-              "line": 449,
+              "line": 450,
               "match": "rate_limit"
             }
           ]
@@ -4668,12 +4668,12 @@
           "samples": [
             {
               "file": "packages/kap-server/schema/openapi.json",
-              "line": 12632,
+              "line": 12633,
               "match": "quota"
             },
             {
               "file": "packages/kap-server/schema/openapi.json",
-              "line": 12704,
+              "line": 12705,
               "match": "quota"
             }
           ]
@@ -4854,7 +4854,7 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/types.ts",
-              "line": 1762,
+              "line": 1773,
               "match": "quota"
             }
           ]
@@ -5041,7 +5041,7 @@
           "samples": [
             {
               "file": "packages/testkit/src/model/protocols/anthropic.ts",
-              "line": 161,
+              "line": 167,
               "match": "rate_limit"
             }
           ]
@@ -5143,12 +5143,12 @@
           "samples": [
             {
               "file": "packages/kap-server/schema/openapi.json",
-              "line": 14006,
+              "line": 14008,
               "match": "provider_registries"
             },
             {
               "file": "packages/kap-server/schema/openapi.json",
-              "line": 14756,
+              "line": 14758,
               "match": "provider_registries"
             }
           ]
@@ -5159,13 +5159,29 @@
           "samples": [
             {
               "file": "packages/testkit/src/services/kimi-services.ts",
-              "line": 48,
+              "line": 50,
               "match": "client-configs"
             },
             {
               "file": "packages/testkit/src/services/kimi-services.ts",
-              "line": 54,
+              "line": 56,
               "match": "client-configs"
+            }
+          ]
+        },
+        {
+          "file": "scripts/checks/test-doubles.mjs",
+          "count": 6,
+          "samples": [
+            {
+              "file": "scripts/checks/test-doubles.mjs",
+              "line": 152,
+              "match": "custom-registry"
+            },
+            {
+              "file": "scripts/checks/test-doubles.mjs",
+              "line": 144,
+              "match": "models.dev"
             }
           ]
         },
@@ -5207,29 +5223,13 @@
           "samples": [
             {
               "file": "packages/agent-core-v2/docs/config-manifest.toml",
-              "line": 372,
+              "line": 381,
               "match": "provider_registries"
             },
             {
               "file": "packages/agent-core-v2/docs/config-manifest.toml",
-              "line": 378,
+              "line": 387,
               "match": "provider_registries"
-            }
-          ]
-        },
-        {
-          "file": "scripts/checks/test-doubles.mjs",
-          "count": 4,
-          "samples": [
-            {
-              "file": "scripts/checks/test-doubles.mjs",
-              "line": 80,
-              "match": "models.dev"
-            },
-            {
-              "file": "scripts/checks/test-doubles.mjs",
-              "line": 124,
-              "match": "models.dev"
             }
           ]
         },
@@ -5255,12 +5255,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/commands/provider.ts",
-              "line": 73,
+              "line": 76,
               "match": "refreshProviderModels"
             },
             {
               "file": "apps/kimi-code/src/tui/commands/provider.ts",
-              "line": 24,
+              "line": 26,
               "match": "custom-registry"
             }
           ]
@@ -5287,12 +5287,12 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-              "line": 1137,
+              "line": 1120,
               "match": "refreshProviderModels"
             },
             {
               "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-              "line": 1139,
+              "line": 1122,
               "match": "refreshProviderModels"
             }
           ]
@@ -5458,17 +5458,17 @@
           ]
         },
         {
-          "file": "apps/kimi-code/src/tui/banner/banner-config.ts",
+          "file": "apps/kimi-code/src/tui/banner/client-banner.ts",
           "count": 2,
           "samples": [
             {
-              "file": "apps/kimi-code/src/tui/banner/banner-config.ts",
+              "file": "apps/kimi-code/src/tui/banner/client-banner.ts",
               "line": 1,
               "match": "client-configs"
             },
             {
-              "file": "apps/kimi-code/src/tui/banner/banner-config.ts",
-              "line": 4,
+              "file": "apps/kimi-code/src/tui/banner/client-banner.ts",
+              "line": 12,
               "match": "client-configs"
             }
           ]
@@ -5607,12 +5607,12 @@
           "samples": [
             {
               "file": "packages/app-core/src/api/daemon/client.ts",
-              "line": 1959,
+              "line": 1960,
               "match": "provider_registries"
             },
             {
               "file": "packages/app-core/src/api/daemon/client.ts",
-              "line": 2258,
+              "line": 2259,
               "match": "client-configs"
             }
           ]
@@ -5819,6 +5819,17 @@
           ]
         },
         {
+          "file": "packages/kap-server/src/services/resourceConfigs.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/kap-server/src/services/resourceConfigs.ts",
+              "line": 7,
+              "match": "client-configs"
+            }
+          ]
+        },
+        {
           "file": "packages/node-sdk/src/config/toml.ts",
           "count": 1,
           "samples": [
@@ -5918,8 +5929,8 @@
           ]
         }
       ],
-      "hits": 146,
-      "fileCount": 58
+      "hits": 149,
+      "fileCount": 59
     },
     {
       "id": "auto-update-channel",
@@ -5929,16 +5940,16 @@
       "files": [
         {
           "file": "apps/desktop/electron-builder.config.cjs",
-          "count": 10,
+          "count": 14,
           "samples": [
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 89,
+              "line": 107,
               "match": "app-update.yml"
             },
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 90,
+              "line": 109,
               "match": "app-update.yml"
             }
           ]
@@ -5965,12 +5976,12 @@
           "samples": [
             {
               "file": ".github/workflows/desktop-build.yml",
-              "line": 337,
+              "line": 340,
               "match": "electron-updater"
             },
             {
               "file": ".github/workflows/desktop-build.yml",
-              "line": 409,
+              "line": 412,
               "match": "electron-updater"
             }
           ]
@@ -6050,7 +6061,7 @@
             },
             {
               "file": "apps/desktop/tsdown.config.ts",
-              "line": 47,
+              "line": 50,
               "match": "electron-updater"
             }
           ]
@@ -6126,6 +6137,17 @@
           ]
         },
         {
+          "file": "apps/desktop/src/main/app/lifecycle.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "apps/desktop/src/main/app/lifecycle.ts",
+              "line": 324,
+              "match": "app-update.yml"
+            }
+          ]
+        },
+        {
           "file": "apps/desktop/src/main/ipc/ipc-channels.ts",
           "count": 1,
           "samples": [
@@ -6159,8 +6181,8 @@
           ]
         }
       ],
-      "hits": 55,
-      "fileCount": 16
+      "hits": 60,
+      "fileCount": 17
     },
     {
       "id": "telemetry",
@@ -6212,17 +6234,6 @@
             {
               "file": "pnpm-lock.yaml",
               "line": 534,
-              "match": "@moonshot-ai/kimi-telemetry"
-            }
-          ]
-        },
-        {
-          "file": ".changeset/release-plan.json",
-          "count": 1,
-          "samples": [
-            {
-              "file": ".changeset/release-plan.json",
-              "line": 251,
               "match": "@moonshot-ai/kimi-telemetry"
             }
           ]
@@ -6591,8 +6602,8 @@
           ]
         }
       ],
-      "hits": 51,
-      "fileCount": 37
+      "hits": 50,
+      "fileCount": 36
     },
     {
       "id": "feedback-survey",
@@ -6606,12 +6617,12 @@
           "samples": [
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 1603,
+              "line": 1606,
               "match": "globalFeedbackTarget"
             },
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 1616,
+              "line": 1619,
               "match": "globalFeedbackTarget"
             }
           ]
@@ -6665,6 +6676,22 @@
           ]
         },
         {
+          "file": "scripts/checks/test-doubles.mjs",
+          "count": 2,
+          "samples": [
+            {
+              "file": "scripts/checks/test-doubles.mjs",
+              "line": 121,
+              "match": "managed-feedback"
+            },
+            {
+              "file": "scripts/checks/test-doubles.mjs",
+              "line": 122,
+              "match": "managed-feedback"
+            }
+          ]
+        },
+        {
           "file": "apps/kimi-code/src/tui/controllers/editor-keyboard.ts",
           "count": 1,
           "samples": [
@@ -6692,7 +6719,7 @@
           "samples": [
             {
               "file": "apps/kimi-code/src/tui/kimi-tui.ts",
-              "line": 178,
+              "line": 176,
               "match": "survey-controller"
             }
           ]
@@ -6742,8 +6769,8 @@
           ]
         }
       ],
-      "hits": 35,
-      "fileCount": 11
+      "hits": 37,
+      "fileCount": 12
     },
     {
       "id": "commercial-branding",
@@ -6880,7 +6907,7 @@
           "samples": [
             {
               "file": "apps/desktop/electron-builder.config.cjs",
-              "line": 176,
+              "line": 287,
               "match": "https://code.kimi.com"
             }
           ]
@@ -7029,16 +7056,16 @@
       "files": [
         {
           "file": "apps/desktop/src/renderer/App.vue",
-          "count": 10,
+          "count": 11,
           "samples": [
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 36,
+              "line": 38,
               "match": "ForcedUpgradeDialog"
             },
             {
               "file": "apps/desktop/src/renderer/App.vue",
-              "line": 36,
+              "line": 38,
               "match": "ForcedUpgradeDialog"
             }
           ]
@@ -7152,7 +7179,136 @@
           ]
         }
       ],
-      "hits": 25,
+      "hits": 26,
+      "fileCount": 9
+    },
+    {
+      "id": "desktop-announcement",
+      "title": "cloud-pushed desktop announcement popup",
+      "decision": "alias",
+      "policyNote": null,
+      "files": [
+        {
+          "file": "apps/desktop/src/renderer/App.vue",
+          "count": 3,
+          "samples": [
+            {
+              "file": "apps/desktop/src/renderer/App.vue",
+              "line": 34,
+              "match": "useDesktopAnnouncement"
+            },
+            {
+              "file": "apps/desktop/src/renderer/App.vue",
+              "line": 34,
+              "match": "useDesktopAnnouncement"
+            }
+          ]
+        },
+        {
+          "file": "apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts",
+              "line": 16,
+              "match": "useDesktopAnnouncement"
+            },
+            {
+              "file": "apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts",
+              "line": 37,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "apps/kimi-code/src/tui/banner/client-banner.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "apps/kimi-code/src/tui/banner/client-banner.ts",
+              "line": 4,
+              "match": "markResourceConfigItemShown"
+            },
+            {
+              "file": "apps/kimi-code/src/tui/banner/client-banner.ts",
+              "line": 34,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "packages/kap-server/src/services/resourceConfigs.ts",
+          "count": 2,
+          "samples": [
+            {
+              "file": "packages/kap-server/src/services/resourceConfigs.ts",
+              "line": 10,
+              "match": "markResourceConfigItemShown"
+            },
+            {
+              "file": "packages/kap-server/src/services/resourceConfigs.ts",
+              "line": 53,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-client/src/testing/fakeKimiWebApi.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/app-client/src/testing/fakeKimiWebApi.ts",
+              "line": 196,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-core/src/api/daemon/client.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/app-core/src/api/daemon/client.ts",
+              "line": 2279,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-core/src/api/hostRouting.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/app-core/src/api/hostRouting.ts",
+              "line": 173,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "packages/app-core/src/api/types.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/app-core/src/api/types.ts",
+              "line": 1698,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        },
+        {
+          "file": "packages/product/src/resource-configs/node/select.ts",
+          "count": 1,
+          "samples": [
+            {
+              "file": "packages/product/src/resource-configs/node/select.ts",
+              "line": 67,
+              "match": "markResourceConfigItemShown"
+            }
+          ]
+        }
+      ],
+      "hits": 14,
       "fileCount": 9
     }
   ]

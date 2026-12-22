@@ -41,6 +41,55 @@
       "target": "stubs/useDesktopAnnouncement.ts",
       "decision": "alias",
       "why": "Cloud-pushed desktop announcement popups (remote resource-config media + link buttons + analytics events) are operational/commercial pushes. The community edition never fetches or shows them: evaluate() returns false and current stays null."
+    },
+    {
+      "from": "./components/BusinessMembershipRevokedDialog.vue",
+      "upstreamPath": "apps/desktop/src/renderer/components/BusinessMembershipRevokedDialog.vue",
+      "target": "stubs/BusinessMembershipRevokedDialog.ts",
+      "decision": "alias",
+      "why": "Precisely hide the commercial business-membership revocation popup (renders nothing) while keeping account OAuth login, session and relogin logic intact."
+    },
+    {
+      "from": "./components/feedback/GlobalFeedbackDialog.vue",
+      "upstreamPath": "apps/desktop/src/renderer/components/feedback/GlobalFeedbackDialog.vue",
+      "target": "stubs/GlobalFeedbackDialog.ts",
+      "decision": "alias",
+      "why": "The global feedback dialog collects text, screenshots and session archives for cloud upload; it never renders in the community edition."
+    },
+    {
+      "from": "./managed-feedback",
+      "upstreamPath": "packages/account/src/managed-feedback.ts",
+      "target": "stubs/managedFeedback.ts",
+      "decision": "alias",
+      "why": "All feedback submit/update JSON POSTs (kap-server and agent-core-v2 both go through this leaf via the account barrel) return { kind: 'error' } without calling fetch(), so no feedback data or bearer token is ever sent."
+    },
+    {
+      "from": "./managed-feedback-upload",
+      "upstreamPath": "packages/account/src/managed-feedback-upload.ts",
+      "target": "stubs/managedFeedbackUpload.ts",
+      "decision": "alias",
+      "why": "Presigned upload-URL creation and upload completion never contact Kimi servers or object storage: both return { kind: 'error' } locally."
+    },
+    {
+      "from": "./manager",
+      "upstreamPath": "packages/remote-control/src/manager.ts",
+      "target": "stubs/remoteControlManager.ts",
+      "decision": "alias",
+      "why": "Replaces the relay tunnel manager leaf (re-exported by @moonshot-ai/remote-control's barrel) with a manager that always reports { enabled: false, state: 'off' } and never creates an actor or socket."
+    },
+    {
+      "from": "./device-client",
+      "upstreamPath": "packages/remote-control/src/device-client.ts",
+      "target": "stubs/remoteControlDeviceClient.ts",
+      "decision": "alias",
+      "why": "Replaces the cloud relay device API client (leaf module) so listDevices() returns an empty local list and mutations fail cleanly without any network request to /v1/remote/devices."
+    },
+    {
+      "from": "../lib/settingsTabs",
+      "upstreamPath": "apps/desktop/src/renderer/lib/settingsTabs.ts",
+      "target": "stubs/settingsTabs.ts",
+      "decision": "alias",
+      "why": "Hides the Remote Control settings tab from SETTINGS_TABS and visibleSettingsTabs while keeping the SettingsTab type union unchanged for programmatic callers."
     }
   ]
 }

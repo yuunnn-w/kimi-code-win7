@@ -1,0 +1,79 @@
+{
+  "title": "本机构建与打包验证记录（含 Git 捆绑、离线 UCRT、商业面 12 条 L1 替换）——非线上资产断言",
+  "recordedAt": "2026-12-22T18:42:59.006Z",
+  "upstreamPin": "kimi-code-desktop@1.8.0-canary.20261222081704-f36086c",
+  "recipesPassed": [
+    "node tools/cli.mjs build dist (exit 0, before gitconfig fix)",
+    "node tools/cli.mjs build package (exit 0, final tree with gitconfig-clean Git installer)"
+  ],
+  "mainInstallerLocalBuild": {
+    "fileName": "kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe",
+    "size": 332273967,
+    "sha256": "bb542e55242786166a04e0d9d918b168b91c0f02aca1acb9752ef5f4a981f15c",
+    "mtime": "2026-12-22T18:37:35.123Z"
+  },
+  "gitStandaloneInstallerLocalBuild": {
+    "fileName": "Git-2.56.1.2-Win7-x64.exe",
+    "version": "2.56.1.2",
+    "size": 78348167,
+    "sha256": "ea87cb7e0e15f3ef609cbbcd69b91b6c9acdcdf17059009a74bb8a9ecb3de697",
+    "shaMatchesMeta": true
+  },
+  "commercialSurfaceSummary": {
+    "implemented": 9,
+    "unchangedKeptIntentionally": [
+      "account-oauth",
+      "managed-catalog",
+      "marketplace"
+    ],
+    "declared": 0,
+    "checkBundleFiredRules": "12/12",
+    "missingAliasRules": []
+  },
+  "packageCheckAssertionsPerTree": 670,
+  "packageCheckTreesVerified": [
+    "work/apps/desktop/dist-app/win-unpacked",
+    "install-check installed tree (after running the real NSIS installer silently and uninstalling)"
+  ],
+  "newPackageAssertionsVerified": {
+    "asarMustContainFoundIn": "out/controller-*.cjs",
+    "strings": [
+      "Feedback upload is disabled in Kimi Code Community.",
+      "Remote Control is disabled in this edition."
+    ],
+    "rendererNoStringsClean": [
+      "membership-revoked-dialog",
+      "global-feedback-dialog"
+    ]
+  },
+  "win7StaticAndRuntimeGates": {
+    "importsUnhandled": 0,
+    "depends254BinariesFailing": 0,
+    "graphMainAndBundledShellUnresolved": 0,
+    "runcheck": "5/5"
+  },
+  "gitAdaptationGates": {
+    "unhandledImports": 0,
+    "graphUnresolvedAcross6EntryImages": 0
+  },
+  "buildHostIsolationAfterInstallCheck": {
+    "ps7AbsentBeforeAndAfter": true,
+    "hostGitUnchanged": true,
+    "hostSystemPathUnchanged": true,
+    "hostGitVersion": "git version 2.56.0.windows.4"
+  },
+  "kitSmoke": {
+    "emulationExit": 0,
+    "asShippedExit": 0
+  },
+  "repoGates": {
+    "makeCheck": "7/7",
+    "npmTest": "43/43"
+  },
+  "win7RealMachinePending": [
+    "默认安装后捆绑 Git 的 git --version / Git Bash 在 Win7 真机可用与上游优先选用验证",
+    "已装低版本 Git 升级与高版本跳过不降级真机端到端验证",
+    "离线 UCRT 本地旁加载在 Win7 默认安装流程复核（系统已有 UCRT 不启用本地机制的 NSIS 运行分支已在本机测试通过）",
+    "Win7 上用 http://192.168.0.112:8080/v1 (qwen3.8-flash-next-iq3_s) 跑真实 LLM 对话与 Bash 工具调用"
+  ]
+}

@@ -34,6 +34,10 @@ help:
 	@echo "make package-check   读打包后的 app.asar，断言「装进去的就是我们要发的」"
 	@echo "make package-install-check 跑一次真正的安装，再断言装出来的东西"
 	@echo "make vendor          下载并校验第三方构建工件（sha256）"
+	@echo "make ucrt            从 KB2999226 msu 提取 x64 UCRT DLL 到 vendor/ucrt-x64（不写 System32）"
+	@echo "make git-adapt       适配 modules/git-for-windows-win7 的 Git 并跑导入/依赖图门禁"
+	@echo "make git-package     编译独立 Git Win7 NSIS 安装包到 dist/git/"
+	@echo "make git-bump-pin GIT_TAG=<tag>  更新 Git for Windows pin"
 	@echo "make clean           删除所有生成物（不动 upstream.json/patches/overlay）"
 
 doctor:
@@ -88,6 +92,18 @@ kit:
 
 kit-smoke:
 	$(CLI) kit smoke
+
+ucrt:
+	$(CLI) vendor ucrt
+
+git-adapt:
+	$(CLI) git adapt
+
+git-package:
+	$(CLI) git package
+
+git-bump-pin:
+	$(CLI) git bump-pin --tag "$(GIT_TAG)"
 
 build-install:
 	$(CLI) build install
@@ -164,4 +180,4 @@ test:
 clean:
 	rm -rf work dist .cache/verify-work compat/out
 
-.PHONY: help doctor package-check package-manifest package-manifest-diff package-install-check sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload
+.PHONY: help doctor package-check package-manifest package-manifest-diff package-install-check sync clean-work patch-lint patch-verify check reroll overlay-check stub-check bundle-check bump bump-next audit audit-baseline kit kit-smoke build-install build-app typecheck build-dist gate win7-hostprobe win7-imports win7-symbols win7-graph win7-relink vendor lockfile-save lockfile-use release-notes test clean win7-shimimports win7-runcheck release-upload ucrt git-adapt git-package git-bump-pin

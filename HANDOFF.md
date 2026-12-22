@@ -4,7 +4,7 @@
 所有结论都以工具输出或真机测量为准；文档里凡是「待办」都不应被当成「已完成」。
 
 > **压缩恢复阅读指引**：本文按时间往后追加，前部旧小节有大量已被后续实验推翻或已完成的状态（如「真机关机」「待打包」等）。
-> **当前最新权威交接请直接读文末 `## 最新交接（2026-12-22 19:15 左右写入…）` 及其后的最新补记。**
+> **当前最新权威交接请直接读文末最后一节 `## 最新交接（2026-12-23 02:2x 写入 — Git 捆绑 / 离线 UCRT / 商业面 9+3+0 / Git 上游 CI）`。**
 
 ---
 
@@ -1791,3 +1791,124 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - `win7-verdict.md` 当前结论段已重写为干净定稿并同步线上 release 正文（消除旧句柄混排、双反引号；线上资产仍为 sha256 `0b3eb242…` / size `255960858` 未变，正文与资产一致）。补做了包内 bash 通过上游逐字 `checkSystemBash` 探针脚本（exit 0）的验证并写入正文。
 - 目标机 `D:\Code\kimi-code-win7\kprobes` 测试目录已彻底删除，测试计划任务全删，目录仅剩 `dumps`、`installer.exe`（线上包）、`kit`、`probe.cmd`、`procdump64.exe`、`pub.exe`；已安装的社区版和 PowerShell 7.2.24 保留在 `C:\Program Files\` 供用户使用；官方目录与系统未动；本地 CronList=0。
 - 本 commit（不带 `[build-app]`）push 后确认该 run 的 `series` CI success 即可向用户做最终汇报。
+
+### 新 Goal 进行中（2026-12-23 01:1x）：四项扩展与用户最新补充规则
+- 用户最新指令（全部纳入当前 active goal，不另建 goal）：
+  1. 测试模型接口 `http://192.168.0.112:8080/v1`，模型 id `qwen3.8-flash-next-iq3_s`（OpenAI 兼容，本机 curl `/v1/chat/completions` 已返回 `content="MODEL_OK"`，`finish_reason=stop`；该模型带 `reasoning_content`，测试 max_tokens 给 ≥512）。真机对话 turn 留到 Win7 开机后做（用社区独立 profile 配自定义 OpenAI provider，不碰官方凭据）。
+  2. **离线 UCRT 组件**：安装器内嵌 UCRT x64 DLL，**检测系统已有 UCRT 则不启用旁加载机制**（原话）。绝不往 `C:\Windows\System32` 写文件——采用微软官方「UCRT 应用本地部署（local deployment）」：UCRT 文件放 `pwsh.exe` 同目录（`$PROGRAMFILES64\PowerShell\7\`）。已下载微软官方 KB2999226 x64 `.msu`（`https://download.microsoft.com/download/1/1/5/11565A9A-EA09-4F0A-A57E-520D5D138140/Windows6.1-KB2999226-x64.msu`），size `1,034,556`（与微软下载页标注 `1010.3 KB` 完全一致），sha256 **`43234d2986ca9b0de75d5183977964d161a8395c3396279ddfc9b20698e5bc34`**。用 `expand.exe -F:*` 先解 `.msu`（目标目录须先 mkdir）再解内层 `Windows6.1-KB2999226-x64.cab`，按 `PeFile.ntHeader.machine === 'x64'` 筛出 **16 个 UCRT DLL（`ucrtbase.dll` + 15 个 `api-ms-win-crt-*.dll`）**，一套合计仅 **1,258,528 字节（1.2MB）**。MSI 无系统 UCRT 时传 `UNIVERSAL_C_RUNTIME_INSTALLED=1` 绕过 LaunchCondition，再把 UCRT DLL 拷到 PowerShell 7 目录旁加载。Git 的 `ucrt64` 有 156 个二进制依赖 UCRT（含 `ucrt64/libexec/git-core` 等子目录），在 Git 适配时也把这套 UCRT DLL 放到各导入 UCRT 的目录旁加载。
+  3. **Git for Windows 最新版适配扩展模块**：用户确认装了 Git 后 Kimi 会优先用它的 Git Bash（上游 `resolveWindowsBashEnv` 顺序：`KIMI_SHELL_PATH` override → 系统已装 Git Bash（须过 `checkSystemBash`）→ 包内自带 `windows-bash` fallback）。已下载官方最新 **`PortableGit-2.56.1.2-64-bit.7z.exe`**（tag `v2.56.1.windows.2`），size `69,576,064`，sha256 **`61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391`**（GitHub API `digest` 一致），已用 `C:\Program Files\7-Zip\7z.exe` 解压到 `.cache/git-adapt/portable-orig`（含 `bin/bash.exe` 43,880 包装器与 `usr/bin/bash.exe` 2.45MB 真 bash，PE 子系统下限已是 `5.2`）。`win7 imports` 全目录扫描：内部 DLL 0 缺口；15 项 needsKit 中 **9 项已被现有 kit 覆盖**；**仅 6 项未覆盖**：4 个 XState API（`GetEnabledXStateFeatures`/`InitializeContext`/`LocateXStateFeature`/`SetXStateFeaturesMask`，仅 `ucrt64/bin/git-credential-manager.exe` 静态导入 kernel32）+ `D3DCompile`/`D3D12SerializeRootSignature`（仅 `libSkiaSharp.dll` 延迟导入 `d3dcompiler_47.dll`/`d3d12.dll`）。项目 `shimImage(file, shims, options)` 目标 kit 硬编码 `'win7fixups.dll'`，支持 `options.policyRows`/`win7`/`shipped` 自定义；延迟导入重定向依赖 `policyRows` 里 `kit==='win7fixups'` 且 `strategy!=='present'` 的名字。计划：Git 模块用 `win7fixups.c` + Git 专属 `kit-extra.c`（含这 6 个额外实现）编译 Git 目录专用的 `win7fixups.dll` 与 api-set 前转，放进各需要目录，做到 `win7 imports` 0 unhandled 与 `win7 graph`（`cmd/git.exe`、`bin/bash.exe`、`ucrt64/bin/git.exe`）0 unresolved；用 NSIS 打成独立可安装的 `Git-...-win7-x64.exe`（装到标准 `C:\Program Files\Git`、默认加 `cmd` 到 PATH、含独立卸载器），合并内嵌进 Kimi 安装包，同时把 Git 安装包作为独立资产也传 release。
+  4. **用户最新补充 A**：上游 Git for Windows 更新 release 时也要跑 CI 发布流程并发布 release（计划新增 `.github/workflows/git-upstream-sync.yml` + gate 门控遵守「上次失败且仓库无新提交则跳过」规则；检测到新 tag 自动更新 Git pin config 开 `bump/git-<tag>` 前缀分支 PR（`ci.yml` 现有规则 `startsWith(github.head_ref,'bump/')` 会自动跑 `app` 全门禁构建并 `release upload` 发布），另可在 `ci.yml` `app` job 发布资产后自动 `release prepare`+`gh release edit` 保证正文随新资产同步更新）。
+  5. **用户最新补充 B**：两个捆绑包（PowerShell 7 与 Git）安装时都**检测已安装版本：低于嵌入版本则执行升级，等于或高于则跳过不降级**（替换此前 PowerShell「有 pwsh 就跳过」的逻辑）。用 NSIS `nsExec::ExecToStack` 跑 `pwsh -Command "$PSVersionTable.PSVersion.ToString()"` 和 `git.exe --version` 解析版本号做数值比较；PowerShell 低版本走官方 MSI 原地升级，Git 低版本走内嵌 Git Win7 安装包 `/S` 覆盖升级。
+  6. 其余按推荐：`feedback-survey` 与 `remote-control` 关闭（L1 stub 断上传/连接，保持导出面）；`business-membership` **精准屏蔽 `BusinessMembershipRevokedDialog` 弹窗**（L1 替换 `.vue` 为渲染 null 的默认导出组件 stub），**不碰 `account-oauth` 账号登录（保留，维持 declared 并写明保留原因）**；代码签名不做、系统 Git 优先不改、`powershell.exe` 2.0 回退保留。完成后有构建证据才改对应 `edition-surface.json` status 为 implemented（目标 6→9 个 implemented，剩 `account-oauth` declared 和 2 个 unchanged）。
+- **Win7 正在关机（用户明确指示）**：所有本机可做的先做完（模块/工具/脚本/单测/本地适配验证/文档），推进到必须 Win7 真机验证（真机安装/UCRT/Git/模型对话）且确认 SSH `192.168.0.107:22` 关机不可达后，按用户要求暂停目标（`UpdateGoal(status="blocked")`）向用户清晰汇报已完成项与待开机验证清单（严禁为凑验证而改系统文件）。
+
+---
+
+## 最新交接（2026-12-23 02:2x 写入 — Git 捆绑 / 离线 UCRT / 商业面 9+3+0 / Git 上游 CI）
+
+> 本节是**当前最新权威交接**，优先于前文的旧状态（前文「当前用户已关机」「4 个商业面 declared」等均已是历史快照）。
+> 当前 goal：四项扩展（192.168.0.112 测试模型真机对话+工具、离线 UCRT 系统有才不用、最新 Git for Windows Win7 模块并捆绑、
+> feedback-survey/remote-control 关闭 + business-membership 弹窗精准屏蔽且保留 account-oauth 登录）。
+> 用户正在关闭 Win7（`azusa@192.168.0.107`），要求先把本机全做完，到必须 Win7 真机的边界且确认关机不可达后**暂停 goal 汇报**。
+> 暂停用 `UpdateGoal(status="blocked")`（这是用户明确指定的阶段暂停点）。恢复时 `UpdateGoal(status="active")` 或直接继续推进。
+
+### 已在本机做完并验证的
+- **Git 模块与独立安装包**：`modules/git-for-windows-win7/`（pin `v2.56.1.windows.2` / `2.56.1.2`，PortableGit sha256
+  `61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391`）、`tools/git/{adapt,package,bump-pin}.mjs`。
+  模块门禁 0 unhandled、6 条入口链 graph 0 unresolved；本机临时目录安装/卸载实测过（`git version 2.56.1.windows.2`，注意真实字符串是
+  `2.56.1.windows.2` 而 `version` 字段是 `2.56.1.2`）。`installer.nsi` 已修复 PATH 键丢反斜杠、`$INSTDIRcmd`、漏检末项、`WordFind`
+  覆写 `$R` 寄存器等 bug，改为纯 `StrCpy` `Function`；新增旧 Inno `Git_is1` 先静默卸载防双卸载项；函数排在对应安装/卸载 Section 之后
+  （`un.` 函数放卸载 Section 后！）。已用 makensis `-WX` 零警告编译 + HKCU 隔离键 13 组 PATH 用例实测全过（脚本 `.cache/pe/test-git-nsis-path.mjs`）。
+- **离线 UCRT**：`vendor/manifest.json` 加 `kb2999226-ucrt-msu`（sha256 `43234d2986ca9b0de75d5183977964d161a8395c3396279ddfc9b20698e5bc34`），
+  `tools/vendor/ucrt.mjs` 用 `expand.exe`（不 dism/msiexec）提取 16 个 x64 DLL（1,258,528 字节）到 `vendor/ucrt-x64/`。
+  NSIS 只在系统无 `Sysnative\ucrtbase.dll` 时给 MSI 加 `UNIVERSAL_C_RUNTIME_INSTALLED=1` 并把 DLL `File` 释放到 `pwsh.exe` 目录；有 UCRT 完全跳过。
+- **NSIS `overlay/companion/nsis/powershell72.nsh`**：UTF-8 BOM 保留；两个默认勾选复选框 + `/KIMI_NO_PS72`、`/KIMI_NO_GIT`；
+  版本清洗比较 `KimiCleanVersionStr` + `KimiCompareVersions`（9 组 makensis 编译运行用例全过）；全部用普通 `Function` + `Call`
+  （**禁用 `${__LINE__}`**——宏内展开成 `190.1` 带点导致标签失败）；`$$PSVersionTable` 双美元转义（NSIS 单引号也展开 `$`）；
+  环境变量编译期读取是 `$%KIMI_GIT_VERSION%`（由 `electron-builder.config.cjs` 写 `process.env`，不是 `!define`）。
+  卸载不碰 PowerShell / Git。测试脚本 `.cache/pe/test-nsh-full.mjs` 全过（ALL_NSH_FULL_TESTS_PASS）。
+- **商业面（9 implemented + 3 unchanged + 0 declared）**：`aliases.json` 现有 **12** 条规则，`make stub-check` 12 rules 全过。
+  新增 7 个 stub 在 `overlay/companion/build/stubs/`：`BusinessMembershipRevokedDialog.ts`、`GlobalFeedbackDialog.ts`（`export default defineComponent({inheritAttrs:false, setup(){return()=>null}})`）、
+  `managedFeedback.ts`（14 导出）、`managedFeedbackUpload.ts`（14 导出）、`remoteControlManager.ts`（5 导出）、`remoteControlDeviceClient.ts`（5 导出）、
+  `settingsTabs.ts`（4 导出）。**重要**：替换的是叶子模块（`./managed-feedback` 等在 account barrel 里 `export { ... } from` 会被 resolveId 拦截），
+  不要替 `export *` barrel（check-stubs 正则不识别 `export *` 会误判 0 导出）。
+  **关键发现**：上游 `auth.ts` 的 `handleBusinessMembershipRevoked()` 会调 `api.logout` + `resetAuth` 强制注销！只隐藏弹窗会把用户静默登出。
+  因此新增补丁 `00-edition/0005-keep-business-membership-revocations-from-logging-out.patch`（`work` 提交 `8518d3e6`，含 `app-client/package.json` 加
+  `@kimi-win7/edition` dep、`auth.ts` guard、`useMainTurnLifecycle.ts` `onMainNotice` guard），已加在 `patches/series` **最后一行**（series 按应用顺序非主题排序）。
+  `edition.json` `account.oauth` 改 `true`；`account-oauth` 在 `edition-surface.json` 改 `unchanged`/`watch`；`reports/baseline/edition-surface.json` 已 `--update-baseline` 刷新到 `f36086c`。
+  `config/package-assertions.json` 新增 `mustContain`（asar 里两个 stub 标记串）和 `noStringsIn`（renderer 里 `membership-revoked-dialog`、`global-feedback-dialog`）。
+- **Git 上游 CI**：`tools/ci/git-tag.mjs`（纯函数）、`tools/ci/git-upstream-gate.mjs`、`tools/git/bump-pin.mjs`、`.github/workflows/git-upstream-sync.yml`（cron `'47 * * * *'`）。
+  门禁规则：新 tag 四元组比较 + 上次非 success 且 `headSha === 当前 HEAD` 跳过。因 `GITHUB_TOKEN` 开 PR 不触发其它 workflow，所以该 job 自己在 `windows-latest` 跑完整
+  `build dist` 全过 → 发布 Kimi 包 + 独立 Git 包 + 刷新正文 → 最后 `git push origin HEAD:main`（失败发生在 push 前，仓库无新提交，自动满足跳过规则）。
+  `ci.yml` 发布步骤加 `if: github.event_name != 'pull_request'`、上传 `dist/git/Git-*-Win7-x64.exe` 并 `gh release edit --notes-file`。
+- **测试与文档**：`npm test` **41/41 PASS**（正确命令是 `npm test` = `node --test "tests/**/*.test.mjs"`；**千万不要跑裸 `node --test`**——会扫 `work/` 上游 vitest 卡死 900s！）；
+  `make check` 7/7。lockfile 已更新并 `lockfile save` 到 `vendor/lockfile/win7-pnpm-lock.yaml`（`work/packages/app-client/node_modules/@kimi-win7/edition` symlink 已建）。
+  文档已更新：两个 README、`CHANGELOG.md`（新增 `## [Unreleased]`）、`docs/decommercialization.md`（重写为 9+3+0）、`docs/win7-compat.md`、`docs/architecture.md`、
+  新增 `modules/git-for-windows-win7/README.md` 与 `docs/adr/0011-offline-ucrt-and-git-bundle.md`、`Makefile` 加 `ucrt`/`git-adapt`/`git-package`/`git-bump-pin`。
+  `reports/manual/win7-verdict.md` 的 `## 当前结论` 已重写为「一、已真机实测事实 / 二、本机已验证待 Win7 复核的新扩展 / 三、保留边界」，去掉固定 sha 当当前线上断言和旧 4-declared 表述。
+- **测试模型预检（本机已测）**：`http://192.168.0.112:8080/v1` 在线（curl 用 `--noproxy '*'`，否则被 7890 代理拦截），模型 `qwen3.8-flash-next-iq3_s`
+  （context 1048576，loaded）。OpenAI `/chat/completions` 带 `tools` 实测返回 `finish_reason: "tool_calls"`（`Bash`，`{"command":"echo KIMI_WIN7_TOOL_PROBE_OK"}`）合法！
+  配置 schema（上游 `docs/en/configuration/config-files.md`）：`default_model = "qwen-local"`，`[providers.local-qwen]` `type = "openai"`、
+  `base_url = "http://192.168.0.112:8080/v1"`、`api_key = "sk-local-test"`（必须填，缺 key 启动报错），`[models.qwen-local]` `provider = "local-qwen"`、
+  `model = "qwen3.8-flash-next-iq3_s"`、`max_context_size = 1048576`、`capabilities = ["tool_use"]`。
+
+### 正在进行 / 紧接着要做的
+1. **后台构建**：`build dist` round 2 在跑（task id `bash-ar9gfyui`，日志 `.cache/pe/build-dist-ext2.log`，`timeout: 7200`）。
+   round 1 失败仅因当时 `installer.nsi` 旧 PATH 宏的 NSIS 语法（`Invalid command: "0"`），现已修。`KIMI_WIN7_ELECTRON_DIST` 用仓库 `.cache/electron-dist`（45.1.0 已核对）。
+2. **构建完成后必须核对**：
+   - `BUILD_DIST_EXIT=0`、`package-check`（含新 mustContain/noStringsIn）、`check-bundle` **12 rules 0 did not fire**、`install-check`（默认带 `/KIMI_NO_PS72 /KIMI_NO_GIT`）通过。
+   - 确认本机 `C:\Program Files\PowerShell\7` **未创建**、本机 `C:\Program Files\Git` 未被替换（本机原有 `C:\Program Files\Git` sha/版本不变）、本机系统 PATH 未多出临时目录。
+   - 本机补跑 `make check`、`make kit`、`make kit-smoke`、`npm test`（构建期间不要跑 `make kit` 以免和 build 抢 `compat/out`）。
+   - `win7 imports` 报告若在 dist 内被重写正常；确认没有遗留临时文件（git status 检查，`reports/baseline/edition-surface.json` 与 `vendor/lockfile/win7-pnpm-lock.yaml` 是应当提交的更新）。
+3. **提交与推送（故意不触发发布）**：全部本机绿后 commit（不加共同作者署名，git push 用 `env http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890 git -c http.version=HTTP/1.1 push`）。
+   **commit message 不要带 `[build-app]` 或 `upstream: pin`**——只让 GitHub CI `series` job 跑（绿即 `ci` 绿），不提前用未经 Win7 真机验证的新包替换线上 `v0.1.0` 资产！
+   用 `gh run list` 确认最新 commit 的 `series` job `success`。先本地测好 Git 模块 overlay sync 等规则与 CI 对齐（CI `work prepare` 从 `overlay/` + `series` 重建，已核对）。
+4. **确认 Win7 关机不可达后暂停 goal**：跑 2–3 次 `ssh -o BatchMode=yes -o ConnectTimeout=5 azusa@192.168.0.107 "echo alive"` 确认不可达，
+   然后 `UpdateGoal(status="blocked")` 并向用户汇报本机已完成项与开机后清单。**严禁**为此建 cron 唤醒任务、严禁碰 `C:\Windows\System32`、严禁碰官方 `Kimi Code` 目录或 `~/.kimi-code`。
+
+### Win7 开机后的验证清单（脚本已备好）
+- 本机 `.cache/pe/remote.mjs`：`node .cache/pe/remote.mjs <本地.cmd> <远端名.cmd>` 自动转 CRLF 并跑远端
+  `D:\Code\kimi-code-win7\kprobes\<name>`（SSH 用户 `azusa`，免密密钥）。远端文件不要裸 `cmd /c D:\...\name.cmd` 传给 ssh（反斜杠会被吃，用 remote.mjs 的带引号方式）。
+  不要跑 `tasklist /m`、不要递归 `dir /s` `~/.kimi-code`。
+- 真机验证内容（可参考本节清单写进 kprobes .cmd/.ps1）：
+  1. 上传新安装包到 `D:\Code\kimi-code-win7`，**不带任何 `/KIMI_NO_*`** 默认 `/S` 安装（或 Session 1 `/rl highest` 计划任务免交互）：
+     断言 `C:\Program Files\KimiCodeCommunity\KimiCodeCommunity.exe` 存在、`C:\Program Files\PowerShell\7\pwsh.exe` 为 `7.2.24`、
+     `C:\Program Files\Git\cmd\git.exe --version` 输出 `git version 2.56.1.windows.2`（exit 0）、`C:\Program Files\Git\bin\bash.exe --version` 可运行、
+     系统 PATH 含 `C:\Program Files\Git\cmd`、系统 `powershell.exe` 仍 `2.0`、系统 UCRT 已有则 PS 目录未多出安装器释放的 UCRT 文件（记录前后对比）。
+  2. 版本比较升级/跳过分支（Win7 上用 MinGW 现场编译或本机编译带过去一个 5KB 假 `git.exe` 打印 `git version 2.50.1.1`）：
+     - 低版本场景：临时卸 Git 后放假 git.exe 在 `C:\Program Files\Git\cmd\git.exe` → 跑主安装包 → 断言变成真 `2.56.1.windows.2`。
+     - 高版本跳过场景：换成假 `git.exe` 打印 `git version 9.9.9.9` → 跑主安装包 → 断言仍输出 `9.9.9.9`（未触发捆绑 Git 覆盖）。测完恢复真 Git 安装或清理干净。
+  3. 写社区 `C:\Users\azusa\.kimi-code-community\config.toml`（内容见上面 schema；先备份若已存在，测后保留或恢复均可但绝不碰 `.kimi-code`），
+     通过 Session 1 计划任务启动 `KimiCodeCommunity.exe`，等 `server.token` 与 `server/instances/*.json` 就绪后，用
+     `ELECTRON_RUN_AS_NODE=1` + `C:\Program Files\KimiCodeCommunity\KimiCodeCommunity.exe` 运行已备好的 `.cache/pe/win7-llm-probe.mjs`
+     （脚本会自己找 home_dir 属于 `.kimi-code-community` 的内嵌 server、POST 会话 `permission_mode:"yolo"`、PUT prompt、循环 `:wait`、GET turns 核对
+     Bash 工具输出与 assistant 回复都含 `KIMI_WIN7_LLM_TOOL_OK`，输出 `win7-llm-probe-result.json`）。把结果 scp 回本仓库 `reports/manual/` 并更新
+     `win7-verdict.md` `## 当前结论`（把对应「待复核」项移入已实测）。
+  4. 真机全过后，推送带 `[build-app]` 的提交触发 `ci.yml` `series`+`app` 全绿发布线上安装包（或 `workflow_dispatch`），下载线上 `v0.1.0` 资产核对 `digest` 并在 Win7 复核安装、确认 release 正文与线上资产一致；最后 `UpdateGoal(status="complete")`。
+
+### 复用工具与硬纪律速查
+- 改 `work/` 补丁 → `git -C work commit --no-verify`（跳过 husky 注释扫描/oxlint）→ 手动把 patch 相对路径追加到 `patches/series` 对应位置 → `make reroll` → `make check`。
+  补丁 subject `<topic>/<NNNN>: …` ≤80 字符，带 `Upstream: not-required` / `Topic:` / `Verified:` trailer，body ≥20 字符。
+- overlay 改动在 `overlay/` 改（不手改 `work/companion` 作为长期来源），构建前 `cp -r overlay/companion/. work/companion/` 同步进当前 work 树。
+- 新增文件走 `overlay/companion/`（不能直接改上游已有路径做 overlay，`overlay-check` 会报已存在）；改上游已有文件用 `work/` + patch。
+- 绝不并行执行「Write 文件 + 依赖该文件的 Bash」；绝不用 bash 内联 `node -e` 写带反斜杠或 NSIS `$` 的字符串（用 Write 写 .mjs 脚本再执行）。
+- NSIS：`File` 是编译期指令（宏被调用就会找文件，不管运行时分支）；`makensis` 从 `app-builder-lib` 的 `getMakeNsisPath()` 取 `{ path, env }`，
+  `!include` 路径用反斜杠绝对路径；`-WX` 下未引用的函数会报 6010 warning；`Function` 内 `nsExec::ExecToStack` 输出栈顺序是 Pop 退出码、Pop stdout。
+
+### 补记（2026-12-23 02:3x — round 2 build dist 全绿、gitconfig 正则修复后正在跑最终 build package）
+
+- **`build dist` round 2 已 `BUILD_DIST_EXIT=0` 全绿通过**（耗时约 13 分钟）：
+  - `check-bundle: 12 rule(s), 0 did not fire`（全部 12 条 L1 别名在真实构建触发）；
+  - `package-check: 670 assertion(s)` 构建树与 `install-check` 实装树各 670/670（含新加的 asar stub 标记 `mustContain` 与 renderer `membership-revoked-dialog`/`global-feedback-dialog` `noStringsIn`，stub 标记串实测出现在 `out/controller-*.cjs`）；
+  - `install-check` 通过（卸载 `Uninstall KimiCodeCommunity.exe /S` exit 0）；`win7 runcheck` 5/5（`PTY_OK`、`NATIVE_OK`）；`win7 depends` 254 二进制 0 failing；两条 `win7 graph` 0 unresolved。
+  - **本机隔离硬指标实测全 `true`**（`.cache/pe/host-isolation-baseline.json` 前后对比，`after-build-checks.mjs` 输出到 `.cache/pe/post-build-summary.json`）：构建后本机 `C:\Program Files\PowerShell\7` 仍未创建（`ps7AbsentBeforeAndAfter: true`）、本机 Git 仍是 `git version 2.56.0.windows.4` 未替换（`hostGitUnchanged: true`）、系统 PATH 注册表原文逐字节未变（`hostSystemPathUnchanged: true`）。
+- **代码审计新抓出一个隐蔽 bug 并已修**：`tools/git/adapt.mjs` 清理 `credential helper-selector` 的正则原先写成 `/^s*helpers*=s*helper-selectors*$/m`（`\s` 被吃成 `s`），`.replace` 静默没替换，`.cache/git-win7/tree/etc/gitconfig` 里仍是 `helper = helper-selector`。已改成导出的纯函数 `cleanGitConfigText`（找不到替换行或替换后仍含 `helper-selector` 直接 `throw`），有单测覆盖（`npm test` 现 **43/43 PASS**）。因此 round 2 内嵌的 Git 安装包还是旧 gitconfig，必须重打。
+- **Git CI 门禁补了一个 GitHub Actions 真实语义坑**：gate 跳过 `build-and-release` job 时整个 workflow run 的 conclusion 仍是 `success`（skipped job 不会让 run 失败），若只看 run conclusion 会导致「失败后一小时 skip、再一小时重跑」交替。已改 `previousGitRun` 逐 run 查 jobs 并用纯函数 `pickRelevantPriorRun` 忽略 `skipped` 的 build job（有单测）。`ci.yml` 发布步骤已加 `if: github.event_name != 'pull_request'`。
+- **`tools/release/prepare.mjs`**：`gather` 的 `artifacts` 过滤器收窄为只列当前 pin 的 `kimi-code-win7-*-win-x64.exe` 和 `dist/git/Git-*-Win7-x64.exe`（不再混入中间产物 `*.nsis.7z`、`__uninstaller.exe` 和 `dist/` 下旧 pin 安装包）；实测 `release prepare` 生成正文包含干净的「商业面清单已全部接线：9 项关闭/屏蔽已生效，3 项为有意保留」与「捆绑组件」版本段。
+- **当前正在跑**：后台最终一轮 `node tools/cli.mjs build package`（task id `bash-ucrwg4zp`，日志 `.cache/pe/build-package-final.log`，标记 `BUILD_PACKAGE_EXIT=`，`timeout: 7200`），它会重跑 `git package`（用上修好的 `cleanGitConfigText`）并完整跑 `build:renderer` + `dist:prebuilt-renderer` + `package check` + `install-check` + 全部 Win7 PE 门禁 + `check-bundle`。
+- **它结束后的固定动作顺序**（按序执行，别乱序）：
+  1. 确认日志末尾 `BUILD_PACKAGE_EXIT=0`；跑 `node .cache/pe/after-build-checks.mjs`（这次 `gitConfigClean` 也必须 `true`，脚本 exit 0），记录最终主安装包精确字节数与 sha256 到文档/CHANGELOG/README（替换原文档里「约 330 MB」估算为精确字节/MiB，若有变化）。
+  2. 再跑 kit 检查（此时 `build package` 已完成，不会抢 `compat/out`）：`make kit`（`kit build`）→ `node tools/cli.mjs kit smoke` → 注意 **不要** 对 `compat/out` 跑不带 `--report-only` 的 `win7 imports` CLI（会把 `reports/win7-imports.json` 覆盖成 kit 子目录扫描，破坏主包报告；用 `after-build-checks` 先读主包报告或在 `kit-smoke` 前跑完 `after-build-checks`）。跑 `make check`、`npm test`。
+  3. 提交全部改动（含新 `modules/`、`tools/`、7 个 stub、2 个 patch、`patches/series`、`reports/baseline/edition-surface.json`、`vendor/lockfile/win7-pnpm-lock.yaml`、`reports/manual/model-endpoint-probe-192.168.0.112.json` 等；`git status` 核对无临时文件）。commit message **不带** `[build-app]` 也不带 `upstream: pin`，用 `env http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890 git -c http.version=HTTP/1.1 push origin main` 推送。
+  4. `https_proxy=http://127.0.0.1:7890 gh run list --repo yuunnn-w/kimi-code-win7 --branch main --limit 5` 找到对应 commit 的 `ci` run，等 `series` job `success`（`app` job 因 commit message 不含触发词会被跳过，这是有意为之，线上 `v0.1.0` 资产和正文保持已被 Win7 验证过的版本）。
+  5. 用 2–3 次 `ssh -o BatchMode=yes -o ConnectTimeout=5 azusa@192.168.0.107 "echo alive"` 确认 Win7 关机不可达，然后 `UpdateGoal(status="blocked")` 向用户清晰汇报本机全部成果、CI `series` 结果和开机后验证清单（一键脚本 `.cache/pe/drive-win7-verification.mjs` 已备好且 `node --check` 通过；用户开机后先 `UpdateGoal(status="active")` 或直接跑它推进到 complete）。

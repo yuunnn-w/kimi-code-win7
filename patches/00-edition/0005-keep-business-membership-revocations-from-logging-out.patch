@@ -1,0 +1,83 @@
+From 8518d3e679b21cd7c48a9fd32f391875ed2caaa1 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Wed, 23 Dec 2026 01:59:00 +0800
+Subject: [PATCH 18/18] 00-edition/0005: keep business membership revocations
+ from logging out
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+Upstream's handleBusinessMembershipRevoked() does more than open a modal: it calls api.logout
+and resets auth state immediately, and onMainNotice returns early instead of showing a normal
+warning toast. Simply hiding BusinessMembershipRevokedDialog.vue would silently log the user out
+with no UI at all.
+
+Guard handleBusinessMembershipRevoked and the early-return modal branch with feature('account.businessMembership')
+from @kimi-win7/edition (false in this edition's manifest). Workspace errors still land in managedWorkspacesError
+and normal notice toasts. Must not grow into altering OAuth token refresh or packages/account protocol error codes.
+
+Upstream: not-required
+Topic: 00-edition
+Risk: low
+Anchors: packages/app-client/src/stores/auth.ts#handleBusinessMembershipRevoked
+Verified: 2026-12-23 f36086c
+---
+ packages/app-client/package.json                            | 1 +
+ packages/app-client/src/composables/useMainTurnLifecycle.ts | 3 ++-
+ packages/app-client/src/stores/auth.ts                      | 4 ++++
+ 3 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/packages/app-client/package.json b/packages/app-client/package.json
+index 3578e013..6af71809 100644
+--- a/packages/app-client/package.json
++++ b/packages/app-client/package.json
+@@ -16,6 +16,7 @@
+     "./package.json": "./package.json"
+   },
+   "dependencies": {
++    "@kimi-win7/edition": "workspace:*",
+     "@moonshot-ai/app-composer": "workspace:^",
+     "@moonshot-ai/app-core": "workspace:^",
+     "@moonshot-ai/app-i18n": "workspace:^",
+diff --git a/packages/app-client/src/composables/useMainTurnLifecycle.ts b/packages/app-client/src/composables/useMainTurnLifecycle.ts
+index 61da842b..2b975bf3 100644
+--- a/packages/app-client/src/composables/useMainTurnLifecycle.ts
++++ b/packages/app-client/src/composables/useMainTurnLifecycle.ts
+@@ -11,6 +11,7 @@ import {
+ } from '@moonshot-ai/app-core/conversation';
+ import { t } from '../client/deps';
+ import { clearTurnFileHistorySession } from '../client/turnFileHistory';
++import { feature } from '@kimi-win7/edition';
+ import { openModelPicker } from '../contracts';
+ import { authStore } from '../stores/auth';
+ import { modelSwitchConfirmStore } from '../stores/modelSwitchConfirm';
+@@ -214,7 +215,7 @@ function createMainTurnLifecycle() {
+   function onMainNotice(sessionId: string, notice: ConversationNotice): void {
+     if (notice.level === 'error' && isLocalManagedSession(sessionId)) {
+       const providerErrorCode = extractNoticeProviderErrorCode(notice.detail);
+-      if (isBusinessMembershipRevokedCode(providerErrorCode)) {
++      if (feature('account.businessMembership') && isBusinessMembershipRevokedCode(providerErrorCode)) {
+         void authStore().handleBusinessMembershipRevoked();
+         return;
+       }
+diff --git a/packages/app-client/src/stores/auth.ts b/packages/app-client/src/stores/auth.ts
+index 5ed79a6b..06a179d6 100644
+--- a/packages/app-client/src/stores/auth.ts
++++ b/packages/app-client/src/stores/auth.ts
+@@ -13,6 +13,7 @@ import {
+   SERVER_AUTH_UNAUTHORIZED_CODE,
+ } from '@moonshot-ai/app-core/api';
+ import { classifyConnectIssue, isFreePlan, type ConnectIssue } from '@moonshot-ai/app-core/lib';
++import { feature } from '@kimi-win7/edition';
+ import { track, type OperationFailureReporter } from '../contracts';
+ import type { ManagedMembership } from '../client/types';
+ import { clientPinia } from './pinia';
+@@ -434,6 +435,9 @@ export const useAuthStore = defineStore('kimi.auth', () => {
+   }
+ 
+   function handleBusinessMembershipRevoked(): Promise<void> {
++    if (!feature('account.businessMembership')) {
++      return Promise.resolve();
++    }
+     if (revokingFlight !== null) return revokingFlight;
+     businessMembershipRevokedOpen.value = true;
+     revocationLogoutPending = true;

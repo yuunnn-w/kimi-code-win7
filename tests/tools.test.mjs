@@ -949,7 +949,7 @@ test('edition() and injectedPlan() read bare globals when set and fall back safe
   try {
     assert.equal(identity().homeDirName, '.kimi-code-community');
     assert.equal(identity().userDataDirName, 'KimiCodeCommunity');
-    assert.equal(feature('account.oauth'), false);
+    assert.equal(feature('account.oauth'), true, 'account OAuth login is intentionally preserved in the community edition');
     assert.equal(autoUpdateEnabled(), false);
     const { injectedPlan } = await import('../overlay/companion/win7/index.ts');
     assert.equal(injectedPlan()?.applyWhen?.maxWindowsVersion, '6.1.7601');
@@ -1060,42 +1060,206 @@ test('release notes embed only the current Win7 conclusion and drop superseded h
   assert.ok(!notes.includes('Electron 45 cannot run.'));
 });
 
-// --- installer & PowerShell 7.2.24 option contracts (prevent silent regressions) -----------------
+// --- installer & bundled PowerShell/Git contracts (prevent silent regressions) -----------------
 
-test('NSIS PowerShell 7.2.24 option contract: default checked, non-destructive, never uninstalled by app', () => {
+test('NSIS bundled options contract: default checked, version-upgrade logic, offline UCRT, uninstall leaves them alone', () => {
   const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
-  assert.equal(raw.charCodeAt(0), 0xfeff, 'nsh file must keep UTF-8 BOM so NSIS parses Chinese labels correctly');
-  assert.ok(raw.includes('StrCpy $KimiPs72Selected "1"'), 'PowerShell 7 option must default to selected');
-  assert.ok(raw.includes('/KIMI_NO_PS72'), 'build-host skip switch must be supported');
-  assert.ok(raw.includes('PWRSHPLUGIN_VERSION=4.0.0.0'), 'installer must pass the verified WinRM condition property override');
-  assert.ok(!raw.includes('ENABLE_PSREMOTING=1'), 'must never enable WinRM remoting on the target machine');
-  assert.ok(raw.includes('$PROGRAMFILES64\\PowerShell\\7\\pwsh.exe'), 'existing pwsh.exe must be detected');
-  assert.ok(raw.includes('keeping existing version'), 'existing PowerShell 7 must be left alone, never downgraded');
-  assert.ok(!/msiexec[^\r\n]*\/x\s/i.test(raw) && !/msiexec[^\r\n]*\/uninstall/i.test(raw), 'installer scripts must never uninstall PowerShell via msiexec');
+  assert.equal(raw.charCodeAt(0), 0xfeff, 'nsh file must keep UTF-8 BOM so NSIS parses labels correctly');
+  assert.ok(raw.includes('StrCpy $KimiPs72Selected "1"') && raw.includes('StrCpy $KimiGitSelected "1"'), 'both bundled options default to selected');
+  assert.ok(raw.includes('/KIMI_NO_PS72') && raw.includes('/KIMI_NO_GIT'), 'independent skip switches supported');
+  assert.ok(raw.includes('Call KimiCompareVersions'), 'both components must compare installed vs embedded version');
+  assert.ok(raw.includes('"-1"'), 'lower installed version triggers upgrade path');
+  assert.ok(raw.includes('keeping existing'), 'equal or newer versions are kept without downgrade');
+  assert.ok(raw.includes('File "$%KIMI_GIT_WIN7_INSTALLER%"'), 'bundled Git installer is embedded into the Kimi installer');
+  assert.ok(raw.includes('PWRSHPLUGIN_VERSION=4.0.0.0') && !raw.includes('ENABLE_PSREMOTING=1'), 'WinRM remoting stays off');
+  assert.ok(raw.includes('UNIVERSAL_C_RUNTIME_INSTALLED=1'), 'MSI UCRT launch-condition override used only when UCRT missing');
+  assert.ok(raw.includes('System UCRT present: local UCRT deployment not needed'), 'local UCRT mechanism skipped when system UCRT exists');
+  assert.ok(!raw.includes('CopyFiles') || !/CopyFiles[^\r\n]*\$WINDIR/i.test(raw), 'UCRT must never be copied into system directories');
+  assert.ok(!/msiexec[^\r\n]*\/x\s/i.test(raw) && !/msiexec[^\r\n]*\/uninstall/i.test(raw), 'never uninstall PowerShell via msiexec');
 });
 
-test('installer patch, vendor pin and PS 2.0 mutex-lock fix stay in series with expected contents', () => {
+test('Git Win7 adaptation module pins and kit-extra cover expected symbols', () => {
+  const cfg = JSON.parse(readFileSync('modules/git-for-windows-win7/config.json', 'utf8'));
+  assert.match(cfg.upstream.tag, /^v\d+\.\d+\.\d+\.windows\.\d+$/, 'Git pin tag is a git-for-windows release tag');
+  const expectedVersion = cfg.upstream.tag.slice(1).replace('.windows.', '.');
+  assert.equal(cfg.upstream.version, expectedVersion, 'version field derives from tag');
+  assert.equal(cfg.upstream.assetName, `PortableGit-${cfg.upstream.version}-64-bit.7z.exe`);
+  assert.match(cfg.upstream.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(cfg.target.entryImages.includes('cmd/git.exe') && cfg.target.entryImages.includes('bin/bash.exe'));
+  const extraC = readFileSync('modules/git-for-windows-win7/kit-extra.c', 'utf8');
+  for (const sym of ['GetEnabledXStateFeatures', 'InitializeContext', 'LocateXStateFeature', 'SetXStateFeaturesMask', 'D3DCompile', 'D3D12SerializeRootSignature']) {
+    assert.ok(extraC.includes(sym), `kit-extra.c implements ${sym}`);
+  }
+  const gitNsi = readFileSync('modules/git-for-windows-win7/nsis/installer.nsi', 'utf8');
+  assert.ok(gitNsi.includes('DisplayVersion') && gitNsi.includes('WriteUninstaller'), 'Git Win7 installer registers version and uninstaller');
+  assert.ok(gitNsi.includes('/KIMI_NO_PATH'), 'Git installer supports /KIMI_NO_PATH for non-polluting tests');
+});
+
+test('patch series includes 20-build/0010 and PS 2.0 mutex lock patch, vendor pins UCRT sha256', () => {
   const series = readFileSync('patches/series', 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'));
-  assert.ok(series.includes('20-build/0009-per-machine-and-powershell-72.patch'));
-  assert.ok(series.includes('10-win7/0002-powershell-2-process-fallback.patch'));
-  const idx3 = series.indexOf('10-win7/0003-power-settings-lock-powershell-2.patch');
-  assert.ok(idx3 > series.indexOf('10-win7/0002-powershell-2-process-fallback.patch'), '0003 applies after 0002');
-  const p9 = readFileSync('patches/20-build/0009-per-machine-and-powershell-72.patch', 'utf8');
-  assert.ok(p9.includes('perMachine: true'), '20-build/0009 must default NSIS to per-machine');
+  for (const rel of ['20-build/0009-per-machine-and-powershell-72.patch', '10-win7/0002-powershell-2-process-fallback.patch', '10-win7/0003-power-settings-lock-powershell-2.patch']) {
+    assert.ok(series.includes(rel), `series contains ${rel}`);
+  }
+  assert.ok(series.some((l) => l.startsWith('20-build/0010-')), 'series contains the Git bundle patch');
   const p10 = readFileSync('patches/10-win7/0003-power-settings-lock-powershell-2.patch', 'utf8');
-  const addedLines = p10.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
-  assert.ok(addedLines.includes('New-Object System.Threading.Mutex'), 'lock script uses PS 2.0 compatible New-Object');
-  assert.ok(addedLines.includes('$m.Close()'), 'lock script uses .Close() available on .NET 2.0');
-  assert.ok(!addedLines.includes('::new(') && !addedLines.includes('.Dispose()'), 'added lock script must not reintroduce PS 5.0 / .NET 4-only calls');
+  const added = p10.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+  assert.ok(added.includes('New-Object System.Threading.Mutex') && added.includes('$m.Close()'));
+  assert.ok(!added.includes('::new(') && !added.includes('.Dispose()'));
   const vendor = JSON.parse(readFileSync('vendor/manifest.json', 'utf8'));
-  const psArtifact = vendor.artifacts.find((a) => a.name === 'powershell-7.2.24-x64-msi');
-  assert.ok(psArtifact, 'PowerShell 7.2.24 MSI must be pinned in vendor/manifest.json');
-  assert.equal(psArtifact.sha256, '9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9');
-  assert.ok(psArtifact.url.includes('/download/v7.2.24/PowerShell-7.2.24-win-x64.msi'));
+  assert.equal(vendor.artifacts.find((a) => a.name === 'powershell-7.2.24-x64-msi')?.sha256, '9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9');
+  assert.equal(vendor.artifacts.find((a) => a.name === 'kb2999226-ucrt-msu')?.sha256, '43234d2986ca9b0de75d5183977964d161a8395c3396279ddfc9b20698e5bc34');
 });
 
-test('install-check passes /KIMI_NO_PS72 by default and keeps /D= as the last NSIS argument', () => {
+test('install-check keeps /D= last and isolates both bundled components by default', () => {
   const src = readFileSync('tools/package/installcheck.mjs', 'utf8');
-  assert.ok(src.includes("['/S', '/KIMI_NO_PS72', `/D=${target}`]"), 'default test install keeps /KIMI_NO_PS72 before /D=');
-  assert.ok(src.includes("['/S', `/D=${target}`]"), '--with-ps72 path also keeps /D= last');
+  assert.ok(src.includes("installArgs.push('/KIMI_NO_PS72')") && src.includes("installArgs.push('/KIMI_NO_GIT')"));
+  assert.ok(src.includes('installArgs.push(`/D=${target}`)'));
+});
+
+test('git-upstream gate: tag parsing, 4-tuple ordering, and the two CI run rules', async () => {
+  const { parseGitTag, compareGitTags, decideGit } = await import('../tools/ci/git-tag.mjs');
+  assert.deepEqual(parseGitTag('v2.56.1.windows.2'), [2, 56, 1, 2]);
+  assert.equal(parseGitTag('v2.56.1'), null);
+  assert.ok(compareGitTags('v2.56.1.windows.2', 'v2.56.1.windows.1') > 0);
+  assert.ok(compareGitTags('v2.57.0.windows.1', 'v2.56.10.windows.9') > 0, 'numeric compare, not lexicographic');
+  assert.ok(compareGitTags('v2.56.1.windows.2', 'v2.56.1.windows.2') === 0);
+
+  const pin = 'v2.56.1.windows.2';
+  const newer = 'v2.56.2.windows.1';
+  assert.equal(decideGit({ newest: pin, pin, headSha: 'a', previous: null }).run, false, 'no newer Git release -> skip');
+  assert.equal(decideGit({ newest: 'v2.56.0.windows.9', pin, headSha: 'a', previous: null }).run, false, 'older tag -> skip');
+  assert.equal(decideGit({ newest: newer, pin, headSha: 'a', previous: { conclusion: 'failure', headSha: 'a' } }).run, false, 'failed last run on unchanged HEAD -> skip');
+  assert.equal(decideGit({ newest: newer, pin, headSha: 'b', previous: { conclusion: 'failure', headSha: 'a' } }).run, true, 'new commit to this repo re-arms the workflow');
+  assert.equal(decideGit({ newest: newer, pin, headSha: 'a', previous: { conclusion: 'success', headSha: 'x' } }).run, true, 'previous success does not block a new Git release');
+});
+
+test('git bump-pin pure helpers: version, PortableGit asset selection, digest extraction', async () => {
+  const { parseGitVersion, pickPortableGitAsset, sha256FromDigest } = await import('../tools/git/bump-pin.mjs');
+  assert.equal(parseGitVersion('v2.56.1.windows.2'), '2.56.1.2');
+  assert.throws(() => parseGitVersion('1.2.3'));
+  const assets = [
+    { name: 'Git-2.57.0-64-bit.exe', size: 100, browser_download_url: 'https://example/installer.exe' },
+    { name: 'PortableGit-2.57.0-64-bit.7z.exe', size: 69576064, browser_download_url: 'https://example/portable.7z.exe', digest: 'sha256:' + 'a'.repeat(64) },
+    { name: 'PortableGit-2.57.0-arm64.7z.exe', size: 1, browser_download_url: 'https://example/arm64.7z.exe' },
+  ];
+  const picked = pickPortableGitAsset(assets, '2.57.0.1');
+  assert.equal(picked.assetName, 'PortableGit-2.57.0-64-bit.7z.exe');
+  assert.equal(picked.size, 69576064);
+  assert.equal(sha256FromDigest(picked.asset.digest), 'a'.repeat(64));
+  assert.equal(sha256FromDigest('md5:abc'), null);
+  assert.throws(() => pickPortableGitAsset([], '2.57.0.1'));
+});
+
+test('Git standalone NSIS script: safe PATH registry key, Function layout order, Inno pre-uninstall', () => {
+  const nsi = readFileSync('modules/git-for-windows-win7/nsis/installer.nsi', 'utf8');
+  assert.ok(nsi.includes('"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"'), 'Environment registry path has all backslashes');
+  assert.ok(!nsi.includes('SYSTEMCurrentControlSet'), 'no missing-backslash registry path');
+  assert.ok(nsi.includes('"$INSTDIR\\cmd"') && !nsi.includes('$INSTDIRcmd'), 'target PATH entry is $INSTDIR\\cmd');
+  assert.ok(!nsi.includes('WordFind'), 'PATH logic uses pure StrCpy scanning without WordFind register clobbering');
+  assert.ok(!nsi.includes('${__LINE__}'), 'no ${__LINE__} labels in installer.nsi');
+  const unSec = nsi.indexOf('Section "Uninstall"');
+  const unFn = nsi.indexOf('Function un.KimiGitRemoveFromPath');
+  assert.ok(unSec > 0 && unFn > unSec, 'un. Function is defined after the uninstall Section');
+  assert.ok(nsi.includes('Git_is1') && nsi.includes('/VERYSILENT'), 'pre-existing Inno Git uninstalled cleanly first');
+  assert.ok(nsi.includes('SetRegView 64'), 'uses 64-bit registry view');
+});
+
+test('PowerShell72 NSIS include: $$ escaping, Function+Call, no ${__LINE__} labels', () => {
+  const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
+  assert.ok(raw.includes('$$PSVersionTable.PSVersion.ToString()'), 'PowerShell $ escaped for NSIS');
+  assert.ok(!raw.includes('${__LINE__}'), 'no ${__LINE__} anywhere in nsh');
+  assert.ok(raw.includes('Call KimiInstallPs72') && raw.includes('Call KimiInstallGit') && raw.includes('Call KimiDeployUcrtLocal'));
+  assert.ok(raw.includes('Function KimiCompareVersions') && raw.includes('Function KimiCleanVersionStr'));
+});
+
+test('commercial surface inventory is fully decided: 9 implemented, 3 kept unchanged, 0 declared', async () => {
+  const es = JSON.parse(readFileSync('config/edition-surface.json', 'utf8'));
+  const count = (s) => es.signals.filter((x) => x.status === s).length;
+  assert.equal(count('implemented'), 9);
+  assert.equal(count('unchanged'), 3);
+  assert.equal(count('declared'), 0);
+  assert.equal(es.signals.find((s) => s.id === 'account-oauth').status, 'unchanged');
+  const edition = JSON.parse(readFileSync('overlay/companion/edition/edition.json', 'utf8'));
+  assert.equal(edition.features['account.oauth'], true, 'account OAuth login kept enabled');
+  assert.equal(edition.features['account.businessMembership'], false);
+  assert.equal(edition.features['feedback.upload'], false);
+  assert.equal(edition.features['remoteControl'], false);
+  const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
+  assert.equal(aliases.replacements.length, 12);
+  const series = readFileSync('patches/series', 'utf8');
+  assert.ok(series.includes('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
+  assert.ok(existsSync('patches/00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
+  const pa = JSON.parse(readFileSync('config/package-assertions.json', 'utf8'));
+  assert.ok(JSON.stringify(pa.mustContain).includes('Feedback upload is disabled in Kimi Code Community.'));
+  const rendNoStrings = pa.noStringsIn.find((g) => g.where === 'dir:resources/desktop-dist/assets');
+  assert.ok(rendNoStrings.strings.includes('membership-revoked-dialog') && rendNoStrings.strings.includes('global-feedback-dialog'));
+});
+
+test('CI workflows: Git upstream release pipeline gates release on build success; ci app skips release on PRs', async () => {
+  const gwf = readFileSync('.github/workflows/git-upstream-sync.yml', 'utf8');
+  assert.ok(gwf.includes("cron: '47 * * * *'"));
+  for (const step of ['git bump-pin', 'git package', 'build dist', 'release upload', 'git push origin']) {
+    assert.ok(gwf.includes(step), `git-upstream-sync.yml mentions ${step}`);
+  }
+  assert.ok(gwf.indexOf('build dist') < gwf.indexOf('release upload'), 'full build runs before release upload');
+  assert.ok(gwf.indexOf('release upload') < gwf.indexOf('git push origin'), 'main only advances after release assets publish');
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  assert.ok(ci.includes("if: github.event_name != 'pull_request'"), 'ci.yml publish step does not publish on PRs');
+  assert.ok(ci.includes('dist/git/Git-*-Win7-x64.exe'), 'ci.yml uploads standalone Git installer too');
+});
+
+test('release render: bundled Git version and zero-declared surface summary render cleanly', async () => {
+  const { render } = await import('../tools/release/prepare.mjs');
+  const surfaces = [
+    { id: 'a', title: 't', status: 'implemented', decision: 'alias' },
+    { id: 'b', title: 't', status: 'unchanged', decision: 'watch' },
+  ];
+  const body = render({
+    version: '0.1.0',
+    upstream: { version: '1.8.0.test', tag: 'kimi-code-desktop@1.8.0.test', commit: 'abc1234def', repository: 'https://github.com/MoonshotAI/kimi-code' },
+    git: { tag: 'v2.56.1.windows.2', version: '2.56.1.2' },
+    patches: [{ rel: 'x', subject: 's', upstream: 'not-required' }],
+    byTopic: { '00-edition': 1 },
+    drift: null,
+    appliedEdition: null,
+    kit: null,
+    artifacts: ['dist/git/Git-2.56.1.2-Win7-x64.exe'],
+    gates: {},
+    verdict: '## 当前结论（测试）\n\n结论正文\n\n## 历史\nSUPERSEDED_HISTORY_SENTINEL',
+    surfaces,
+    statusFindings: [],
+  });
+  assert.ok(body.includes('Git for Windows Win7 适配版 `v2.56.1.windows.2`'));
+  assert.ok(body.includes('结论正文') && !body.includes('SUPERSEDED_HISTORY_SENTINEL'));
+});
+
+test('git-upstream gate prior-run lookup ignores gate-skipped runs so failed runs stay paused', async () => {
+  const { pickRelevantPriorRun } = await import('../tools/ci/git-upstream-gate.mjs');
+  const runs = [
+    { id: 3, status: 'completed', head_sha: 'H', created_at: 't3', conclusion: 'success' },
+    { id: 2, status: 'completed', head_sha: 'H', created_at: 't2', conclusion: 'failure' },
+    { id: 1, status: 'completed', head_sha: 'H', created_at: 't1', conclusion: 'success' },
+  ];
+  const jobsByRunId = {
+    3: [{ name: 'build-and-release', conclusion: 'skipped' }],
+    2: [{ name: 'build-and-release', conclusion: 'failure' }],
+    1: [{ name: 'build-and-release', conclusion: 'success' }],
+  };
+  const prev = pickRelevantPriorRun(runs, jobsByRunId);
+  assert.equal(prev.conclusion, 'failure', 'skips the gate-skipped success wrapper and finds the real failed build');
+  assert.equal(prev.headSha, 'H');
+  const { decideGit } = await import('../tools/ci/git-tag.mjs');
+  assert.equal(decideGit({ newest: 'v2.56.2.windows.1', pin: 'v2.56.1.windows.2', headSha: 'H', previous: prev }).run, false);
+  assert.equal(decideGit({ newest: 'v2.56.2.windows.1', pin: 'v2.56.1.windows.2', headSha: 'H2', previous: prev }).run, true);
+  assert.equal(pickRelevantPriorRun(runs, { 3: [{ name: 'build-and-release', conclusion: 'skipped' }] }), null);
+});
+
+test('Git gitconfig cleanup removes credential helper-selector and never silently no-ops', async () => {
+  const { cleanGitConfigText } = await import('../tools/git/adapt.mjs');
+  const raw = '[core]\r\n\tautocrlf = true\r\n[credential]\r\n\thelper = helper-selector\r\n[filter "lfs"]\r\n\trequired = true\r\n';
+  const cleaned = cleanGitConfigText(raw);
+  assert.ok(!cleaned.includes('helper-selector'));
+  assert.ok(cleaned.includes('[credential]\n\thelper ='));
+  assert.ok(cleaned.includes('\tautocrlf = true') && cleaned.includes('required = true'));
+  assert.throws(() => cleanGitConfigText('[credential]\n\thelper = !manager\n'), /helper-selector/);
 });

@@ -3,8 +3,9 @@
 [中文](README.zh-CN.md)
 
 A **patch project** for [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code): it turns
-upstream's Kimi Code Desktop into a **community edition** (no commercial surfaces — account, plans,
-quota, upgrade prompts, feedback upload, product telemetry, auto-update) that runs on
+upstream's Kimi Code Desktop into a **community edition** (plan/quota/upgrade prompts, cloud announcement popups,
+feedback upload, product telemetry, commercial auto-update, cloud remote control and the membership-revoked modal
+closed — while account OAuth login and BYOK remain available) that runs on
 **Windows 7 SP1 x64** with the compatibility layer **inside the installer**. The user installs one
 thing; the app never asks for VxKex, a VC++ runtime, or "install X to get full functionality".
 
@@ -24,7 +25,12 @@ never committed here; a built app contains both, and the reservation reaches onl
 
 Pinned upstream: `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`.
 
-Installer shape on Windows 7: the NSIS installer now defaults to **per-machine** installation with UAC administrator elevation (`C:\Program Files\KimiCodeCommunity`, separate from official `C:\Program Files\Kimi Code`). The assisted installer shows an option **selected by default** to also install **PowerShell 7.2.24 LTS** (the final 7.2 release, official MSI embedded offline and sha256-pinned, so no download is needed on the target machine). It installs side-by-side into `C:\Program Files\PowerShell\7` and leaves the system's built-in PowerShell 2.0 completely untouched; any existing `pwsh.exe` is never overwritten or downgraded. Uninstalling the community app does **not** uninstall PowerShell 7 (PowerShell keeps its own Windows "Programs and Features" uninstall entry). Upgrading from an earlier per-user install (`%LOCALAPPDATA%\Programs\KimiCodeCommunity`)? Uninstall that per-user copy first. (Bundling the 105.9 MB MSI brings the installer to ~253 MB.)
+Installer shape on Windows 7: the NSIS installer defaults to **per-machine** installation with UAC administrator elevation (`C:\Program Files\KimiCodeCommunity`, separate from official `C:\Program Files\Kimi Code`). On the page after the install directory it shows two **selected-by-default** options (each can be unchecked, and each has its own `/KIMI_NO_PS72` / `/KIMI_NO_GIT` silent switch):
+
+- **PowerShell 7.2.24 LTS** (final 7.2 release, official MSI embedded offline and sha256-pinned): installs into `C:\Program Files\PowerShell\7` and never modifies the system PowerShell 2.0. Installed versions are compared numerically against `7.2.24`: a lower version is upgraded, an equal or newer version is kept (never downgraded). **Offline UCRT**: if system `ucrtbase.dll` is missing, the installer adds the MSI's `UNIVERSAL_C_RUNTIME_INSTALLED=1` override and extracts 16 x64 UCRT DLLs (from the sha256-pinned Microsoft KB2999226 `.msu`, via `expand.exe` only) **next to `pwsh.exe`**, never into `System32`. If system UCRT is already present, that local-UCRT mechanism is not enabled at all.
+- **Git for Windows (Win7 build)** (module `modules/git-for-windows-win7/`, pinned to upstream latest, e.g. `v2.56.1.windows.2`): our own adaptation module patches imports, subsystem and kit forwarders and builds a standalone NSIS installer embedded here (and also uploaded on its own to the GitHub Release). It installs into `C:\Program Files\Git` and appends `C:\Program Files\Git\cmd` to system PATH (deduplicated), with the same version rule: lower upgrades, equal/newer is kept. Upstream's `locateWindowsGitBash` checks `C:\Program Files\Git` and PATH-derived Git roots, so when Git Bash passes upstream's `checkSystemBash` probe Kimi Code's Bash tool uses it, and `git` works on the command line. Pre-existing official Inno Git is cleanly uninstalled via its own uninstaller first so no duplicate uninstall entry remains.
+
+Uninstalling the community app does **not** uninstall PowerShell 7 or Git (each keeps its own Windows "Programs and Features" entry and uninstaller). Upgrading from an earlier per-user install (`%LOCALAPPDATA%\Programs\KimiCodeCommunity`)? Uninstall that per-user copy first. Bundling the PowerShell MSI and Git installer brings the installer to 332,273,967 bytes (~316.9 MiB) measured on the local `build package` run (offline self-contained, nothing downloaded on the target).
 
 Win7 boundary honestly noted: on a machine with only WMF/PowerShell 2.0, `pwsh` 7.2 runs modern syntax and `ConvertTo-Json` fine, but its `Get-CimInstance` still fails (and PowerShell 7 removed `Get-WmiObject`). Interactive GUI terminals use PowerShell 7.2 once installed (`pwsh.exe` is upstream's first choice), while background process-list inspection keeps our `powershell.exe` `Get-WmiObject` fallback. Patch `10-win7/0003` also fixes upstream's uninstall lid-sleep restore mutex script for PowerShell 2.0 (otherwise uninstall stalled for 185 s on lock timeout; now ~2 s).
 
@@ -68,15 +74,14 @@ copy %USERPROFILE%\.kimi-code\config.toml %USERPROFILE%\.kimi-code-community\con
 | `overlay/` | files we **add**, mirrored 1:1 into the work tree (`companion/` namespace) |
 | `config/` | declarative lists: audit signals, the Win7 API table, build recipes |
 | `compat/` | our own Windows 7 fixups + api-set forwarders, generated from real import tables |
-| `tools/` | maintainer CLIs, dependency-free Node ESM |
+| `modules/` | independent adaptation modules (`git-for-windows-win7/`: pin config, `kit-extra.c`, standalone NSIS installer, README) |
+| `tools/` | maintainer CLIs, dependency-free Node ESM (`git/{adapt,package,bump-pin}`, `vendor/ucrt`, `ci/git-upstream-gate`, …) |
 | `docs/` | architecture, patch policy, sync runbook, decommercialization, Win7 design, ADRs |
 
 Five mechanisms, strongest first — that ordering is the design: feature matrix → whole-module
 replacement (build aliases + stubs) → overlay files → line-level patches → binary/dependency layer.
 
-CI: `ci.yml` runs on our own pushes/PRs; `upstream-sync.yml` runs only when upstream publishes a
-newer release, and skips when the previous run failed and this repo has no new commits since
-(`tools/ci/upstream-gate.mjs`).
+CI: `ci.yml` runs on our own pushes/PRs (`series` always; `app` build + full gates + release publish on `[build-app]`, Kimi pin bumps, `workflow_dispatch`; PR runs never write release assets). `upstream-sync.yml` and `git-upstream-sync.yml` run only when Kimi upstream or Git for Windows publishes a newer tag, and skip when the previous run failed and this repo has no new commits since (`tools/ci/upstream-gate.mjs`, `tools/ci/git-upstream-gate.mjs`). `git-upstream-sync.yml` builds the full installer on the runner, publishes the Kimi installer plus the standalone Git Win7 installer and refreshes release notes only after every build gate passes, then advances `main` with the Git pin commit.
 
 ## Status
 
@@ -137,11 +142,18 @@ installer with all package gates and publishes it to the release when triggered 
 manual dispatch). `upstream-sync.yml` runs only when upstream published a newer release, and skips when the
 previous run failed while this repository has no new commits (`tools/ci/upstream-gate.mjs`).
 
-Open, by impact: wiring the remaining commercial surfaces — `account-oauth`, `business-membership`,
-`feedback-survey`, `remote-control`, each with its measured landing points in `docs/decommercialization.md`
-— they are recorded as declared, not done (`plan-usage-quota`, `upgrade-prompts`, `commercial-branding`,
-`auto-update-channel` and `telemetry` are implemented and carry evidence); running a real BYOK/model-provider
-conversation on Windows 7; and code signing (neither the app nor the kit is signed yet).
+Commercial inventory (`config/edition-surface.json`): **9 `implemented`, 3 `unchanged` (intentionally kept), 0 `declared`**.
+Newly closed with L1 aliases (plus patch `00-edition/0005` so hiding the modal never silently logs the user out):
+`feedback-survey`, `remote-control`, `business-membership`. Intentionally kept (`unchanged`): `account-oauth`
+(account OAuth login stays enabled alongside BYOK, `edition.json` `account.oauth=true`), `managed-catalog` and
+`marketplace`. Bundle-level proof comes from `edition check-bundle` (all 12 alias rules must fire) and `package check`
+(`config/package-assertions.json` asserts stub markers in `app.asar` and the absence of the replaced dialog class
+names in the renderer).
+
+Still open (by impact): real-machine Windows 7 verification of the newly bundled Git installer, the missing-system-UCRT
+local deployment branch, and version-compare upgrade paths; running a real conversation + Bash tool turn on Windows 7
+with the test model `http://192.168.0.112:8080/v1` (`qwen3.8-flash-next-iq3_s` — endpoint `/models` and OpenAI
+`tool_calls` already verified reachable from the build host). Code signing is intentionally out of scope.
 
 See `docs/architecture.md` for how it fits together and `patches/README.md` for what a patch must
 look like. Contributing notes are in `CONTRIBUTING.md`.

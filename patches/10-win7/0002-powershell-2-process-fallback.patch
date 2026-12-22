@@ -1,7 +1,7 @@
 From 5cee18e3dbef959179c3fcfa784090365bf91fa4 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 20:18:01 +0800
-Subject: [PATCH 14/16] 10-win7/0002: process list fallback for PowerShell 2.0
+Subject: [PATCH 14/18] 10-win7/0002: process list fallback for PowerShell 2.0
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
 

@@ -390,11 +390,35 @@ VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它
 
 - **安装器形态**：补丁 `20-build/0009` 将 `nsis.perMachine` 设为 `true`，manifest 为 `RequestExecutionLevel admin`（UAC 管理员授权），默认路径 `C:\Program Files\KimiCodeCommunity`；向导通过 `customPageAfterChangeDir` 增加一个**默认勾选**的 PowerShell 7.2.24 LTS 安装选项，离线嵌入官方原版 MSI（经 `vendor/manifest.json` 锁 sha256 并在 `config/build.json` 配方中先 `vendor fetch`）。
 - **MSI 前置条件绕过机制（不改 MSI 字节）**：官方 PowerShell 7.2.24 MSI 的 `LaunchCondition` 为 `Installed OR PWRSHPLUGIN_VERSION`（查 WinRM 插件 `pwrshplugin.dll`，仅用于远程处理），而安装序列中的 `EnablePSRemoting` 默认因 `ENABLE_PSREMOTING` 未设为开而不执行。安装器给 `msiexec` 传 `PWRSHPLUGIN_VERSION=4.0.0.0` 满足该属性检查，`/qn /norestart USE_MU=0 ENABLE_MU=0` 静默安装。真机 WMF 2.0 Win7 实测 `msiexec` 退出码 0，系统 `powershell.exe` 仍为 2.0。
-- **卸载边界**：卸载器不包含任何 PowerShell 卸载代码；PowerShell 7 保留其官方 MSI 安装和 Windows 自己的卸载项（用户明确要求）。且若已存在 `$PROGRAMFILES64\PowerShell\7\pwsh.exe`，安装器跳过 MSI 不降级覆盖。构建机 `install-check` 默认传 `/KIMI_NO_PS72` 隔离测试，不污染构建机系统目录；维护者若要在本机显式验证完整默认安装（含 PowerShell 7.2.24 真实安装与版本断言），可手动运行 `node tools/cli.mjs package install-check --with-ps72`（卸载时同样不删 PowerShell）。安装器/卸载与电源锁契约也已由 `tests/tools.test.mjs` 单测钉住防回归。
+- **卸载边界**：卸载器不包含任何 PowerShell 卸载代码；PowerShell 7 保留其官方 MSI 安装和 Windows 自己的卸载项（用户明确要求）。已安装 PowerShell 时读取 `$PSVersionTable.PSVersion` 与嵌入版本 `7.2.24` 比较：低于 `7.2.24` 才运行 MSI 升级，高于或等于则跳过保留（不降级覆盖）。构建机 `install-check` 默认传 `/KIMI_NO_PS72` 隔离测试，不污染构建机系统目录；维护者若要在本机显式验证完整默认安装（含 PowerShell 7.2.24 真实安装与版本断言），可手动运行 `node tools/cli.mjs package install-check --with-ps72`（卸载时同样不删 PowerShell）。安装器/卸载与电源锁契约也已由 `tests/tools.test.mjs` 单测钉住防回归。
 - **补丁 `10-win7/0003`（卸载电源锁 PS 2.0 修复与目录隔离）**：上游 `windows-lid-state.ts` 的 `withWindowsLidLock` spawn `powershell.exe` 拿命名互斥体，脚本用了 PS 5.0 的 `[Threading.Mutex]::new()` 与 .NET 4 的 `Mutex.Dispose()`。Win7 PowerShell 2.0 下两句均报 `MethodNotFound`，导致卸载前电源恢复每次卡 **185 秒**锁超时（实测日志 `[uninstall] failed to restore lid-close power settings: Power settings lock timed out`）。补丁改用 `New-Object System.Threading.Mutex` 与 `.Close()`（真机 PS 2.0 实测秒完成 exit 0），并将 `statePath()` 目录名由写死的 `Kimi Code` 改为 `app.getName()`（官方 `app.getName()` 为 `Kimi Code` 不变；社区为 `KimiCodeCommunity`，互斥锁 hash 随之不同）。真机修复后卸载约 2 秒完成。
 - **实测边界**：在只有 WMF 2.0 的机器上，PowerShell 7.2 的 `Get-CimInstance` 仍报 `Microsoft.Management.Infrastructure.CimException`（`FAILED`），且 PS7 移除了 `Get-WmiObject`。因此 `processes.ts` 后台进程枚举继续使用 `10-win7/0002` 的系统 `powershell.exe` `Get-WmiObject` 回退，而不是改用 `pwsh.exe`。
 - 完整证据：`reports/manual/win7-installer-ps72-permachine-verification.md` 与 `reports/manual/win7-hostprobe-2026-12-22T16-14-20Z.md`。
-## 其它真实风险（清单见 `config/win7-surface.json`）
+## 离线 UCRT 旁加载与捆绑 Git for Windows Win7（本机门禁已过，Win7 真机待复核）
+
+### 离线 UCRT：只旁加载到目标程序目录，不写 `System32`
+
+- 裸 Win7 SP1 x64 没有自带 UCRT（KB2999226），`PowerShell-7.2.24-win-x64.msi` 的 `LaunchCondition` 与 `coreclr`/`pwsh` 的 PE 导入都需要它。
+- `tools/vendor/ucrt.mjs`（`node tools/cli.mjs vendor ucrt`）下载微软官方 `Windows6.1-KB2999226-x64.msu`（`vendor/manifest.json` 固定 URL/size/sha256 `43234d2986ca9b0de75d5183977964d161a8395c3396279ddfc9b20698e5bc34`），只用系统自带 `expand.exe -F:*` 先解 `.msu` 再解内层 `.cab`（输出目录预先 `mkdir`），**不运行 dism、msiexec 或 wusa**，从不出产到 `System32`。它按 PE `Machine == 0x8664` 筛出 `ucrtbase.dll` 与 15 个 `api-ms-win-crt-*.dll` 共 16 个 DLL（1,258,528 字节）到 `vendor/ucrt-x64/` 并写 `manifest.json`。
+- 安装器 `powershell72.nsh`（`overlay/companion/nsis/`）在运行时检查 `$WINDIR\Sysnative\ucrtbase.dll`（`Sysnative` 绕过 32 位 NSIS 进程的 WOW64 重定向）：
+  - **系统已有 UCRT**：完全不启用本地 UCRT 机制——`msiexec` 不加 `UNIVERSAL_C_RUNTIME_INSTALLED`，也不往 `pwsh.exe` 目录拷任何 DLL。
+  - **系统无 UCRT**：`msiexec` 加 `UNIVERSAL_C_RUNTIME_INSTALLED=1`（同时恒带 `PWRSHPLUGIN_VERSION=4.0.0.0` 绕过 WinRM 插件 LaunchCondition），安装成功后用 `File` 把 16 个 DLL 释放到 `C:\Program Files\PowerShell\7`（`pwsh.exe` 同目录，Windows 加载器优先搜索应用目录）。
+- Git 模块则在**构建期**就把这 16 个 UCRT DLL 直接复制进 Git 树内 12 个导入 UCRT 的 PE 所在目录，因此 `ucrt64` 下的 git/bash 在裸 Win7 上天然本地旁加载 UCRT。
+
+### Git for Windows Win7 模块（`modules/git-for-windows-win7/`）
+
+- **不降版本**：pin 上游最新 Git tag（当前 `v2.56.1.windows.2`），不改主包 `compat/` 与 `config/win7-missing.json`。适配链：`PortableGit` sha256 校验解压 → 16 个 UCRT DLL 本地旁加载 → `etc/gitconfig` 的 `helper = helper-selector` 置空（防 Win7 弹 GUI 凭据助手选择器）→ subsystem 降 6.1 → `relink` + 导入表改指模块自有 `.cache/git-win7/kit/win7fixups.dll`（主包 shim 计划 + `kit-extra.c` 的 6 个导出）→ 编译并铺设 19 个 api-set 前转 DLL（能前转 kit 的前转 kit，其余前转回 Win7 真实宿主 DLL）。
+- **6 个模块专属补桩**：4 个 XState API（`GetEnabledXStateFeatures`、`InitializeContext`、`LocateXStateFeature`、`SetXStateFeaturesMask`）仅 `git-credential-manager.exe` 静态导入，缺导出时在 Win7 回退 0/FALSE/NULL；`D3DCompile`、`D3D12SerializeRootSignature` 仅 `libSkiaSharp.dll` delay 导入，回退 `E_FAIL`（`0x80004005`）并置输出指针 `NULL`。主命令行 git/bash 链不使用它们，但补齐后整棵 PortableGit 树的静态门禁全绿。
+- **模块门禁**（`tools/git/adapt.mjs`）：`win7 imports` **0 unhandled**，`win7 graph` 对 6 条入口镜像（`cmd/git.exe`、`bin/bash.exe`、`usr/bin/bash.exe`、`ucrt64/bin/git.exe`、`git-remote-https.exe`、`git-lfs.exe`）**全部 0 unresolved**（不继承主包的 `--known-open` 豁免）。
+- **Git 独立安装包**（`tools/git/package.mjs` → `dist/git/Git-<version>-Win7-x64.exe`）：`RequestExecutionLevel admin`、`SetRegView 64`、默认 `$PROGRAMFILES64\Git`。已有官方 Inno Git（`Git_is1`）先调它自己的卸载器 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 再写入；系统 PATH 用纯 `StrCpy` 逐段扫描去重追加 `$INSTDIR\cmd`（`WriteRegExpandStr` 保留 `%VAR%` 原文），卸载时只移除该段并删自身目录与两个注册表键（带 `Program Files`/`Windows` 护栏）。支持 `/KIMI_NO_PATH` 供测试。
+- **与主包捆绑与 Bash 选择关系**：主 NSIS 默认勾选安装它，做 `git --version` 版本比较（低于嵌入版本升级，高于或等于保留），卸载主程序不动它。上游 `resolveWindowsBashEnv` 先 `KIMI_SHELL_PATH`、再 `locateWindowsGitBash`（搜 PATH 中的 `git.exe` 推导 `<root>\bin\bash.exe`，并查 `C:\Program Files\Git` 等固定根）、最后回退包内自带 `windows-bash`。因此装上 Win7 适配 Git 后，只要 `checkSystemBash` 探针在真机通过，Kimi 的 Bash 工具就会优先用这个最新 Git Bash；若探针未过则回退包内 bash。系统 Git 优先策略按用户要求保留。
+
+### Win7 真机待复核清单（用户关闭测试机期间不提前写成已验证）
+
+1. 默认安装后 `C:\Program Files\Git\cmd\git.exe --version` 与 `bin\bash.exe` 在 Win7 `6.1.7601` 真机 exit 0，且 GUI 日志中 `Windows Bash selected` 的选择路径符合预期。
+2. 系统已有 UCRT 分支实测 `KimiDeployUcrtLocal` 跳过、不向 PS 目录释放多余 UCRT DLL。
+3. 预置低版本 Git（如 2.50.x）升级、预置高版本（如伪报 9.0.0 测试脚本验证比较分支）跳过两种安装路径。
+4. 使用 `http://192.168.0.112:8080/v1` 的模型在社区版完成真实对话与 Bash 工具调用。
 
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 

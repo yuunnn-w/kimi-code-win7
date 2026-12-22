@@ -1,33 +1,40 @@
 # Windows 7 结论（当前状态在最前；下面是按时间的测量记录）
 
-## 当前结论（2026-12-23，对应线上 `v0.1.0` 当前资产）
+## 当前结论（2026-12-23 更新：严格区分已真机实测事实与待 Win7 复核的新扩展）
 
-当前 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`）。**Electron `45.1.0` / Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)` 均未降版本**。兼容层内置于安装包，不要求用户安装 VxKex 或任何其它组件；运行时不注入、不 hook、不改系统 `System32`。
+当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`）。**Electron `45.1.0` / Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)` 均未降版本**。兼容层内置于安装包，不要求用户安装 VxKex 或任何其它组件；运行时不注入、不 hook、不改系统 `System32`。
 
-**线上安装包身份（已实测核对）**：线上 `v0.1.0` 当前唯一 Windows 安装包资产是 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`，大小 **255,960,858 字节**（255960858 字节），sha256 **`0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`**，与 GitHub API 的 `size`/`digest` 完全一致（由 CI run `51109220877` 的 `app` job 发布，`series` 与 `app` 均 `success`）。下面声明的线上资产实测事实，就是**把这份线上文件下载回来**在 Windows 7 SP1 x64（`6.1.7601`）真机安装运行得到的结果；本地同源码干净 `build dist` 产物（sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）也完成了同样的全链路验证。
+**如何核对线上当前资产**：线上 `v0.1.0` 资产的权威名称、大小和 sha256 请读 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 返回的 `assets[].name / size / digest`（`digest` 形如 `sha256:<hex>`）。下文出现的字节数与 sha256 是**特定一次已验证上传的历史测量记录**，不是对未来每次 CI 重新上传后线上资产的静态断言。
 
-### 安装形态与 PowerShell 7.2.24 选项（线上安装包真机已验证）
+### 一、已在 Windows 7 SP1 x64（`6.1.7601`）真机实测通过的事实（裸 Win7、无 VxKex、零手工替换文件）
 
-- **默认申请管理员权限安装到正确路径**：安装器 manifest 请求 UAC 管理员权限（`RequestExecutionLevel admin`），默认按机器安装到 **`C:\Program Files\KimiCodeCommunity\`**（与官方 `C:\Program Files\Kimi Code\` 完全不同路径），安装向导中也可更改安装目录。
-- **默认勾选同时安装 PowerShell 7.2.24 LTS（可在向导中取消勾选）**：内嵌官方原版 `PowerShell-7.2.24-win-x64.msi`（7.2 LTS 最后版本，sha256 `9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9` 与官方 `hashes.sha256` 一致）离线安装，不需要目标机联网。真机默认安装（不带跳过开关）实测 `installer_exit=0`，PowerShell **`7.2.24`** 安装就位并可正常执行（`PW72_VERSION=7.2.24`），而系统自带的 `powershell.exe` **仍是 `2.0`**（`SYSTEM_POWERSHELL_VERSION=2.0`）。若机器已装任意版本 `pwsh.exe`，自动跳过 MSI、不重复安装也不降级覆盖。
-- **卸载社区版不卸载 PowerShell 7**：卸载器只移除社区应用自己的文件、注册表和快捷方式；PowerShell 7 由它自己在 Windows「程序和功能」里的独立卸载项和卸载器管理。真机实测卸载后社区主程序已不存在（`COMM_AFTER_UNINSTALL=ABSENT`）而 `pwsh.exe` 仍在且版本仍为 `7.2.24`。
-- **卸载耗时修复**：上游卸载前电源设置恢复脚本在 PowerShell 2.0 下会因锁语法不兼容卡满 185 秒超时；补丁 `10-win7/0003` 改为兼容语法并隔离社区电源状态目录后，实测卸载约 **2 秒**完成。
+以下结论来自真机安装与运行实测（其中被下载复核过的线上安装包记录为：`kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`，255,960,858 字节，sha256 `0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`，由 CI run `51109220877` 发布；本地同 pin 干净构建包也完成了同等验证）：
 
-### Windows 7 上各运行时能力实测
+- **按机器 UAC 安装与官方完全分离**：安装器 manifest 请求 UAC 管理员权限，默认装到 `C:\Program Files\KimiCodeCommunity`（官方在 `C:\Program Files\Kimi Code`）。社区只写 `~/.kimi-code-community` 与 `%APPDATA%\KimiCodeCommunity`；GUI 启动到 **`ui-ready`**，主窗口 `Kimi Code` 可见，与同时运行的官方实例共存且官方日志 **0 行追加**（测试前后官方主日志保持 732,806 字节）。
+- **PowerShell 7.2.24 默认离线安装且不动系统 2.0**：内嵌官方原版 `PowerShell-7.2.24-win-x64.msi`（sha256 `9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9`）离线安装成功，装后 `pwsh` 版本 `7.2.24` 可正常运行，系统 `powershell.exe` 仍为 `2.0`。
+- **卸载不卸 PowerShell 且卸载耗时已修复**：卸载社区版只删自身（社区主程序消失，`pwsh.exe` 保留且仍为 `7.2.24`）。补丁 `10-win7/0003` 把电源互斥锁脚本改为 PS 2.0 可用的 `New-Object` + `.Close()` 并隔离状态目录（`app.getName()`）后，卸载从原来卡 **185 秒**超时降到约 **2 秒**完成。
+- **内置 shell / 辅助工具 / 文件与终端能力**：`win7 graph` 对主程序和内置 `bash.exe` 均 0 unresolved，`win7 depends`（YY.Depends.Analyzer，目标 6.1）254 个二进制 0 failing。`probe.cmd shell` 在裸 Win7 通过（`SHELL_OK`、bash `5.3.20(2)`、`MSYS_NT-6.1-7601 3.6.11`、`ALL_HELPER_TOOLS_OK`），bash 文件读写删往返 `FILE_ROUNDTRIP_OK`，`os.hostname()` 返回真实主机名 `azusa-PC`。`probe.cmd terminal` 通过 `TERM_OK`（node-pty 经 winpty）与 `NATIVE_OK`（本机全部适用 addon 加载成功），`kit-smoke` 全项 PASS。
+- **PS 2.0 兼容回退实测有效**：补丁 `10-win7/0002` 的后台进程枚举回退（`Get-WmiObject` + `JavaScriptSerializer` + `[Console]::Out.Write`）在 Win7 自带 PowerShell 2.0 下返回完整合法的进程 JSON（实测 91 个进程、无控制台折行破坏 JSON）。之所以保留该回退：在只有 WMF 2.0 的 Win7 上，`pwsh` 7.2 的 `Get-CimInstance` 实测仍报 `CimException`，且 PS7 已移除 `Get-WmiObject`。
+- **Bash 选择机制**：上游 `resolveWindowsBashEnv` 顺序为 `KIMI_SHELL_PATH` → 系统 Git Bash（须通过上游 `checkSystemBash` 探针）→ 包内自带 `windows-bash` fallback。系统 Git Bash 可用时日志 `Windows Bash selected bundled=false source=system` 是上游正常策略；包内自带 bash 已实测通过上游 `checkSystemBash` 探针脚本本身。
 
-1. **导入链与打包门禁**：`win7 graph`（含 delay-load 与 forwarder）对 `KimiCodeCommunity.exe` 和内置 `resources/windows-bash/usr/bin/bash.exe` 均 **0 unresolved**；`win7 imports` 0 未覆盖、0 UCRT；YY.Depends.Analyzer `win7 depends` **254 个二进制 0 failing**；`package-check` **668/668**（构建树与 `install-check` 装出的树各 668）；`win7 runcheck` **5/5**；`check-bundle` **5/5**。线上包安装出的主程序 sha256 实测 `4d94fedf06fe0b9c35f3f643e3cd25810bbb028292588857d0158f7d7f1586e2`（测试过程零手工替换文件；本地包为 `612aa701ae41636f7bb792f5bd6e2bbe3e852af92f7302f5cf386996c77bb039`）。
-2. **内置 POSIX shell 与文件工具**：`probe.cmd shell` 在裸 Win7（`PRECONDITIONS_OK`，无 VxKex/IFEO 注入）通过——bash `5.3.20(2)`、`SHELL_OK`、`MSYS_NT-6.1-7601 3.6.11`、`ALL_HELPER_TOOLS_OK`；bash 文件写/读/删往返 `FILE_ROUNDTRIP_OK`（exit 0）；`os.hostname()` 在包内运行时返回真实主机名 `azusa-PC`（exit 0）。上游 bash 健康检查 `checkSystemBash` 的逐字探针脚本在按上游 fallback 组装 `PATH`（内置 `usr/bin` 置首）下用包内 bash 执行，**exit 0 通过**。
-3. **终端与原生 addon**：`probe.cmd terminal` 通过 `TERM_OK`（node-pty 经 winpty 真起 shell）与 `NATIVE_OK`（本地包 `3/8`、CI 线上包 `6/12`，本平台全部 addon 均加载成功，均 exit 0）；`kit-smoke` 在 Win7 全项 PASS（`kit_smoke_exit=0`）。后台终端进程状态查询在 Win7 PowerShell 2.0 下的回退命令已实测返回完整合法的 91 进程 JSON（`10-win7/0002`）。
-4. **GUI 默认启动与官方共存**：普通权限（非强制提权）计划任务在桌面会话（Session 1）用仅 `--enable-logging` 启动线上安装包，45 秒后 7 个 `KimiCodeCommunity.exe` 进程全部存活；主窗口 `Chrome_WidgetWin_1`、标题 **`Kimi Code`**、`IsWindowVisible=1`、最大化可见；主日志记录 Win7 降级开关生效，内嵌 server 正常监听连接（`embedded server listening` / `connected to`），到达 **`ui-ready at=+1803ms`**，无 `FATAL` 或 renderer 崩溃。社区只写 `~/.kimi-code-community` 与 `%APPDATA%\KimiCodeCommunity`；测试前后官方主日志保持 **732,806 字节**（0 行写入），官方安装目录 `C:\Program Files\Kimi Code` 未改动（与运行中的官方 7 进程同时共存且官方日志 0 写入也已在前面轮次验证）。
-5. **自动化检查与防回归**：本地 `make check` **7/7**、`make stub-check` **5 rules**、`node --test` **33/33 PASS**（含安装器默认勾选/卸载不动 PowerShell/电源锁 PS 2.0 语法/vendor sha256 pin 的契约单测）；CI `series` 与 `app` 均全绿，`upstream-sync` 在 pin 最新时按规则绿色跳过。
+### 二、已在构建机实现并通过构建/打包级验证、但尚未在 Win7 真机复核的扩展（如实区分，不冒充真机结论）
 
-### 仍然保留的边界（如实声明，未写成已完成）
+以下改动**尚未随上面那份已真机验证的线上资产一起复核**，须等 Win7 测试机开机后完成真机安装与运行验证，再随下一次 `[build-app]` / 自动 CI 发布上线：
 
-- **真实模型对话 turn 未测**：未给社区版配置独立的模型 provider / BYOK 凭据（也不借用官方凭据），因此尚未实际发送模型请求跑一轮 LLM 对话；已验证的是到 `ui-ready` 的完整应用启动链、内嵌 server 接口与 shell/终端/文件工具。
-- **4 个商业面仍为 `declared`**：去商业化已实现 6 项（`plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry`、`desktop-announcement`）；`account-oauth`、`business-membership`、`feedback-survey`、`remote-control` 为 **已建模但尚未接线关闭**（上游代码不读取我们清单中的 `feature=false` 标志，因此它们目前并未被真正关掉），另有 `managed-catalog`、`marketplace` 为有意保留的 `unchanged`。
-- **系统 Git Bash 优先是上游正常策略**：GUI 日志 `Windows Bash selected bundled=false source=system` 表示上游在检测到可用系统 Git Bash 时优先使用它；当系统 Git Bash 不可用时上游会 fallback 到包内自带 bash（`usr/bin` 置首），而内置 bash 已实测通过上游自己的 `checkSystemBash` 探针脚本。
-- **PowerShell 7 内的 CIM cmdlet 与体积**：在只有 WMF 2.0 的 Win7 上，`pwsh` 的 `Get-CimInstance` 实测仍不可用（且 PS7 已移除 `Get-WmiObject`），所以后台进程查询保留 `powershell.exe` 的兼容回退（已在 Win7 正常工作，交互终端默认使用 PowerShell 7.2）；因离线内嵌 105.9 MB 的 MSI，安装包约 244 MiB。
-- **未做代码签名**：安装包、主程序与兼容层 DLL 均未签名；旧版按用户（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）安装的社区版在升级到此形态前建议先卸载，避免与按机器安装目录并存。
+- **捆绑 Win7 适配版 Git for Windows（模块 `modules/git-for-windows-win7/`，pin `v2.56.1.windows.2`）**：默认勾选安装到 `C:\Program Files\Git` 并加入系统 PATH，同时作为独立 Git 安装包发布；已有官方 Inno Git 先静默卸载避免双卸载项。构建期模块门禁（0 unhandled 导入、6 条入口链 `win7 graph` 0 unresolved）与 NSIS `-WX` 零警告编译、PATH 增删纯函数在 HKCU 隔离测试键下 13 组编译运行断言均已通过；最终 `build package` 全门禁 exit=0（`package-check` 670/670×2、`check-bundle` 12/12 全触发、`depends` 254 二进制 0 failing、`install-check` 通过且构建机自身未装 PS/Git），主安装包本机产物为 `332,273,967 字节（sha256 `bb542e55242786166a04e0d9d918b168b91c0f02aca1acb9752ef5f4a981f15c`），内嵌 Git `etc/gitconfig` 的 GUI helper-selector 已清理；打包级证据汇总见 `reports/manual/local-bundle-build-verification-2026-12-23.json`。**待真机复核**：`git --version` 与 Git Bash 在 Win7 真机运行、Kimi Bash 工具优先选用它的表现。
+- **离线 UCRT 本地旁加载（系统有才不用）**：从微软 KB2999226 `.msu` 提取的 16 个 x64 UCRT DLL 仅在系统无 `ucrtbase.dll` 时释放到 `pwsh.exe` 所在目录（`System32` 绝不写入），系统有 UCRT 时完全不启用。本机已实测 UCRT 提取 sha256 与 PE 架构及 NSIS「系统已有 UCRT 则跳过、不释放文件」分支运行通过。**待真机复核**：Win7 安装流程下的两条分支逻辑。
+- **捆绑组件按版本比较升级**：PowerShell 7.2.24 与 Git 均为已装版本低于嵌入版本才升级、高于或等于则保留（NSIS 版本清洗与比较函数 9 组用例 + 真实 `nsExec` 探测已在 makensis 下编译运行通过）。**待真机复核**：Win7 上预置低版本升级与高版本跳过的端到端表现。
+- **商业面全部按决策接线（9 项 `implemented`、3 项有意保留 `unchanged`、0 项 `declared`）**：
+  - 新增关闭 `feedback-survey`（`managed-feedback.ts` / `managed-feedback-upload.ts` 叶子模块 stub 返回 `{ kind: "error" }` 且不调用 `fetch`，`GlobalFeedbackDialog.vue` 不渲染）；
+  - 新增关闭 `remote-control`（隧道 manager 恒报 `off` 不建连、云设备 client 不发请求、`settingsTabs` 去掉远程控制设置页入口）；
+  - 新增精准屏蔽 `business-membership` 弹窗（`BusinessMembershipRevokedDialog.vue` 不渲染 + 补丁 `00-edition/0005` 阻止上游 `handleBusinessMembershipRevoked` 在关闭商业会员开关时调用 `api.logout` 静默注销用户）。
+  - **账号 OAuth 登录有意保留**（`edition.json` `account.oauth=true`，`account-oauth` 记为 `unchanged`/`watch`），另两项有意保留 `unchanged` 为 `managed-catalog` 与 `marketplace`。
+
+### 三、仍然保留的边界（有意不做或待条件满足）
+
+- **真实模型对话 + 工具调用 turn（Win7 真机侧待开机实测）**：构建机已实测测试端点 `http://192.168.0.112:8080/v1` 可达，`/models` 返回 `qwen3.8-flash-next-iq3_s`（上下文 1,048,576），OpenAI `/chat/completions` 带 `tools` 请求实测返回合法 `finish_reason: "tool_calls"` 与合法 JSON 参数（Bash 命令 `echo KIMI_WIN7_TOOL_PROBE_OK`）。**Win7 社区版上的真实 LLM 对话与 Bash 工具调用实测**待测试机开机后执行（计划在社区独立 `~/.kimi-code-community/config.toml` 配置 `[providers.*]` `type="openai"` 与该 `default_model`，经桌面内嵌 kap-server REST 创建会话、`permission_mode="yolo"` 跑一轮 Bash 命令并核对工具输出与助手回复）。
+- **代码签名不做**：按项目决策不做代码签名，安装包、主程序与兼容层 DLL 均未签名。旧 per-user 安装（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）升级到此形态前建议先卸载旧的按用户版本。
+- **PowerShell 7 内的 CIM cmdlet**：在只有 WMF 2.0 的 Win7 上，`pwsh` 内 `Get-CimInstance` 不可用属上游/WMF 限制；主程序后台进程查询已通过 `10-win7/0002` 用系统 PowerShell 2.0 回退解决，不依赖 CIM。
 
 ## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 

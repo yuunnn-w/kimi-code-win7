@@ -100,16 +100,38 @@
   "mustContain": [
     {
       "where": "archive:out/",
-      "extensions": [".cjs"],
-      "exclude": ["win7-bootstrap.cjs"],
-      "strings": [".kimi-code-community", "--disable-direct-composition"],
+      "extensions": [
+        ".cjs"
+      ],
+      "exclude": [
+        "win7-bootstrap.cjs"
+      ],
+      "strings": [
+        ".kimi-code-community",
+        "--disable-direct-composition"
+      ],
       "why": "__KIMI_EDITION__ and __KIMI_WIN7__ must be inlined into the bundled module code itself (companion/edition reads bare __KIMI_EDITION__; globalThis.__KIMI_EDITION__ silently returned upstream FALLBACK identity with empty features and no Win7 command-line switches)"
     },
     {
       "where": "dir:resources/desktop-dist/assets",
-      "extensions": [".js"],
-      "strings": [".kimi-code-community"],
+      "extensions": [
+        ".js"
+      ],
+      "strings": [
+        ".kimi-code-community"
+      ],
       "why": "renderer feature() gates read the same inlined edition manifest; renderer and main must agree on which edition is running"
+    },
+    {
+      "where": "archive:out/",
+      "extensions": [
+        ".cjs"
+      ],
+      "strings": [
+        "Feedback upload is disabled in Kimi Code Community.",
+        "Remote Control is disabled in this edition."
+      ],
+      "why": "managed-feedback and remote-control device-client L1 stubs were linked into the embedded server/main bundle (their early-return error strings survive minification), so neither feedback upload nor relay device calls can reach fetch()"
     }
   ],
   "mustNotBeInArchive": [
@@ -144,9 +166,11 @@
         "startPeriodicFlush",
         "isCodeMembershipPlan",
         "limit5h",
-        "from=kimi_code_desktop"
+        "from=kimi_code_desktop",
+        "membership-revoked-dialog",
+        "global-feedback-dialog"
       ],
-      "why": "the renderer is where the plan/quota and upgrade surfaces live; none of them may survive. (The main process still carries some commercial strings from packages we deliberately do not replace - that is measured and documented in docs/decommercialization.md rather than asserted here.)"
+      "why": "the renderer must contain none of the plan/quota/upgrade surfaces nor the BusinessMembershipRevokedDialog / GlobalFeedbackDialog templates and scoped CSS (their unique panel classes disappear only when L1 stubs replace the .vue files)"
     }
   ]
 }

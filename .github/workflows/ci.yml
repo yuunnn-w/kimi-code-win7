@@ -114,16 +114,24 @@ jobs:
           path: ci-build-dist.log
           if-no-files-found: error
       - name: publish the installer on the release
+        # Pull requests run the full build and every Win7 gate, but never write release assets
+        # (PR tokens are read-only for forks and a PR's binary must not replace main's asset).
+        if: github.event_name != 'pull_request'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Publishing from CI, not from a workstation: the same 149 MB asset measured 24-500 KB/s
-          # on the local uplink within an hour, so whether it lands would say nothing about the build.
-          # release upload verifies the size and state GitHub reports back, and fails the job otherwise.
+          # Publishing from CI, not from a workstation: release upload verifies the size and
+          # state GitHub reports back, and fails the job otherwise.
         run: |
           node tools/cli.mjs release upload
-          # The version comes from package.json. Asking the step to compute it in a shell variable
-          # failed on the runner: the default shell here is PowerShell, and `VERSION=$(...)` is not
-          # PowerShell syntax (exit 1 before the tool ever ran).
+          TAG="v$(node -p "require('./package.json').version")"
+          shopt -s nullglob
+          git_assets=(dist/git/Git-*-Win7-x64.exe)
+          if [ "${#git_assets[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${git_assets[@]}" --clobber
+          fi
+          node tools/cli.mjs release prepare
+          gh release edit "$TAG" --notes-file dist/release-notes.md
       - name: fingerprint the packaged tree
         # Two builds of this recipe on one machine differ in exactly four files (a content-hashed
         # renderer chunk, the html that names it, and the PE timestamp inside a native addon) - the

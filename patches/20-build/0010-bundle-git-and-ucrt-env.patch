@@ -1,0 +1,45 @@
+From 0310da2f14b3e0354a25ff42adc4f0e9691523c0 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Wed, 23 Dec 2026 01:40:59 +0800
+Subject: [PATCH 17/18] 20-build/0010: wire bundled Git Win7 installer and
+ local UCRT paths
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+Pass the prebuilt Win7 Git installer path and version, local UCRT x64 directory, and PowerShell version to the NSIS include through environment variables so one config file owns each upstream version.
+
+Upstream: not-required
+
+Topic: 20-build
+
+Risk: medium
+
+Anchors: apps/desktop/electron-builder.config.cjs#ps72MsiPath
+
+Verified: 2026-12-23 f36086c
+---
+ apps/desktop/electron-builder.config.cjs | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 53bddcb0..4e042417 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -32,6 +32,17 @@ if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_
+ // never which bytes end up in the installer.
+ const electronDist = process.env.KIMI_WIN7_ELECTRON_DIST ? path.resolve(process.env.KIMI_WIN7_ELECTRON_DIST) : null;
+ const ps72MsiPath = path.resolve(__dirname, '..', '..', '..', 'vendor', 'downloads', 'PowerShell-7.2.24-win-x64.msi');
++const gitInstallerMetaPath = path.resolve(__dirname, '..', '..', '..', 'dist', 'git-installer.json');
++const gitWin7InstallerMeta = fs.existsSync(gitInstallerMetaPath) ? JSON.parse(fs.readFileSync(gitInstallerMetaPath, 'utf8')) : null;
++const ucrtX64Dir = path.resolve(__dirname, '..', '..', '..', 'vendor', 'ucrt-x64');
++if (win7) {
++  if (!gitWin7InstallerMeta || !fs.existsSync(gitWin7InstallerMeta.path)) throw new Error(`bundled Git Win7 installer not found (run node tools/cli.mjs git package first)`);
++  if (!fs.existsSync(ucrtX64Dir)) throw new Error(`local UCRT x64 directory not found: ${ucrtX64Dir} (run node tools/cli.mjs vendor ucrt)`);
++  process.env.KIMI_GIT_WIN7_INSTALLER = gitWin7InstallerMeta.path;
++  process.env.KIMI_GIT_VERSION = gitWin7InstallerMeta.version;
++  process.env.KIMI_UCRT_X64_DIR = ucrtX64Dir;
++  process.env.KIMI_PS72_VERSION = '7.2.24';
++}
+ if (win7) {
+   if (!fs.existsSync(ps72MsiPath)) throw new Error(`bundled PowerShell 7.2 MSI not found: ${ps72MsiPath} (run node tools/cli.mjs vendor fetch --only powershell-7.2.24-x64-msi)`);
+   process.env.KIMI_PS72_MSI = ps72MsiPath;

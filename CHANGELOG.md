@@ -3,6 +3,36 @@
 本项目的所有显著变更都记录在这里。格式参考 Keep a Changelog；每个发布都写清它针对的上游版本
 （`upstream.json` 是唯一事实来源）。
 
+## [Unreleased]
+
+上游 pin 保持最新：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（Electron 45.1.0 / Chromium 156，不降版本）。
+本节记录**已实现并在本机验证**的扩展；标注「待 Win7 真机复核」的项在用户给测试机开机后补真机证据再发布线上资产。
+
+### 新增
+
+- **离线 UCRT 本地旁加载（系统有才不用）**：`vendor/manifest.json` 新增微软官方 `Windows6.1-KB2999226-x64.msu`（sha256 `43234d29…` pin），`tools/vendor/ucrt.mjs` 仅用 `expand.exe` 提取 16 个 x64 UCRT DLL（`ucrtbase.dll` + 15 个 `api-ms-win-crt-*.dll`）到 `vendor/ucrt-x64/`。安装器只在系统 `ucrtbase.dll` 缺失时给 PowerShell MSI 传 `UNIVERSAL_C_RUNTIME_INSTALLED=1` 并把 UCRT DLL 释放到 `pwsh.exe` 所在目录旁加载；系统已有 UCRT 时完全不启用该机制，永不写 `System32`。
+- **Git for Windows Win7 独立适配模块与捆绑安装包**：新增 `modules/git-for-windows-win7/`（pin `v2.56.1.windows.2` / `2.56.1.2`）与 `tools/git/{adapt,package,bump-pin}.mjs`。产出独立安装包 `dist/git/Git-<version>-Win7-x64.exe`，合并进主安装包作为**默认勾选**选项（安装到 `C:\Program Files\Git`、去重追加系统 PATH），并作为独立资产随 Release 发布。模块内完成 subsystem 6.1、导入重定向到自有 `win7fixups.dll`（含 `kit-extra.c` 的 6 个补充导出）、19 个 api-set 前转 DLL 和 UCRT 本地旁加载，门禁 0 unhandled / 6 条入口链 0 unresolved；`etc/gitconfig` 关闭 GUI helper-selector。
+- **捆绑组件按版本升级**：PowerShell 7.2.24 与 Git 都读取已装版本与嵌入版本做数值比较——低则升级、高或等则保留不降级、未装则安装。卸载社区主程序**不卸载** PowerShell 或 Git。支持独立静默开关 `/KIMI_NO_PS72`、`/KIMI_NO_GIT`。
+- **Git 上游同步 CI（`.github/workflows/git-upstream-sync.yml`）**：上游 Git 出新 release 且上次运行成功或本仓库有新提交时，在 `windows-latest` 上跑完整 `build dist` 全部门禁，通过后发布 Kimi 安装包、独立 Git 安装包并更新 release 正文、推进 `main` pin 提交；上次失败且本仓库无新提交时跳过。`ci.yml` 发布步骤也加上非 PR 限制、上传独立 Git 安装包并同步 release 正文，单测对 Git tag 断言改为格式与一致性断言以支持自动 bump。
+- **商业面 3 项新机制（L1 别名 + 1 个小补丁）**：
+  - `feedback-survey`：L1 替换 `packages/account/src/managed-feedback.ts`（14/14 导出）与 `managed-feedback-upload.ts`（14/14 导出）——所有提交/更新/预签名/完成上传函数返回上游 `{ kind: 'error' }` 分支形状且**从不调用 `fetch()`**（同时覆盖 `kap-server` 与 `agent-core-v2` 两条路径）；L1 替换 `GlobalFeedbackDialog.vue` 不渲染弹窗。
+  - `remote-control`：L1 替换叶子模块 `packages/remote-control/src/manager.ts`（manager 恒报 `{ enabled:false, state:'off' }`，从不创建 actor 或网络连接）与 `device-client.ts`（`listDevices` 本地返回空列表、变更操作抛错由路由捕获，零云 relay 请求），外加 L1 替换 `settingsTabs.ts` 隐藏远程控制设置页入口（保留 `SettingsTab` 类型联合兼容调用方）。
+  - `business-membership`：L1 替换 `BusinessMembershipRevokedDialog.vue` 不渲染弹窗；补丁 `00-edition/0005` 在 `account.businessMembership=false` 时让 `handleBusinessMembershipRevoked` 不执行上游自带的 `api.logout`/`resetAuth`（防止只隐藏弹窗却把用户静默登出），`onMainNotice` 落入普通警告提示而非提前 return。
+  - **账号登录有意保留**：`edition.json` `account.oauth` 改为 `true`，`edition-surface.json` 中 `account-oauth` 改为 `unchanged`（`decision: watch`）；`managed-catalog` 与 `marketplace` 同为保留。当前 12 个信号为 **9 `implemented` + 3 `unchanged` + 0 `declared`**，12 条 alias 均由 `check-stubs` 与 `check-bundle` 约束。
+- **发布物级断言（`config/package-assertions.json`）**：新增 `mustContain`（asar 主包/内嵌 server 代码包含反馈与设备 stub 的禁用标记字符串）和 `noStringsIn`（renderer 资源中不再出现 `membership-revoked-dialog` 与 `global-feedback-dialog` 独有类名）。
+- **本机打包验证结果**：最终 `build package` 全门禁一次 exit=0（`package-check` 670/670×2、`install-check` 通过、`depends` 254 二进制 0 failing、两条 `graph` 0 unresolved、`runcheck` 5/5、`check-bundle` **12/12 条 alias 全触发**），主安装包 332,273,967 字节（sha256 `bb542e55242786166a04e0d9d918b168b91c0f02aca1acb9752ef5f4a981f15c`，本机产物记录非线上断言）、独立 Git 安装包 78,348,167 字节（sha256 `ea87cb7e0e15f3ef609cbbcd69b91b6c9acdcdf17059009a74bb8a9ecb3de697`）；kit smoke 仿真与实装形态双 exit=0，`make check` 7/7，`npm test` **43/43**。构建机 `install-check` 隔离实测本机未创建 PowerShell 7 目录、本机 Git 与系统 PATH 零变化。完整记录见 `reports/manual/local-bundle-build-verification-2026-12-23.json`。
+- **测试**：新增 Git tag 四元组比较与门禁两条规则、`bump-pin` 资产/sha256 解析、Git 安装包 PATH 纯函数、商业面状态与版本比较升级等单测；NSIS 版本比较（9 组）与真实 `nsExec` 探测均经 makensis `-WX` 编译运行实测通过。
+
+### 修复（模块内）
+
+- 修正 Git 独立安装包 `installer.nsi` 早期 PATH 段的注册表键丢反斜杠、`$INSTDIRcmd` 少路径分隔符、循环 `IntCmp` 漏检最后一项、以及 `WordFind` 覆写 `$R` 寄存器破坏累加器等问题：改为纯 `StrCpy`/`StrCmp` 的 `Function` 实现（已用 HKCU 隔离测试键跑 13 组真实编译运行断言全过），并对旧 Inno `Git_is1` 先静默卸载避免双卸载项；卸载 `RMDir` 加目录护栏；统一 `SetRegView 64`。
+
+### 待 Win7 真机开机后验证（未提前宣称完成）
+
+- Win7 裸机默认安装后捆绑 Git `git --version`、Git Bash 可用且被 Kimi 按上游策略优先选用；PowerShell 7.2.24 与 Git 旧版升级/新版跳过的真机行为。
+- 系统已有 UCRT 时不启用本地 UCRT 机制的分支复核（无系统 UCRT 分支代码路径已就绪）。
+- 使用 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）在社区版独立 profile 跑真实 LLM 对话与 Bash 工具调用。
+
 ## [0.1.0] - 2026-12-21
 
 上游 / Upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`

@@ -31,14 +31,24 @@ export async function run(argv) {
   // Default: /KIMI_NO_PS72 keeps build hosts clean. Pass --with-ps72 to exercise the full
   // default install path including PowerShell 7.2.24 into C:\Program Files\PowerShell\7.
   const withPs72 = argv['--with-ps72'] === true;
-  const installArgs = withPs72 ? ['/S', `/D=${target}`] : ['/S', '/KIMI_NO_PS72', `/D=${target}`];
-  const r = runNsis(installer, installArgs);
+  const withGit = argv['--with-git'] === true;
+  const installArgs = ['/S'];
+  if (!withPs72) installArgs.push('/KIMI_NO_PS72');
+  if (!withGit) installArgs.push('/KIMI_NO_GIT');
+  installArgs.push(`/D=${target}`);  const r = runNsis(installer, installArgs);
   if (r.error) fail(`could not run the installer: ${r.error.message}`);
   if (r.status !== 0) fail(`the installer exited with ${r.status} after ${((Date.now() - started) / 1000).toFixed(1)}s — a user would see this too`);
   log(`silent install finished in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 
   const exe = path.join(target, 'KimiCodeCommunity.exe');
   if (!existsSync(exe)) fail('the installer reported success but KimiCodeCommunity.exe is not in the target directory');
+  if (withGit) {
+    const gitExe = path.join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'Git', 'cmd', 'git.exe');
+    if (!existsSync(gitExe)) fail('--with-git requested but bundled Git was not installed to ' + gitExe);
+    const gv = spawnSync(gitExe, ['--version'], { encoding: 'utf8', windowsHide: true });
+    log(`bundled Git verified after default install: ${String(gv.stdout).trim()} (exit ${gv.status})`);
+    if (gv.status !== 0) fail('bundled git --version failed: ' + gv.stderr);
+  }
   if (withPs72) {
     const pwsh = path.join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe');
     if (!existsSync(pwsh)) fail('--with-ps72 was requested, but the default install did not produce ' + pwsh);
@@ -110,8 +120,8 @@ export async function run(argv) {
   return { ok: true, target };
 }
 
-// per-machine installs carry requireAdministrator in the NSIS manifest; /KIMI_NO_PS72 keeps this
-// build-host check from installing a real PowerShell 7 into C:\Program Files on the host.
+// per-machine installs carry requireAdministrator in the NSIS manifest; /KIMI_NO_PS72 and /KIMI_NO_GIT
+// keep this build-host check from installing real PowerShell 7 or Git into C:\Program Files on the host.
 function isElevated() {
   return spawnSync('net', ['session'], { stdio: 'ignore', windowsHide: true }).status === 0;
 }

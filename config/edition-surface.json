@@ -22,7 +22,7 @@
     {
       "id": "account-oauth",
       "title": "Kimi account / OAuth session",
-      "decision": "flag",
+      "decision": "watch",
       "patterns": [
         "@moonshot-ai/kimi-code-account",
         "OAuthManager|oauth-manager",
@@ -30,11 +30,11 @@
         "getOAuthRegion",
         "loadOrCreateAccessToken|accessToken"
       ],
-      "status": "declared",
+      "status": "unchanged",
       "features": [
         "account.oauth"
       ],
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "evidence": "intentionally kept enabled (edition.json features['account.oauth']=true): account OAuth login is a user capability, not a paywall; BYOK works without it and plan/quota/upgrade commercial surfaces are closed separately"
     },
     {
       "id": "plan-usage-quota",
@@ -95,11 +95,14 @@
         "acknowledgeBusinessMembershipRevoked",
         "membershipRevoked"
       ],
-      "status": "declared",
+      "status": "implemented",
       "features": [
         "account.businessMembership"
       ],
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "evidence": "two mechanisms together: (1) L1 alias replacing apps/desktop/src/renderer/components/BusinessMembershipRevokedDialog.vue with a null-rendering component (proven by check-stubs, check-bundle and package-check noStringsIn membership-revoked-dialog); (2) patch 00-edition/0005 guarding handleBusinessMembershipRevoked() and onMainNotice modal branch with feature('account.businessMembership') from edition.json (false) — upstream handler calls api.logout + resetAuth, so hiding the dialog without 0005 would silently log the user out. packages/account OAuth and error-code semantics stay untouched; account OAuth login is preserved",
+      "patches": [
+        "00-edition/0005-keep-business-membership-revocations-from-logging-out.patch"
+      ]
     },
     {
       "id": "telemetry",
@@ -116,7 +119,7 @@
         "telemetry.product",
         "telemetry.crash"
       ],
-      "evidence": "two alias rules, both proven to fire in a real build (edition check-bundle: 4 rules, 0 did not fire): apps/desktop/src/main/diagnostics/telemetry.ts (requested by apps/desktop/src/main/server/embedded-server.ts) and packages/kap-server/src/services/telemetry.ts (requested by packages/kap-server/src/services/sessionrating.ts). The shipped artifact is then checked directly: config/package-assertions.json scans every out/*.cjs inside resources/app.asar and finds no 'telemetry wired (cloud appender)' and no 'startPeriodicFlush'. telemetry.crash needs no mechanism: upstream's own crash-reporter starts with uploadToServer:false (local dumps only). An earlier rule for @moonshot-ai/kimi-telemetry was removed because the desktop bundle never imported that package (CLI only)."
+      "evidence": "two alias rules, both proven to fire in a real build (proven by edition check-bundle with 0 rules left unfired): apps/desktop/src/main/diagnostics/telemetry.ts (requested by apps/desktop/src/main/server/embedded-server.ts) and packages/kap-server/src/services/telemetry.ts (requested by packages/kap-server/src/services/sessionrating.ts). The shipped artifact is then checked directly: config/package-assertions.json scans every out/*.cjs inside resources/app.asar and finds no 'telemetry wired (cloud appender)' and no 'startPeriodicFlush'. telemetry.crash needs no mechanism: upstream's own crash-reporter starts with uploadToServer:false (local dumps only). An earlier rule for @moonshot-ai/kimi-telemetry was removed because the desktop bundle never imported that package (CLI only)."
     },
     {
       "id": "feedback-survey",
@@ -128,11 +131,11 @@
         "FeedbackDialog|components/feedback",
         "survey-controller"
       ],
-      "status": "declared",
+      "status": "implemented",
       "features": [
         "feedback.upload"
       ],
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "evidence": "three L1 alias rules proven in a real build by edition check-bundle: packages/account/src/managed-feedback.ts (14/14 exports; fetchSubmitFeedback/fetchUpdateFeedback/postFeedbackJson return upstream's { kind: 'error' } result without calling fetch) and managed-feedback-upload.ts (14/14 exports; presign/complete never call fetch), plus GlobalFeedbackDialog.vue rendering null. Covers both kap-server services/feedback and agent-core-v2 features/feedback through the account barrel. survey-controller matches only apps/kimi-code (CLI TUI, not desktop bundle); session-rating survey recording is already gated off by the kap-server telemetry stub (isServerTelemetryDisabled)"
     },
     {
       "id": "auto-update-channel",
@@ -172,17 +175,17 @@
     {
       "id": "remote-control",
       "title": "cloud remote control / devices",
-      "decision": "flag",
+      "decision": "alias",
       "patterns": [
         "@moonshot-ai/remote-control",
         "rcDevices",
         "remoteControl"
       ],
-      "status": "declared",
+      "status": "implemented",
       "features": [
         "remoteControl"
       ],
-      "evidence": "not yet: see docs/decommercialization.md / docs/win7-compat.md for the mechanism that would close it"
+      "evidence": "three L1 alias rules proven in a real build by edition check-bundle: packages/remote-control/src/manager.ts (leaf, not the export-* barrel -> createRemoteControlManager returns constant { enabled:false, state:'off' } and never creates an actor or socket), device-client.ts (leaf -> listDevices returns { devices: [] } locally and mutations reject with RemoteControlDeviceClientError handled by kap-server routes/remoteControl.ts; zero relay API calls), and apps/desktop/src/renderer/lib/settingsTabs.ts (remoteControl removed from SETTINGS_TABS and visibleSettingsTabs, SettingsTab union kept). Pure constants (REMOTE_CONTROL_ACCESS_HEADER) and local lock helpers stay upstream so local kap-server contracts hold. features['remoteControl']=false"
     },
     {
       "id": "marketplace",

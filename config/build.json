@@ -138,6 +138,26 @@
         "note": "fetch and sha256-verify the bundled PowerShell 7.2.24 LTS MSI before electron-builder packs it into the NSIS installer"
       },
       {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "vendor",
+          "ucrt"
+        ],
+        "note": "extract x64 UCRT DLLs for local deployment only (System32 untouched)"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "git",
+          "package"
+        ],
+        "note": "adapt pinned Git for Windows for Win7, run its import-graph gates, and build its standalone NSIS installer before Kimi NSIS packs it"
+      },
+      {
         "cwd": "work",
         "cmd": [
           "pnpm",
@@ -295,6 +315,26 @@
           "powershell-7.2.24-x64-msi"
         ],
         "note": "fetch and sha256-verify the bundled PowerShell 7.2.24 LTS MSI before electron-builder packs it into the NSIS installer"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "vendor",
+          "ucrt"
+        ],
+        "note": "extract x64 UCRT DLLs for local deployment only (System32 untouched)"
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "git",
+          "package"
+        ],
+        "note": "adapt pinned Git for Windows for Win7, run its import-graph gates, and build its standalone NSIS installer before Kimi NSIS packs it"
       },
       {
         "cwd": ".",

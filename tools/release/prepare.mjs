@@ -50,17 +50,24 @@ export async function gather(version) {
   const verdictPath = resolveRepo('reports', 'manual', 'win7-verdict.md');
   const verdict = (await exists(verdictPath)) ? await readText(verdictPath) : null;
   const artifacts = [];
-  const searchDirs = [DIST_DIR, resolveRepo('work', 'apps', 'desktop', 'dist-app')];
+  const currentUpstreamArtifactFragment = upstreamVersionOf(doc.tracking.pin).replace(/-/g, '.');
+  const searchDirs = [DIST_DIR, resolveRepo('dist', 'git'), resolveRepo('work', 'apps', 'desktop', 'dist-app')];
   const seen = new Set();
   for (const base of searchDirs) for (const name of await readdir(base).catch(() => [])) {
-    if (/\.(exe|msi|zip|7z)$/i.test(name) && !seen.has(name)) {
+    if (!/^kimi-code-win7-.+-win-x64\.exe$|^Git-.+-Win7-x64\.exe$/.test(name)) continue;
+    if (!/^Git-/.test(name) && !name.includes(currentUpstreamArtifactFragment)) continue;
+    if (!seen.has(name)) {
       seen.add(name);
       artifacts.push(path.relative(resolveRepo('.'), path.join(base, name)).replace(/\\/g, '/'));
     }
   }
+  const gitCfg = (await exists(resolveRepo('modules', 'git-for-windows-win7', 'config.json')))
+    ? await readJson(resolveRepo('modules', 'git-for-windows-win7', 'config.json'))
+    : null;
   return {
     version: version ?? rootPkg.version,
     upstream: { repository: doc.repository, tag: doc.tracking.pin, commit: doc.tracking.commit, version: upstreamVersionOf(doc.tracking.pin) },
+    git: gitCfg ? { tag: gitCfg.upstream.tag, version: gitCfg.upstream.version } : null,
     appliedEdition: applied ? { id: applied.edition, rules: (applied.substitutions ?? []).map((x) => x.upstreamPath) } : null,
     verdict,
     edition: { id: edition.id, featuresOff: Object.entries(edition.features).filter(([, v]) => v === false).map(([k]) => k) },
@@ -103,10 +110,17 @@ export function render(data) {
   lines.push('');
   const done = (data.surfaces ?? []).filter((x) => x.status === 'implemented').length;
   const declared = (data.surfaces ?? []).filter((x) => x.status === 'declared').length;
+  const kept = (data.surfaces ?? []).filter((x) => x.status === 'unchanged').length;
   lines.push(`社区版方向 + Windows 7 支持：兼容层内置于安装包，不要求安装任何第三方组件。`);
-  lines.push(`商业面已按清单逐项处理 —— 本版完成 ${done} 项，另有 ${declared} 项已建模、已列入清单但尚未接线（见下方状态表）。`);
+  if (declared === 0) {
+    lines.push(`商业面清单已全部接线：${done} 项关闭/屏蔽已生效，${kept} 项为有意保留的通用能力（账号登录、模型目录、插件市场，见下方状态表）。`);
+  } else {
+    lines.push(`商业面已按清单逐项处理 —— 本版完成 ${done} 项，另有 ${declared} 项已建模、已列入清单但尚未接线（见下方状态表）。`);
+  }
   lines.push(`Community-edition direction + Windows 7 support: the compat layer ships inside the installer; nothing else is required.`);
-  lines.push(`Commercial surfaces are handled per the inventory: ${done} done in this build, ${declared} identified and listed but not yet wired (status table below).`);
+  lines.push(declared === 0
+    ? `Commercial surfaces are all wired per the inventory: ${done} closed/hidden in this build, ${kept} intentionally kept general capabilities (account login, model catalog, plugin marketplace — status table below).`
+    : `Commercial surfaces are handled per the inventory: ${done} done in this build, ${declared} identified and listed but not yet wired (status table below).`);
   lines.push('');
 
   lines.push(`## 补丁集 / Patch series (${data.patches.length})`);
@@ -120,8 +134,16 @@ export function render(data) {
   if (data.drift) lines.push(`漂移检查 / drift: ${data.drift.exact} exact, ${data.drift.drifted} need 3-way, ${data.conflicts ?? data.drift.conflicts.length} conflicts (against ${shortSha(data.drift.commit)})`);
   lines.push('');
 
+  lines.push('## 捆绑组件 / Bundled components');
+  lines.push('- PowerShell 7.2 LTS `7.2.24`（默认勾选离线安装；已装版本低于嵌入版本时升级，高于或等于则保留；卸载本软件不卸载 PowerShell）。');
+  if (data.git) {
+    lines.push(`- Git for Windows Win7 适配版 \`${data.git.tag}\`（\`${data.git.version}\`，默认勾选安装并附带独立 Git 安装包；已装版本低于嵌入版本时升级，高于或等于则保留；卸载本软件不卸载 Git）。`);
+  }
+  lines.push('- 离线 UCRT：仅当系统无 `ucrtbase.dll` 时把 UCRT DLL 旁加载到目标程序目录（从不写 `System32`）；系统已有 UCRT 时完全不启用。');
+  lines.push('');
+
   lines.push('## 商业面 / Commercial surfaces');
-  lines.push('`declared` = 已建模、已列入清单，但还没接线到机制（不是「已完成」）。');
+  lines.push('`implemented` = 已有 L1 别名/补丁/开关在真实构建中生效（`check-bundle` 与 `audit` 校验）；`unchanged` = 有意保留的通用能力；`declared` = 尚未接线。');
   for (const sig of data.surfaces ?? []) {
     const mark = { implemented: '已生效', declared: '已声明未接线', unchanged: '保留' }[sig.status] ?? sig.status;
     lines.push(`- **${mark}** · \`${sig.id}\` — ${sig.title} (${sig.decision})`);

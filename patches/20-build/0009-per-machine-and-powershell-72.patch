@@ -1,7 +1,7 @@
 From 5c616229aea9f78593c5fa4b38ff76efa794ce2d Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 22:10:32 +0800
-Subject: [PATCH 15/16] 20-build/0009: per-machine install and bundled
+Subject: [PATCH 15/18] 20-build/0009: per-machine install and bundled
  PowerShell 7.2.24
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

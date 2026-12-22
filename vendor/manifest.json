@@ -51,6 +51,16 @@
       "notes": "size 105,902,080 bytes; sha256 cross-checked against the official PowerShell v7.2.24 hashes.sha256 asset on 2026-12-22. The installer passes PWRSHPLUGIN_VERSION=4.0.0.0 to satisfy the MSI LaunchCondition guarding WinRM remoting support while leaving ENABLE_PSREMOTING unset (off); verified on a real WMF 2.0 Windows 7 SP1 box (msiexec exit 0, pwsh.exe 7.2.24 runs, system powershell.exe stays 2.0)."
     },
     {
+      "name": "kb2999226-ucrt-msu",
+      "fileName": "Windows6.1-KB2999226-x64.msu",
+      "purpose": "Microsoft official Universal C Runtime update package for Windows 7 x64; extracted (never installed into System32) to provide application-local UCRT DLLs",
+      "url": "https://download.microsoft.com/download/1/1/5/11565A9A-EA09-4F0A-A57E-520D5D138140/Windows6.1-KB2999226-x64.msu",
+      "into": "vendor/downloads",
+      "license": "Microsoft proprietary (redistributable with applications per Microsoft UCRT local-deployment terms)",
+      "sha256": "43234d2986ca9b0de75d5183977964d161a8395c3396279ddfc9b20698e5bc34",
+      "notes": "Size 1,034,556 bytes (1,010.3 KB), matches Microsoft Download Center page id=49093. Extracted by tools/vendor/ucrt.mjs via expand.exe into vendor/ucrt-x64 (ucrtbase.dll plus 15 api-ms-win-crt DLLs, verified x64 PE). Installer stages these locally only when System32 ucrtbase.dll is absent and never modifies System32."
+    },
+    {
       "name": "msys2-zlib",
       "purpose": "provides msys-z.dll, imported by the bundled POSIX runtime",
       "url": "https://mirror.msys2.org/msys/x86_64/zlib-1.4-1-x86_64.pkg.tar.zst",

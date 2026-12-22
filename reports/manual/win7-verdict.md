@@ -470,3 +470,8 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 - 之前基于这些退出码推出的「0x80000003 是终端问题」属于方法错误（与我早先 OpenConsole 那次同类），已在此更正；`winpty-agent --version` 正常仍是有效事实，但它只证明那个辅助程序能加载。
 - 正确的证据路径：在交互会话里**正常启动应用**，看它自己的日志（`[launch]`/terminal 能力），或通过内嵌 server 的接口驱动一次 shell/终端操作。这需要 GUI 会话（`[start]`/`[launch]` 之前没有拿到进程与日志证据），也正是判据 (2) 终端部分与 (3) 需要补的取证。
 两条探针先保留（它们对**工作站产物**曾经给出 TERM_OK/NATIVE_OK，说明是产物相关的行为），但在文档里不再被当作 Win7 终端能力的结论。
+
+### 环境状态（真机取证的前置条件）
+- `query session`：`console azusa 1 Active` ⇒ 有一个活动的控制台会话（GUI 应用需要它）。
+- 但 `tasklist /v /fi "IMAGENAME eq explorer.exe"` 没有返回任何进程，随后一条进程列表命令超时（150s）：桌面 shell 是否在运行**未确认**。
+- 结论：判据 (3) 需要的是「在那台机器上有一个正常登录的桌面会话」+（为了 dump）管理员权限。这两条都是环境条件，不是我能从代码侧替代的。

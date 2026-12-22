@@ -82,6 +82,12 @@ export function render(data) {
   lines.push('');
   lines.push(`上游 / Upstream: [\`${data.upstream.tag}\`](${data.upstream.repository}/releases/tag/${encodeURIComponent(data.upstream.tag)}) — commit \`${data.upstream.commit}\`.`);
   lines.push('');
+  // The release body is generated from records kept over time, and a record of one upload is not a
+  // statement about today's asset - CI publishes its own build whenever it runs green. So the notes
+  // say how to check what is live, instead of asserting a size or hash that will silently go stale.
+  lines.push('哪个安装包现在挂在 v' + data.version + ' 上：读 `gh api repos/<repo>/releases/tags/v' + data.version + '` 的 `assets[].size / digest / state`，或跑 `node tools/cli.mjs release upload`（一致时它打印 `already on v… (<size>, state=uploaded)`）。下文按时间记录里出现的字节数与 sha256 是那一次上传的记录，不是对当前状态的断言。');
+  lines.push('Which installer is live on v' + data.version + ' today: read `gh api repos/<repo>/releases/tags/v' + data.version + '` (`assets[].size / digest / state`), or run `node tools/cli.mjs release upload`, which reports the match instead of re-uploading. Sizes and hashes quoted later in these notes are records of specific uploads, not claims about the current asset.');
+  lines.push('');
   const done = (data.surfaces ?? []).filter((x) => x.status === 'implemented').length;
   const declared = (data.surfaces ?? []).filter((x) => x.status === 'declared').length;
   lines.push(`社区版方向 + Windows 7 支持：兼容层内置于安装包，不要求安装任何第三方组件。`);

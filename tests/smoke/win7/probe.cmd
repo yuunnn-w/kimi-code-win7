@@ -117,7 +117,7 @@ echo -- a real shell command (what the agent Bash tool does) --
 "%BIN%\bash.exe" -lc "echo SHELL_OK; uname -srm; echo PWD_OK" 2>&1
 echo -- helper tools the shell tool depends on --
 for %%t in (ls grep sed tar which cygpath cat) do (
-  "%BIN%\%%t.exe" --version >/dev/null 2>&1
+  "%BIN%\%%t.exe" --version >nul 2>&1
   if errorlevel 1 (echo FAIL %%t) else (echo ok %%t)
 )
 exit /b 0

@@ -301,3 +301,65 @@ building win7fixups.dll with x86_64-w64-mingw32-gcc
 - 只在 CI（83 个）：`node-pty/build/Release/*`（含 MSVC 中间产物 `.iobj`/`.ipdb`）与 `node-pty/bin/win32-x64-150/` —— runner 上有 C++ 工具链，node-pty 是**源码编译**的；本机走上游 prebuild。
 - 只在本地（3 个）：`resources/default_app.asar`、`version`（Electron 自带文件，两边打包器行为不同）、以及一个 renderer chunk 的哈希名。
 ⇒ 「按事实生成」这条现在成立：包里没有任何由非事实输入产生的东西；跨机器差异是**工具链有无**，不是流水线的随机性，也不是我们造出来的文件。判据 (1) 与整套门禁在这条 CI run 上再次全部成立（含配方内的 `package install-check`）。
+
+
+## 真机 Win7 SP1 x64（6.1.7601）实测 — 2026-12-22 08:49–08:56
+
+对象：挂在 v0.1.0 的**发布资产**（下载后校验 sha256 `839d409686b104d1b3635abc391f9cb8ce4c7df1a65cb6ae172700d440d3ab2e`，与 GitHub 报告的 asset digest 相同），
+由 `make win7-hostprobe` 安装并探测；原始记录在 `reports/manual/win7-hostprobe-2026-12-22T00-49-10Z.md`。
+
+### 成立
+
+- **安装**：`installer_exit=0`，装到 `%LOCALAPPDATA%\Programs\KimiCodeCommunity\`，exe 与 `win7fixups.dll` 都在位。
+- **兼容层本身在 Win7 上正确**：`PASS kit-smoke: win7fixups 语义正确（地址等待超时+唤醒、单调时钟）`，`kit_smoke_exit=0`。
+- **内置 POSIX shell 在 Win7 上可用**（判据 (2) 的 shell 部分）：`GNU bash, version 5.3.20(2)-release (x86_64-pc-cygwin)`；
+  `bash -lc` 输出 `SHELL_OK` / `Windows_NT 6.1 x86_64` / `PWD_OK`；`ls grep sed tar which cygpath cat` 全部 ok。
+  ⇒ 之前在真机上观测到的 `0xC0000139`（缺三个原语）不再出现：这条链由「描述符改归属 + 生成的前转导出」承担，而不是降级 runtime。
+- **上游那个包列表缺口是被我们真正修好的（A/B 对照在真机做）**：
+  - 有我们补进去的 `msys-z.dll`：`dumper.exe` 加载并打印 `Usage: dumper [OPTION] FILENAME WIN32PID`（exit=1 = 无参数的用法输出）。
+  - 把它临时改名移走：`dumper.exe` 退出码 `-1073741515` = **0xC0000135 STATUS_DLL_NOT_FOUND**。
+  - 恢复后两份模块（`msys-z.dll`、`msys-zstd-1.dll`）都在。
+  ⇒ 结论要精确：这个 bug **不是** win7fixups 兼容层解决的，而是由另一条机制解决 —— 把上游 `windows-bash-packages.lock.json` 缺的 MSYS2 模块补进内置 shell（`20-build/0004` + `windows-bash deps`，sha256 钉住）。两者是不同的缺口类型：一个是「少文件」，一个是「少 Win32 原语」。
+
+### 不成立 / 未解决（新发现，按事实列）
+
+- **终端探针在真机失败**：`terminal probe exit=-2147483645`、`native addon probe exit=-2147483645`，即 **0x80000003 STATUS_BREAKPOINT**。
+  同一个动作在 Windows 11 上通过（`TERM_OK`/`NATIVE_OK 3/8`），而 `winpty-agent --version` 在真机正常输出 `winpty version 0.4.4-dev`。
+  所以已知事实是：**用包内 exe 以 `ELECTRON_RUN_AS_NODE=1` 在 Win7 下跑不通**，而终端的 winpty 辅助程序本身能起来。
+  这两者之间是哪一环（GUI 子系统镜像在无控制台会话里被调试断点拦下？还是 .node 加载路径？）尚未定位，不做猜测性结论。
+  下一步取证：把同一命令换成 `winpty`/带控制台的方式再跑一次，并把 WER 与退出码记进报告；必要时用 `win7 inspect` 对比两个退出码出现的位置。
+- **判据 (3) 仍未成立**：`[start]` 与 `[launch]` 两节没有任何进程证据（`INFO: No tasks are running…`，没有 renderer/gpu 子进程，也没有 `[launch]` 日志行）。
+  同时 `[events]`/`[collect]` 这次没有跑到（一次交互被中断）。⇒ 现在只能说「安装+shell+兼容层在真机成立」，
+  **应用能否在真机启动写日志仍未测到**，README/verdict 里那一行保持未复测。
+
+### 本轮顺手修掉的探针缺陷
+
+`probe.cmd` 里 `>/dev/null` 在 cmd 下不是空设备，导致真机报告里出现 7 行 `The system cannot find the path specified.`
+（工具检查本身仍正确打印 `ok`）。已改为 `>nul 2>&1`。
+
+
+## 判据 (3) 的真机证据：崩溃点**已定位**（不是「未测量的 0xC0000005」）
+
+在同一次真机运行里补跑了 `start`/`launch`/`events`/`collect`（`hostprobe run --step …`），并读了 Windows 错误报告：
+
+| 事实 | 值 |
+| --- | --- |
+| 事件类型 | `APPCRASH`，`KimiCodeCommunity.exe` 1.7.1.0（timestamp `0x6adbbec3`） |
+| **故障模块** | `KimiCodeCommunity.exe` **自身**（不是任何 DLL） |
+| **异常代码** | `Sig[6]=80000003` = **STATUS_BREAKPOINT**（不是 0xC0000005） |
+| **异常偏移** | `Sig[7]=000000000002e795` |
+| 该偏移处的字节 | `0f 85 54 ff ff ff` `cc` `0f 0b …` → 条件跳转之后一条 **`int3`**，紧跟 `ud2` |
+| 有没有写出任何东西 | **没有**：`%APPDATA%\KimiCodeCommunity` 与 `~/.kimi-code-community` 都不存在（无 chrome_debug.log、无 `[launch]` 日志） |
+| 复现性 | WER 里同一签名 `9e401cd2…ec2a742` 的报告大量出现 ⇒ 每次都在同一处停住，稳定可复现 |
+
+**能下的结论**：这是**二进制自己故意设的陷阱**（`int3`/`ud2` 是断言/`IMMEDIATE_CRASH` 的编译产物，不是内存访问违例），发生在**任何 JS 与 Chromium 日志初始化之前**。
+因此可以排除一类猜测：不是我们改写了导入表或子系统下限造成的（那条链有独立证据：`win7 graph` 两条链 0 unresolved、`win7 depends` 0 failing、同一个包里的 `bash.exe`/`winpty-agent.exe` 在真机能跑、`kit-smoke` 在真机 PASS）。
+
+**还不能下的结论（写清楚）**：这条断言具体在检查什么。要把归因坐实到「Electron/Chromium 45 对 Windows 7 的支持本身」而不是我们的补丁，需要下面任一条证据：
+
+1. 原始 Electron 45 的 `electron.exe`（未改名、未改写 PE）在同一台机器上是否在同一个 RVA 停住；
+2. `win7 inspect` 对该 exe 在 0x2e795 附近的反汇编上下文（它前面那次条件跳转的来源）。
+
+本次尝试把 `.cache/electron-dist` 拷到真机失败（宿主 ssh 服务没有 sftp/scp 子系统，`scp -r` 连接被关闭），需要换 `probe.cmd` 用的那条传输通道再试。
+
+对目标的影响：判据 (3) 从「未测量的 0xC0000005」前进到「已定位为 0x80000003 的启动期断言陷阱，且在 JS 之前」，但**尚未**「能启动并写日志」。修复路线要在归因确定之后选择（兼容层补原语 / 内部降级 / 上游源码补丁 / 必要时从上游源码构建），不能凭猜测动版本。

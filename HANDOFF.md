@@ -1291,3 +1291,43 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   我提出的自有修法（应用目录代理 + 在 exe 里新增对 `bcryptprimitives.dll!ProcessPrng` 的静态导入）**尚未实现与验证**。
 - 已确立的规则：真机实验**不要改系统级文件**；每个能力步骤前先 `call :pre`；一次只跑一个探测并确认无残留进程；
   退出码要区分「shell 找不到路径」与「进程状态码」。
+
+
+## 1by. 节点 12:4x–13:0x：PE 启动盘做好了（并纠正 §1bx 里我对 ADK 的错误判断）
+
+### 先更正：ADK 的 WinPE 组件是完整的，问题在环境变量
+
+- `copype.cmd` 用 `%WinPERoot%\%arch>` 判断架构是否存在（见该文件第 20/31 行）。这个变量只有开始菜单里的
+  “Deployment and Imaging Tools Environment” 快捷方式会设置。所以我之前看到的
+  `ERROR: The following processor architecture was not found: amd64.` **不是缺组件**，是 `WinPERoot` 未定义。
+- 正确的一次性环境（已验证可用）：
+  - `WinPERoot = …\Assessment and Deployment Kit\Windows Preinstallation Environment`
+  - `OSCDImgRoot = …\Assessment and Deployment Kit\Deployment Tools`（注意是 Deployment Tools，不是它的 amd64 子目录）
+  - `PATH` 里加 `Deployment Tools\amd64\DISM`、`…\amd64\BCDBoot`（`bootsect.exe` 在这里，MakeWinPEMedia 需要它）、`…\amd64\Oscdimg`，
+    以及 `%WinPERoot%` 本身（`MakeWinPEMedia.cmd` / `copype.cmd` 在那里，不在 PATH 上）。
+- 两个 API 细节：DISM 的挂载目录参数是 **`/MountDir:`**（写成 `/Dir:` 会 error 87）；
+  `MakeWinPEMedia /UFD /F <dir> U:` 的 `<dir>` 要传 **copype 的工作目录**（它自己拼 `\media`），传 `…\media` 会报 “Working directory is not valid”。
+- ADK 的 `dism.exe`（10.0.25398.1）在 `/Unmount-Image /Commit` 与 `/Discard` 最后都会返回 **error 5（拒绝访问）**，
+  但 **提交其实已经成功** —— 我用重新挂载读回文件证实过（`Repair\*` 与改过的 `startnet.cmd` 都在 wim 里）。
+  不要因为这一个 error 5 重做整个流程，改为「重新挂载校验」。（本机 in-box DISM 是 10.0.26100.10068，两者混用不影响这个结论。）
+
+### U 盘（Disk 2 “Samsung uSD Card Reader”，31,058,821,120 字节）的现状
+
+按用户要求**彻底格式化、不留任何备份**：`diskpart` `clean` → `convert mbr` → 一个主分区 → FAT32(label WINPE) → `active` → `assign letter=U`；
+然后 `MakeWinPEMedia /UFD /F D:\pebuild U:` 成功。U 盘上只有 PE 本身：`bootmgr` / `Boot\{BCD,boot.sdi}`（Legacy BIOS）+ `EFI\…\bootmgfw.efi`（UEFI）+ `sources\boot.wim`（312,982,347 字节），共 363,327,159 字节。
+**修复负载全部打进 wim 内部**（`X:\Repair\pe-repair.cmd`、`X:\Repair\win7-bcryptprimitives.dll` = 298,288 字节，重新挂载已核对），
+`Windows\System32\startnet.cmd` = `wpeinit` → `call X:\Repair\pe-repair.cmd`，所以**一开机就自动修复**。
+
+脚本行为（幂等，只碰这一对文件）：优先用盘上的 `bcryptprimitives_orig.dll`（仅当它正好 298,288 字节，否则用 wim 里那份）→ 覆盖回 `bcryptprimitives.dll` → 删除 `_orig`；
+把日志（含修复前后 `dir`、还原后大小判定、`certutil` 可用时的 SHA256）同时写到 **U 盘** 和 **Windows 卷根目录** 的 `PE-REPAIR-RESULT.log`；屏上也打印；90 秒后 `wpeutil shutdown`（用关机而不是重启，避免又从 U 盘启动形成循环）。
+期望值：`bcryptprimitives.dll` = 298,288 字节，SHA256 `861add7516044ca5144ab57e050909d70cabb9c28dcf5976366b8ef5e3d9366b`，且不再有 `_orig` 或 39KB 的代理。
+
+脚本与构建流程（未跟踪，`.cache/pe/`）：`pe-repair.cmd`、`build-pe.ps1`（copype→挂载→注入→提交）、`disk2-rebuild.txt`（diskpart）。构建工作目录后来移到 `.cache/pebuild/`，不在 D 盘根目录留东西。**本机其它磁盘（两块 NVMe）与光驱没有被触碰**，操作前用 `Get-Partition -DiskNumber 2` 确认过 `U:` 属于 Disk 2。
+
+### 下一步（要用户在物理机上做）
+
+插上 U 盘 → 开机进启动菜单（这台机器需要按 BIOS 的 F12/ESC/DEL，我不确定具体键）选 U 盘 → 等它自己打印报告并关机 → 拔盘正常开机。
+机器回来后我通过 SSH 读 `C:\PE-REPAIR-RESULT.log` 取证，然后继续 (3) 的实现（在 exe 导入表里**新增一条对 `bcryptprimitives.dll!ProcessPrng` 的静态导入** + 产物目录内的同名代理，让加载器先按名字解析到我们的模块）。
+
+风险（如实记下）：这个 PE 是 ADK 的 Windows 10/11 内核 WinPE。Win7 x64 机器能跑 Win7 ⇒ 也有 WinPE 要求的 CMPXCHG16B/NX/SSE2，理论上能启动；
+如果它启动失败（bootmgr 报错或黑屏），兜底顺序是：(a) 试 UEFI 项（媒体里两套引导都在）；(b) 用这台机器自己的 `C:\Windows\System32\Recovery\Winre.wim`（Win7 WinRE）做同样注入；(c) F8 → 带命令提示符的安全模式手工执行那两条命令。

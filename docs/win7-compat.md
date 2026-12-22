@@ -145,6 +145,52 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 `package-check`（`config/package-assertions.json` 的 `mustTargetKitProcessPrng`）在每次打包后断言：模块字符串已全部指向
 `win7fixups.dll`、且旁边的 `win7fixups.dll` 导出 `ProcessPrng`。
 
+### 延迟加载（delay-load）导入曾是静态门禁的盲区（已修复并纳入全部检查）
+
+真机把 `ProcessPrng` 与栈边界两处修过后，node 模式在裸 Win7 上已能执行脚本（`-e`/脚本文件/`-p` 全部 exit 0，文件副作用验证通过），
+`probe.cmd terminal` 也拿到了 `TERM_OK`（node-pty 在 Win7 上通过 winpty 真起了 `cmd` 并读到输出）与 `NATIVE_OK 3/8`（全部 win32-x64 原生 addon 加载成功）。
+但 GUI 主进程仍 `int3`。用自带的 Win32 调试器小程序（只用 `CreateProcess`/`WaitForDebugEvent`/`GetThreadContext`/`ReadProcessMemory` 等 Win7 原生 API）抓到：
+异常字符串为 `api-ms-win-core-winrt-l1-1-0.dll`，崩在加载该延迟导入模块失败的路径。
+
+追查发现延迟导入从未进入静态门禁，原因有三层：
+
+1. `tools/lib/pe.mjs` 的 `ntHeader` 没暴露 `delayImportRva`，使 `delayImports()` 的 `if (!h.delayImportRva) return []` **恒返回空数组**；
+   且它把 `ImgDelayDescr + 8`（`phmod`）当成名称表，而真正的 `pINT` 在 **`+16`**（已修正，并覆盖 `grAttrs` 与序数标志位）。
+2. `shimimports.mjs` 原本写有「含延迟描述符的镜像整体跳过」的保护，但因 `delayImports()` 恒空而从未触发；现在直接支持延迟描述符：
+   - 只改写描述符的 `szName` 字段（`descAt + 4`），**`pIAT`/`pINT` 及其地址和每个槽位完全不动**；
+   - 只在 Win7 无法自行加载并解析该描述符时改写：kit 实现的缺失名字由 `win7fixups.dll` 给出实现，其余名字用 **Win7 6.1 导出转储查到的真实模块**
+     前转回系统（例如 api-set 里的 `CallNtPowerInformation` 在 Win7 由 `powrprof.dll` 提供，前转到 `powrprof`，避免 api-set 前转目标不存在）；
+   - 序数延迟导入（实测 Electron 45 里 `d3d12.dll` 的序数 101 = `D3D12CreateDevice`）通过策略行 `delayOrdinal` 在 kit `.def` 里按同一序数导出同名实现
+     （返回 `E_NOTIMPL` 优雅降级到非 D3D12 路径），槽位里的序数原样保留；
+   - 改写后逐槽位复算校验；已指向 kit 的旧描述符也计入前转/序数需求，保证工具重复运行时报告的 kit 导出清单依然完备。
+3. `imports.mjs` 与 `graph.mjs` 此前完全不扫延迟导入（现已并入，并加「声明了延迟导入目录却读出 0 条描述符」的报错守卫，防假绿）。
+   `imports.mjs` 对导入模块名为 `.exe`（如 `.node` 插件延迟导入 `node.exe` 的 `napi_*`）的项不再算作系统库缺口——那是宿主进程可执行文件在运行期提供的符号，
+   由加载器/宿主解析，不是 Windows 7 系统库的责任。
+
+为这批 Win8+ 延迟导入函数新增了策略行（`config/win7-missing.json` 的 `functions`）与实现（`compat/src/win7fixups.c`）：
+WinRT 激活与字符串（`RoInitialize`/`RoGetActivationFactory`/`RoActivateInstance`/`RoUninitialize`/`RoGetAgileReference`、`WindowsCreateString*` 等）
+在无 WinRT 运行时的 Win7 上 `fail-open` 返回 `E_NOTIMPL`（或安全的空串 `L""`），让调用方走非 WinRT 回退；
+指针输入/挂起通知/UWP 排列（`GetPointer*`、`RegisterPointerDeviceNotifications`、`RegisterSuspendResumeNotification` 等）返回 `FALSE`/`NULL`；
+D3D12/DirectComposition/MediaFoundation DXGI 互操作（`D3D12CreateDevice`、`DCompositionCreate*`、`MF*DXGIDeviceManager` 等）返回 `E_NOTIMPL`；
+`AppContainer` SID/TPM claim/`Tbsi_GetDeviceInfo`/`NCryptCreateClaim`/`EventSetInformation`/`UiaDisconnect*` 返回明确错误码（不碰调用方内存）。
+少数能在 Win7 原语上如实模拟的用 `emulate`：`GetDpiForMonitor`/`GetScaleFactorForMonitor`（Win7 只有系统级 DPI，用 `GetDC`+`GetDeviceCaps` 如实计算）、
+`SetProcessDpiAwareness`（映射到 Win7 `SetProcessDPIAware`）、`QueryUnbiasedInterruptTimePrecise`（映射到 Win7 `QueryUnbiasedInterruptTime`）、
+`PowerDeterminePlatformRoleEx`（委托 `powrprof!PowerDeterminePlatformRole`）。
+新增 `delayOrdinal` 数据行方式支持「按序数导入且系统缺该模块」的情形，不写一次性特例脚本。
+
+### `GetCurrentThreadStackLimits` 实现回退的坑（修 `ProcessPrng` 后暴露的下一个断点，节点 15:39）
+
+`ProcessPrng` 断点跨过后，node 模式走到 `0x62875b`（`0x80000003`）再停：那个函数在调 `DuplicateHandle` 之后调用
+`GetCurrentThreadStackLimits`（Win8+ 的 `void` API，被 `shimimports` 移入 `win7fixups.dll`），随后立即检查输出缓冲非空
+（为空则 `je` 进 `int3`）。kit 旧的回退实现用 `NtQueryInformationThread((HANDLE)-1, ...)` —— **`-1` 是进程伪句柄，线程伪句柄是 `-2`**
+——导致 `STATUS_OBJECT_TYPE_MISMATCH`（`0xC0000024`），输出留 0，触发调用方 `CHECK`；且返回类型写成了 `BOOL`（真 API 是 `void`）。
+
+现实现改为优先委托 `kernel32` 真导出（新系统），Win7 回退直接 `__readgsqword(0x10)`（StackLimit）和 `__readgsqword(0x08)`（StackBase）
+读 TEB（真机 6.1.7601 已与 `GetCurrentThread()` 句柄的 `NtQueryInformationThread` 返回值核对一致，返回类型改为 `void`）。
+`kit-smoke` 同时覆盖 `GetCurrentThreadStackLimits`（验证上下限非零、顺序正确且夹住局部变量地址），在强制模拟模式
+（`KIMI_KIT_EMULATE_ONLY=1`）下于构建主机也能测这条回退分支。教训：**kit 里每个 Win8+ 回退函数都要有运行时语义测试**，
+静态导入检查只能证明符号存在、不能证明实现能跑。
+
 真机注意（本测试机实测）：这台机器的**官方桌面能跑是因为它被 VxKex-NEXT 通过 IFEO `FilterFullPath` 注入**
 （`Kimi Code.exe` 加载 `kexdll.dll`/`kxcryp.dll`），不能当作裸 Win7 的参照；我们的社区版安装路径不匹配任何 `FilterFullPath`，
 `probe.cmd :pre` 也会拒绝在带 IFEO `UseFilter`/`VerifierDlls` 的环境下测量，保证我们的结论是裸 Win7 的。

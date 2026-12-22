@@ -38,6 +38,7 @@ import { fail, log, resolveRepo } from '../lib/fsx.mjs';
 import { PeFile } from '../lib/pe.mjs';
 import { loadWin7Table } from '../lib/win7table.mjs';
 import { relinkHandles } from './relink.mjs';
+import { loadExports, availableVersions } from './symbols.mjs';
 
 const ALIGN = 16;
 const alignUp = (value, a) => (value + a - 1) & ~(a - 1);
@@ -130,6 +131,30 @@ function findSafeSlot(buf, ho, secs, size) {
   return null;
 }
 
+/** Read ImgDelayDescr entries (32 bytes): grAttrs(+0), szName(+4), phmod(+8), pIAT(+12), pINT(+16). */
+function readDelayDescriptors(pe, buf, ho, delayRva) {
+  const tsize = ho.six4 ? 8 : 4;
+  const ordBit = ho.six4 ? 0x8000000000000000n : 0x80000000n;
+  const out = [];
+  for (let off = pe.rvaToOffset(delayRva), guard = 0; guard < 512; off += 32, guard += 1) {
+    const grAttrs = buf.readUInt32LE(off);
+    const nameRva = buf.readUInt32LE(off + 4);
+    const iatRva = buf.readUInt32LE(off + 12);
+    const intRva = buf.readUInt32LE(off + 16) || iatRva;
+    if (!nameRva || (!intRva && !iatRva)) break;
+    const thunks = [];
+    for (let t = pe.rvaToOffset(intRva), k = 0; k < 8192; t += tsize, k += 1) {
+      const value = ho.six4 ? buf.readBigUInt64LE(t) : BigInt(buf.readUInt32LE(t));
+      if (value === 0n) break;
+      if (value & BigInt(ordBit)) { thunks.push({ ordinal: Number(value & ~BigInt(ordBit)) }); continue; }
+      const at = pe.rvaToOffset(Number(value & 0xffffffffn));
+      thunks.push({ name: pe.cstring(at + 2) });
+    }
+    out.push({ dll: pe.cstring(pe.rvaToOffset(nameRva)), nameRva, iltRva: intRva, iatRva, descAt: off, thunks, delay: true, grAttrs });
+  }
+  return out;
+}
+
 export async function shimImage(file, shims, options = {}) {
   const buf = await readFile(file);
   if (buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) return { file, changed: 0, reason: 'not a PE' };
@@ -137,13 +162,41 @@ export async function shimImage(file, shims, options = {}) {
   if (!pe.isPe) return { file, changed: 0, reason: 'no NT header' };
   const ho = headerOffsets(buf);
   const importRva = buf.readUInt32LE(ho.importDir);
-  if (!importRva) return { file, changed: 0, reason: 'no imports' };
-  const descriptors = { imports: readDescriptors(pe, buf, ho, importRva, 20), delay: pe.delayImports() };
-  if (descriptors.delay.length) {
-    // Delay descriptors carry extra tables (INT/IAT/name in another order); do not touch those images
-    // until the placement scan covers them.
-    return { file, changed: 0, reason: `${descriptors.delay.length} delay-loaded descriptor(s) - not handled` };
-  }
+  const delayRva = buf.readUInt32LE(ho.dataDirectory + 13 * 8);
+  if (!importRva && !delayRva) return { file, changed: 0, reason: 'no imports' };
+
+  const descriptors = {
+    imports: importRva ? readDescriptors(pe, buf, ho, importRva, 20) : [],
+    delay: delayRva ? readDelayDescriptors(pe, buf, ho, delayRva) : [],
+  };
+
+  // Delay-load descriptors Windows 7 cannot satisfy on its own are re-attributed like static ones
+  // (szName field at +4 instead of +12; thunk arrays stay put, so every IAT/INT address is unchanged).
+  // Delay-load helper calls GetProcAddress on the named module for each INT entry - the same contract
+  // the kit answers for static descriptors. Previously these were skipped, and delayImports() was broken
+  // and returned [], so delay gaps were invisible to every gate.
+  let delayCtx = null;
+  const getDelayCtx = async () => {
+    if (delayCtx) return delayCtx;
+    const win7 = options.win7 ?? (availableVersions().includes('6.1') ? await loadExports('6.1') : new Map());
+    const policy = options.policyRows ?? (await loadWin7Table()).functions;
+    const shipped = options.shipped ?? new Set();
+    const policyImpl = new Set(policy.filter((r) => r.kit === 'win7fixups' && r.strategy !== 'present').map((r) => r.name));
+    const ordByDll = new Map();
+    for (const r of policy) {
+      if (!r.delayOrdinal) continue;
+      const host = `${String(r.host).toLowerCase().replace(/\.dll$/, '')}.dll`;
+      if (!ordByDll.has(host)) ordByDll.set(host, new Map());
+      ordByDll.get(host).set(Number(r.delayOrdinal), r);
+    }
+    const hostFor = (name, preferredDll) => {
+      if (preferredDll && win7.get(preferredDll)?.has(name)) return preferredDll;
+      for (const [dll, set] of win7) if (set.has(name)) return dll;
+      return null;
+    };
+    delayCtx = { win7, shipped, policyImpl, ordByDll, hostFor };
+    return delayCtx;
+  };
 
   const plans = shims.map((s) => ({ ...s, wanted: new Set(s.names), target: String(s.target).toLowerCase() }));
   const targets = [];
@@ -155,64 +208,193 @@ export async function shimImage(file, shims, options = {}) {
     const moved = d.thunks.filter((t) => t.name && plan.wanted.has(t.name));
     if (!moved.length) continue;
     if (d.thunks.some((t) => t.ordinal !== undefined)) {
-      // Ordinals belong to the original module's ordinal space: a descriptor imported by ordinal
-      // cannot be asked of the kit. Skip this descriptor and say so; the gates keep the names visible.
       skipped.push({ dll: d.dll, names: moved.map((m) => m.name), because: 'imported by ordinal' });
       continue;
     }
-    hits.push({ dll: d.dll, moved: moved.map((m) => m.name), forwards: d.thunks.map((t) => t.name), plan });
+    hits.push({ dll: d.dll, moved: moved.map((m) => m.name), forwards: d.thunks.map((t) => t.name), plan, descAt: d.descAt, nameFieldAt: d.descAt + 12, delay: false });
     targets.push(...moved.map((m) => `${d.dll}!${m.name} -> ${plan.target}.dll`));
   }
-  if (!hits.length) {
-    return skipped.length
-      ? { file, changed: 0, skipped, reason: `ordinal imports in ${skipped.map((s) => s.dll).join(', ')}` }
-      : { file, changed: 0, reason: 'nothing to move' };
+
+  const delayOrdinals = [];
+  const delayNotes = [];
+  if (descriptors.delay.length) {
+    const ctx = await getDelayCtx();
+    for (const d of descriptors.delay) {
+      const dllLower = d.dll.toLowerCase();
+      if (ctx.shipped.has(dllLower)) continue;
+      if (!(d.grAttrs & 1)) { delayNotes.push({ dll: d.dll, because: 'delay descriptor is not RVA-based' }); continue; }
+
+      const named = [...new Set(d.thunks.filter((t) => t.name).map((t) => t.name))];
+      const ordinals = d.thunks.filter((t) => t.ordinal !== undefined);
+      const moduleSet = ctx.win7.get(dllLower);
+      const directlyOk = moduleSet && d.thunks.every((t) => t.name ? moduleSet.has(t.name) : moduleSet.has('#' + t.ordinal));
+      if (directlyOk) continue;
+
+      const kitNames = [];
+      const forwardEntries = [];
+      const ordItems = [];
+      const missing = [];
+      for (const name of named) {
+        if (ctx.policyImpl.has(name)) { kitNames.push(name); continue; }
+        const host = ctx.hostFor(name, dllLower);
+        if (!host) { missing.push(name); continue; }
+        forwardEntries.push({ name, host: host.replace(/\.dll$/, ''), kit: 'win7fixups' });
+      }
+      let ordBad = false;
+      const ordMap = ctx.ordByDll.get(dllLower);
+      for (const t of ordinals) {
+        const row = ordMap?.get(t.ordinal);
+        if (!row || !ctx.policyImpl.has(row.name)) { ordBad = true; break; }
+        ordItems.push({ name: row.name, ordinal: t.ordinal });
+        if (!kitNames.includes(row.name)) kitNames.push(row.name);
+      }
+      if (missing.length || ordBad) {
+        delayNotes.push({ dll: d.dll, names: missing, because: missing.length ? 'delay symbol has neither kit implementation nor Win7 host' : 'delay ordinal not covered by policy row' });
+        continue;
+      }
+      const count = Math.max(1, named.length || ordItems.length);
+      hits.push({
+        dll: d.dll,
+        moved: kitNames,
+        forwards: [],
+        forwardEntries,
+        plan: { target: 'win7fixups' },
+        descAt: d.descAt,
+        nameFieldAt: d.descAt + 4,
+        delay: true,
+        count,
+      });
+      for (const o of ordItems) delayOrdinals.push(o);
+      targets.push(`delay:${d.dll}![${[...kitNames, ...forwardEntries.map((f) => f.name)].join(',')}] -> win7fixups.dll`);
+    }
   }
 
-  // One string for our module, placed in dead space of the section that holds the import tables.
-  const kitName = `${hits[0].plan.target}.dll`;
+  const kitName = 'win7fixups.dll';
+  // Pre-existing descriptors that already point at the kit (e.g. when this tool is re-run on an image
+  // it already rewrote) still define what the kit must export. Carry them into the report so the kit's
+  // export set stays complete and shimimports is idempotent at the package level, not only on clean trees.
+  const extraForwards = [];
+  const extraOrdinals = [];
+  {
+    const ctx = await getDelayCtx();
+    const noteOrd = (dllLower, ordinal, label) => {
+      const row = ctx.ordByDll.get(dllLower)?.get(ordinal);
+      if (row) { extraOrdinals.push({ name: row.name, ordinal }); return; }
+      for (const m of ctx.ordByDll.values()) if (m.get(ordinal)) { extraOrdinals.push({ name: m.get(ordinal).name, ordinal }); return; }
+      void label;
+    };
+    for (const d of descriptors.imports) {
+      if (d.dll.toLowerCase() !== kitName.toLowerCase()) continue;
+      for (const tk of d.thunks) {
+        if (tk.name) {
+          if (ctx.policyImpl.has(tk.name)) continue;
+          const host = ctx.hostFor(tk.name, null);
+          if (host) extraForwards.push({ name: tk.name, host: host.replace(/\.dll$/, ''), kit: kitName.replace(/\.dll$/, '') });
+        } else if (tk.ordinal !== undefined) noteOrd(d.dll.toLowerCase(), tk.ordinal);
+      }
+    }
+    if (descriptors.delay.length) {
+      for (const d of descriptors.delay) {
+        if (d.dll.toLowerCase() !== kitName.toLowerCase()) continue;
+        for (const tk of d.thunks) {
+          if (tk.name) {
+            if (ctx.policyImpl.has(tk.name)) continue;
+            const host = ctx.hostFor(tk.name, null);
+            if (host) extraForwards.push({ name: tk.name, host: host.replace(/\.dll$/, ''), kit: kitName.replace(/\.dll$/, '') });
+          } else if (tk.ordinal !== undefined) noteOrd(d.dll.toLowerCase(), tk.ordinal);
+        }
+      }
+    }
+  }
+  const allForwards = [...forwardsOf(hits), ...extraForwards];
+  const allOrdinals = [...delayOrdinals, ...extraOrdinals];
+
+  if (!hits.length) {
+    return {
+      file,
+      changed: 0,
+      forwards: allForwards,
+      ordinals: allOrdinals,
+      skipped,
+      delayNotes,
+      reason: skipped.length
+        ? `ordinal imports in ${skipped.map((s) => s.dll).join(', ')}`
+        : (delayNotes.length ? `delay descriptors kept (unresolved on Win7): ${delayNotes.map((n) => n.dll).join(', ')}` : 'nothing to move'),
+    };
+  }
+
   const secs = sections(buf, ho);
   const slot = findSafeSlot(buf, ho, secs, Buffer.byteLength(kitName, 'latin1') + 1);
-  if (!slot) return { file, changed: 0, skipped, reason: `no claimable section tail for ${kitName} (${kitName.length + 1} bytes of unmapped zero space needed)` };
+  if (!slot) return { file, changed: 0, skipped, delayNotes, reason: `no claimable section tail for ${kitName} (${kitName.length + 1} bytes of unmapped zero space needed)` };
 
-  if (options.dryRun) return { file, changed: 0, dryRun: true, targets, skipped, forwards: forwardsOf(hits), reason: 'dry run' };
+  if (options.dryRun) return { file, changed: 0, dryRun: true, targets, skipped, ordinals: allOrdinals, delayNotes, forwards: allForwards, reason: 'dry run' };
 
   Buffer.from(`${kitName}\0`, 'latin1').copy(buf, slot.at);
-  // Declare the claimed bytes as part of the section: they were file-backed but unmapped padding,
-  // and the name has to be inside the image for the loader to read it.
   buf.writeUInt32LE(alignUp(slot.virtualSize, 8), slot.section.headerOffset + 8);
   const nameRva = slot.section.va + (slot.at - slot.section.raw);
   for (const h of hits) {
-    const d = descriptors.imports.find((x) => x.dll === h.dll);
-    buf.writeUInt32LE(nameRva, d.descAt + 12);
+    buf.writeUInt32LE(nameRva, h.nameFieldAt);
   }
   await writeFile(file, buf);
 
-  // --- re-read and compare, slot by slot --------------------------------------------------------
+  // --- re-read and compare, slot by slot (static and delay separately) -------------------------
   const after = new PeFile(await readFile(file), file);
   const problems = [];
-  const readAgain = new Map();
-  for (const d of after.imports()) {
-    if (!d.dll) problems.push('a descriptor reads back with an empty module name');
-    d.functions.forEach((f, k) => { if (f.name) readAgain.set(`${d.dll.toLowerCase()}@0x${(d.iatRva + k * (ho.six4 ? 8 : 4)).toString(16)}`, { name: f.name, from: d.dll.toLowerCase() }); });
+  if (descriptors.imports.length) {
+    const readAgain = new Map();
+    for (const d of after.imports()) {
+      if (!d.dll) problems.push('a descriptor reads back with an empty module name');
+      d.functions.forEach((f, k) => { if (f.name) readAgain.set(`${d.dll.toLowerCase()}@0x${(d.iatRva + k * (ho.six4 ? 8 : 4)).toString(16)}`, { name: f.name }); });
+    }
+    if (!readAgain.size) problems.push('the rewritten import directory cannot be read back');
+    for (const d of descriptors.imports) {
+      const tsize = ho.six4 ? 8 : 4;
+      const h = hits.find((x) => !x.delay && x.descAt === d.descAt);
+      const want = h ? kitName : d.dll;
+      d.thunks.forEach((t, k) => {
+        if (!t.name) return;
+        const got = readAgain.get(`${want.toLowerCase()}@0x${(d.iatRva + k * tsize).toString(16)}`);
+        if (!got) problems.push(`0x${(d.iatRva + k * tsize).toString(16)} (${t.name} from ${d.dll}) is no longer bound to ${want}`);
+        else if (got.name !== t.name) problems.push(`0x${(d.iatRva + k * tsize).toString(16)} resolves to ${got.name} instead of ${t.name}`);
+      });
+    }
   }
-  if (!readAgain.size) problems.push('the rewritten import directory cannot be read back');
-  for (const d of descriptors.imports) {
-    const tsize = ho.six4 ? 8 : 4;
-    const want = hits.some((h) => h.dll === d.dll) ? kitName : d.dll;
-    d.thunks.forEach((t, k) => {
-      if (!t.name) return;
-      const got = readAgain.get(`${want.toLowerCase()}@0x${(d.iatRva + k * tsize).toString(16)}`);
-      if (!got) problems.push(`0x${(d.iatRva + k * tsize).toString(16)} (${t.name} from ${d.dll}) is no longer bound to ${want}`);
-      else if (got.name !== t.name) problems.push(`0x${(d.iatRva + k * tsize).toString(16)} resolves to ${got.name} instead of ${t.name}`);
-    });
+  if (descriptors.delay.length) {
+    const afterDelay = after.delayImports();
+    if (afterDelay.length !== descriptors.delay.length) {
+      problems.push(`delay descriptor count changed: ${descriptors.delay.length} -> ${afterDelay.length}`);
+    } else {
+      descriptors.delay.forEach((d, i) => {
+        const got = afterDelay[i];
+        const h = hits.find((x) => x.delay && x.descAt === d.descAt);
+        const wantDll = h ? kitName : d.dll;
+        if (got.dll !== wantDll) problems.push(`delay descriptor ${i} module reads ${got.dll}, expected ${wantDll}`);
+        if (got.iatRva !== d.iatRva || got.iltRva !== d.iltRva) problems.push(`delay descriptor ${i} thunk table RVA moved`);
+        if (got.functions.length !== d.thunks.length) problems.push(`delay descriptor ${i} thunk count changed (${got.functions.length} vs ${d.thunks.length})`);
+        d.thunks.forEach((t, k) => {
+          const g = got.functions[k];
+          if (!g) return;
+          if (t.name !== undefined && g.name !== t.name) problems.push(`delay descriptor ${i} slot ${k} name changed: ${t.name} -> ${g.name}`);
+          if (t.ordinal !== undefined && g.ordinal !== t.ordinal) problems.push(`delay descriptor ${i} slot ${k} ordinal changed`);
+        });
+      });
+    }
   }
-  return { file, changed: hits.reduce((n, h) => n + h.moved.length, 0), targets, forwards: forwardsOf(hits), problems };
+  return {
+    file,
+    changed: hits.reduce((n, h) => n + (h.count ?? h.moved.length), 0),
+    targets,
+    ordinals: allOrdinals,
+    delayNotes,
+    forwards: allForwards,
+    problems,
+  };
 }
 
 function forwardsOf(hits) {
   const out = [];
   for (const h of hits) {
+    if (h.forwardEntries) { out.push(...h.forwardEntries); continue; }
     const host = h.dll.toLowerCase().replace(/\.dll$/, '');
     for (const name of h.forwards) if (name && !h.moved.includes(name)) out.push({ name, host, kit: h.plan.target });
   }
@@ -249,14 +431,17 @@ async function walk(dir, depth = 0, out = []) {
 
 export async function run(argv) {
   const dir = argv['--dir'];
-  if (!dir) fail('usage: node tools/cli.mjs win7 shimimports --dir <directory> [--plan file.json] [--dry-run] [--report file.json] [--debug]');
+  if (!dir) fail('usage: node tools/cli.mjs win7 shimimports --dir <directory> [--plan file.json] [--dry-run] [--report file.json]');
   const plan = argv['--plan'] ? JSON.parse(await readFile(path.resolve(argv['--plan']), 'utf8')) : await shimPlan();
-  if (!plan.length) { log('no shim imports planned (config/win7-missing.json has no matching rows)'); return { ok: true, changed: 0 }; }
-  const options = { dryRun: argv['--dry-run'] === true, debug: argv['--debug'] === true };
+  const table = await loadWin7Table();
+  const win7Map = availableVersions().includes('6.1') ? await loadExports('6.1') : new Map();
+  const options = { dryRun: argv['--dry-run'] === true, debug: argv['--debug'] === true, win7: win7Map, policyRows: table.functions };
   const files = await walk(path.resolve(dir));
+  options.shipped = new Set(files.map((f) => path.basename(f).toLowerCase()));
   let changed = 0;
   const refused = [];
   const forwards = new Map();
+  const ordinals = new Map();
   const applied = [];
   for (const file of files) {
     const result = await shimImage(file, plan, options);
@@ -264,26 +449,28 @@ export async function run(argv) {
       changed += result.changed;
       applied.push({ file: path.relative(resolveRepo('.'), file).replace(/\\/g, '/'), targets: result.targets });
       log(`  ${path.relative(process.cwd(), file).replace(/\\/g, '/')}: ${result.changed || result.targets.length} import(s) via ${result.targets.join(', ')}`);
-      for (const f of result.forwards ?? []) {
-        const seen = forwards.get(f.name);
-        if (seen && seen.host !== f.host) fail(`${path.basename(file)}: ${f.name} would be forwarded both to ${seen.host}.dll and to ${f.host}.dll — one export cannot serve both`);
-        forwards.set(f.name, f);
-      }
     }
+    for (const f of result.forwards ?? []) {
+      const seen = forwards.get(f.name);
+      if (seen && seen.host !== f.host) fail(`${path.basename(file)}: ${f.name} would be forwarded both to ${seen.host}.dll and to ${f.host}.dll — one export cannot serve both`);
+      forwards.set(f.name, f);
+    }
+    for (const o of result.ordinals ?? []) ordinals.set(`${o.name}@${o.ordinal}`, o);
     for (const p of result.problems ?? []) fail(`${file}: after rewrite, ${p}`);
-    if (result.reason && result.reason !== 'nothing to move' && result.reason !== 'no imports') refused.push({ file: path.basename(file), reason: result.reason });
+    if (result.reason && result.reason !== 'nothing to move' && result.reason !== 'no imports') refused.push({ file: path.basename(file), reason: result.reason, delayNotes: result.delayNotes });
   }
   for (const r of refused) log(`  NOT REWRITTEN ${r.file}: ${r.reason}`);
   const report = {
     generatedBy: 'tools/win7/shimimports.mjs',
-    target: plan[0]?.target ?? 'win7fixups',
+    target: 'win7fixups',
     images: applied,
     forwards: [...forwards.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    ordinals: [...ordinals.values()].sort((a, b) => a.name.localeCompare(b.name)),
     refused,
   };
   const reportFile = path.resolve(argv['--report'] ?? resolveRepo('reports', 'win7-shimimports.json'));
   await mkdir(path.dirname(reportFile), { recursive: true });
   await writeFile(reportFile, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-  log(`shimimports: ${changed} import(s) re-attributed; ${forwards.size} forwarder(s) needed -> ${path.relative(process.cwd(), reportFile).replace(/\\/g, '/')}`);
+  log(`shimimports: ${changed} import(s) re-attributed; ${forwards.size} forwarder(s), ${report.ordinals.length} ordinal export(s) needed -> ${path.relative(process.cwd(), reportFile).replace(/\\/g, '/')}`);
   return { ok: true, changed, refused, forwards: forwards.size };
 }

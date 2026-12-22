@@ -42,11 +42,16 @@ export async function buildIndex(root) {
     }
     const key = path.basename(file).toLowerCase();
     if (index.has(key)) continue; // duplicate helper copies elsewhere in the package
+    const staticImports = pe.imports();
+    const delayImports = pe.delayImports();
     index.set(key, {
       file,
       exports: new Map(pe.exportTable().map((e) => [e.name, e.forward])),
-      imports: pe.imports().map((imp) => ({ dll: imp.dll.toLowerCase(), names: imp.functions.map((f) => f.name).filter(Boolean) })),
+      imports: [...staticImports, ...delayImports].map((imp) => ({ dll: imp.dll.toLowerCase(), names: imp.functions.map((f) => f.name).filter(Boolean) })),
       importDirRva: pe.ntHeader.importRva,
+      delayImportDirRva: pe.ntHeader.delayImportRva,
+      delayCount: delayImports.length,
+      staticCount: staticImports.length,
     });
   }
   return index;
@@ -90,7 +95,11 @@ export async function resolveChain({ root, entry, index, win7 }) {
     if (seen.has(key)) continue;
     seen.add(key);
     const image = index.get(key);
-    if (image && image.importDirRva && image.imports.length === 0) {
+    if (image && image.delayImportDirRva && image.delayCount === 0) {
+      unresolved.push({ module: key, kind: 'delay-imports-unreadable', chain });
+      continue;
+    }
+    if (image && image.importDirRva && image.staticCount === 0) {
       // The header declares an import directory and we read none of it. That is either a broken
       // image (a rewrite that moved data the loader cannot follow) or a hole in the reader - both
       // are failures. Reading it as "no unresolved imports" would be a false green.

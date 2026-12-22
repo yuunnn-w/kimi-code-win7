@@ -134,21 +134,30 @@ export async function run(argv) {
   // the kit has to answer for every one of them, forwarding the ones the OS does have.
   const shimReportFile = resolveRepo('reports', 'win7-shimimports.json');
   const extraForwards = [];
+  const extraOrdinals = [];
   if (await exists(shimReportFile)) {
     const rep = await readJson(shimReportFile);
     const implemented = new Set(table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name));
     for (const f of rep.forwards ?? []) if (!implemented.has(f.name)) extraForwards.push(f);
+    for (const o of rep.ordinals ?? []) {
+      if (!o.name || !o.ordinal || !implemented.has(o.name)) fail(`kit ordinal export ${JSON.stringify(o)} must name a kit implementation`);
+      extraOrdinals.push(o);
+    }
   }
   const forwardDef = path.join(OUT_DIR, 'win7fixups-forward.def');
-  if (extraForwards.length) {
+  if (extraForwards.length || extraOrdinals.length) {
     // A forwarder is a promise about the *other* side: the name has to exist in that module on the
     // machine we target. The names came from an image's own descriptor, so this is where an
     // unrecognised Win7 gap would hide once its descriptor belongs to the kit.
     const problems = await checkForwardTargets(extraForwards);
     for (const p of problems) log(`FORWARD PROBLEM: ${p}`);
     if (problems.length) fail(`${problems.length} forwarder target(s) are not in the Windows 7 export table — add a policy row and an implementation, or the image will fail to load`);
-    await writeFile(forwardDef, `EXPORTS\n${extraForwards.map((f) => `  ${f.name}=${f.host}.${f.name}`).join('\n')}\n`, 'utf8');
-    log(`generated win7fixups-forward.def: ${extraForwards.length} forwarder(s) for re-attributed descriptors`);
+    const lines = [
+      ...extraForwards.map((f) => `  ${f.name}=${f.host}.${f.name}`),
+      ...extraOrdinals.map((o) => `  ${o.name} @${o.ordinal}`),
+    ];
+    await writeFile(forwardDef, `EXPORTS\n${lines.join('\n')}\n`, 'utf8');
+    log(`generated win7fixups-forward.def: ${extraForwards.length} forwarder(s), ${extraOrdinals.length} ordinal export(s) for re-attributed descriptors`);
   }
 
   const compiler = findCompiler();
@@ -164,7 +173,7 @@ export async function run(argv) {
       '-shared', '-O2', '-static', '-nostdlib', '-Wl,--entry=0',
       '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-DNTDDI_VERSION=0x06010000',
       SOURCE, '-o', out,
-      ...(extraForwards.length ? [path.relative(COMPAT_DIR, forwardDef)] : []),
+      ...((extraForwards.length || extraOrdinals.length) ? [path.relative(COMPAT_DIR, forwardDef)] : []),
       '-lshlwapi', '-lkernel32', '-luser32', '-lgdi32', '-ladvapi32',
     ];
     log(`building win7fixups.dll with ${compiler}`);

@@ -54,6 +54,7 @@ export async function collectImports(dir, tableArg, options = {}) {
   const allMachines = options.allMachines === true;
   const table = tableArg ?? (await loadWin7Table());
   const byFunction = new Map(table.functions.map((f) => [f.name, f]));
+  const byDelayOrdinal = new Map(table.functions.filter((f) => f.delayOrdinal).map((f) => [String(f.delayOrdinal), f.name]));
   const absentSets = new Set([
     ...table.apiSetsNotOnWin7.map((s) => s.name.toLowerCase()),
     ...(table.dllsNotOnWin7 ?? []).map((d) => d.name.toLowerCase()),
@@ -95,11 +96,14 @@ export async function collectImports(dir, tableArg, options = {}) {
       skipped.push({ file, machine: arch });
       continue; // our target is Win7 x64; foreign-architecture binaries are not loaded there
     }
-    const flat = flattenImports(pe.imports());
+    const flat = flattenImports([...pe.imports(), ...pe.delayImports()]);
     const findings = [];
     for (const [dll, names] of flat) {
       // Anything the package ships itself is satisfied by construction: the kit and the forwarder
       // DLLs sit next to the exe, and kit build has already proved their exports exist.
+      // Imports naming an executable (e.g. a .node addon's delay import of node.exe) are answered by
+      // the host process image at runtime, never by a system DLL on Windows 7 - do not charge them to the kit.
+      if (/\.exe$/i.test(dll)) continue;
       if (dll === KIT_MODULE) {
         // An import of the kit is not satisfied by the file being there — the name has to be
         // something the kit was built to answer. Every re-attributed descriptor asks for names that
@@ -107,6 +111,7 @@ export async function collectImports(dir, tableArg, options = {}) {
         if (options.kitForwards) {
           for (const name of names) {
             if (options.kitForwards.has(name)) continue;
+            if (String(name).startsWith('#') && byDelayOrdinal.has(String(name).slice(1))) continue;
             const row = byFunction.get(name);
             if (row && row.kit === 'win7fixups') continue;
             findings.push({ kind: 'kit-name-unexplained', dll, name });

@@ -14,7 +14,11 @@
 // proxy next to the executable cannot work — the only way that lookup finds another module is to ask
 // for a different module name.
 //
-// So we rewrite ONLY the module string used by those checked lookups to the name of our compat kit
+// V8's own random-number setup has a second fatal lookup using UTF-16 L"bcryptprimitives" WITHOUT ".dll"
+// (measured on Electron 45.1.0 at RVA 0x805d3b0: LoadLibraryW -> GetProcAddress("ProcessPrng") -> je abort()).
+// Both strings are fatal, not fallbacks, so both get handled below.
+//
+// So we rewrite ONLY the module string(s) used by those checked lookups to the name of our compat kit
 // (`win7fixups.dll`), which is already loaded into the process (imported by the exe) and exports
 // `ProcessPrng` (implemented on RtlGenRandom / `advapi32!SystemFunction036`, which Windows 7 has).
 // Nothing is hooked, no system file is touched, and `ProcessPrng` keeps its documented contract
@@ -137,27 +141,26 @@ export function isCheckedProcessPrngLookup(buf, secs, slotNames, refs, leaRva, m
 
 export function retargetProcessPrng(buf, options = {}) {
   const moduleName = options.moduleName ?? 'win7fixups.dll';
-  const sourceName = options.sourceModule ?? 'bcryptprimitives.dll';
+  const sourceModules = options.sourceModules ?? (options.sourceModule ? [options.sourceModule] : ['bcryptprimitives.dll', 'bcryptprimitives']);
   const lookupName = options.procName ?? 'ProcessPrng';
   const pe = new PeFile(buf);
   const secs = sections(pe);
   const slotNames = iatSlotNames(pe);
 
-  // Both the original module name and (on an idempotent re-run) our own module name count as targets:
-  // reporting sites=0 on the second pass made "already patched" look like "nothing was found".
   const findUtf16Occurrences = (text) => {
     const full = Buffer.concat([Buffer.from(text, 'utf16le'), Buffer.from([0, 0])]);
     const out = [];
     let i = buf.indexOf(full);
     while (i !== -1) {
       const r = offsetToRva(secs, i);
-      if (r !== null) out.push({ rva: r, off: i });
+      if (r !== null) out.push({ rva: r, off: i, slotLen: Buffer.byteLength(text, 'utf16le') });
       i = buf.indexOf(full, i + 1);
     }
     return out;
   };
-  const stringOccurrences = findUtf16Occurrences(sourceName);
-  const alreadyOccurrences = moduleName === sourceName ? [] : findUtf16Occurrences(moduleName);
+  // Each source string's NUL terminator keeps 'bcryptprimitives' (V8) from matching 'bcryptprimitives.dll' (Chromium).
+  const stringOccurrences = sourceModules.flatMap((name) => findUtf16Occurrences(name));
+  const alreadyOccurrences = sourceModules.includes(moduleName) ? [] : findUtf16Occurrences(moduleName);
 
   const procRvas = new Set();
   const pneedle = Buffer.from(`${lookupName}\0`, 'latin1');
@@ -178,40 +181,33 @@ export function retargetProcessPrng(buf, options = {}) {
   const newBytes = Buffer.from(moduleName, 'utf16le');
   const replacements = [];
   let siteCount = 0;
-  for (const occ of alreadyOccurrences) {
+  const checkOcc = (occ, group) => {
     const xrefs = refs.get(occ.rva) ?? [];
-    if (!xrefs.length) continue;
     const bad = xrefs.filter((x) => !isCheckedProcessPrngLookup(buf, secs, slotNames, refs, x.src, occ.rva, procRvas));
     if (bad.length) {
-      return {
-        ok: false,
-        sites: 0,
-        changed: 0,
-        reason: `refusing: ${moduleName} string at RVA 0x${occ.rva.toString(16)} has xrefs that are not checked ProcessPrng lookups`,
-      };
+      return `refusing: string at RVA 0x${occ.rva.toString(16)} has ${bad.length} xref(s) that are not checked ProcessPrng lookups (${bad.map((b) => '0x' + b.src.toString(16)).join(', ')})`;
     }
-    siteCount += xrefs.length;
+    return xrefs.length;
+  };
+
+  for (const occ of alreadyOccurrences) {
+    if ((refs.get(occ.rva) ?? []).length === 0) continue;
+    const n = checkOcc(occ, 'already');
+    if (typeof n === 'string') return { ok: false, sites: siteCount, changed: 0, reason: n };
+    siteCount += n;
   }
   for (const occ of stringOccurrences) {
     const xrefs = refs.get(occ.rva) ?? [];
     if (xrefs.length === 0) continue; // unreferenced string copy: leave it alone
-    const bad = xrefs.filter((x) => !isCheckedProcessPrngLookup(buf, secs, slotNames, refs, x.src, occ.rva, procRvas));
-    if (bad.length) {
-      return {
-        ok: false,
-        sites: siteCount,
-        changed: 0,
-        reason: `refusing: string at RVA 0x${occ.rva.toString(16)} has ${bad.length} xref(s) that are not checked ProcessPrng lookups (${bad.map((b) => '0x' + b.src.toString(16)).join(', ')})`,
-      };
-    }
-    siteCount += xrefs.length;
-    const slotLen = Buffer.byteLength(sourceName, 'utf16le');
-    if (newBytes.length > slotLen) {
-      return { ok: false, sites: siteCount, changed: 0, reason: `refusing: ${moduleName} (${newBytes.length} B) does not fit into ${slotLen} B` };
+    const n = checkOcc(occ, 'source');
+    if (typeof n === 'string') return { ok: false, sites: siteCount, changed: 0, reason: n };
+    siteCount += n;
+    if (newBytes.length > occ.slotLen) {
+      return { ok: false, sites: siteCount, changed: 0, reason: `refusing: ${moduleName} (${newBytes.length} B) does not fit into ${occ.slotLen} B` };
     }
     const already = buf.subarray(occ.off, occ.off + newBytes.length).equals(newBytes)
-      && buf.subarray(occ.off + newBytes.length, occ.off + slotLen).every((b) => b === 0);
-    if (!already) replacements.push({ off: occ.off, slotLen });
+      && buf.subarray(occ.off + newBytes.length, occ.off + occ.slotLen).every((b) => b === 0);
+    if (!already) replacements.push({ off: occ.off, slotLen: occ.slotLen });
   }
 
   for (const r of replacements) {
@@ -219,15 +215,12 @@ export function retargetProcessPrng(buf, options = {}) {
     buf.fill(0, r.off + newBytes.length, r.off + r.slotLen);
   }
 
-  // Re-parse after writing, like every other PE tool here, and prove the string reads back.
-  const verifyPe = new PeFile(buf);
-  const verifySecs = sections(verifyPe);
-  for (const occ of stringOccurrences) {
-    const xrefs = refs.get(occ.rva) ?? [];
-    if (!xrefs.length) continue;
-    const o = rvaToOffset(verifySecs, occ.rva);
-    const got = buf.subarray(o, o + newBytes.length);
-    if (!got.equals(newBytes)) fail('post-write verification failed: module string did not read back');
+  // Re-parse after writing, like every other PE tool here, and prove every rewritten slot reads back clean.
+  new PeFile(buf);
+  for (const r of replacements) {
+    const got = buf.subarray(r.off, r.off + newBytes.length);
+    const tailOk = buf.subarray(r.off + newBytes.length, r.off + r.slotLen).every((b) => b === 0);
+    if (!got.equals(newBytes) || !tailOk) fail('post-write verification failed: module string did not read back');
   }
   return { ok: true, sites: siteCount, changed: replacements.length, occurrences: stringOccurrences.length };
 }

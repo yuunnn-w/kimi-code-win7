@@ -457,7 +457,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. read StackBase/StackLimit from the TEB via NtQueryInformationThread"
+      "notes": "Win8+ void API; moved onto win7fixups by shimimports. Kit reads TEB gs:[0x10] (StackLimit -> LowLimit) and gs:[0x08] (StackBase -> HighLimit) directly, cross-checked on 6.1.7601 against NtQueryInformationThread(GetCurrentThread(), 0, ...). Fixed on real hardware: the previous NtQueryInformationThread fallback passed pseudo-handle -1 (current process, not current thread -2), failed with STATUS_OBJECT_TYPE_MISMATCH and left outputs at 0, tripping the caller's CHECK at RVA 0x62875b (0x80000003). Return type corrected to void to match Win8+. Covered by kit-smoke (bounds bracket a local variable, also under KIMI_KIT_EMULATE_ONLY=1)."
     },
     {
       "name": "RtlWaitOnAddress",
@@ -558,6 +558,370 @@
       "confidence": "assumed",
       "appliedBy": "shimimports",
       "notes": "Found by comparing every image in the package against the real Windows 7 export table. as above"
+    },
+    {
+      "name": "UiaDisconnectAllProviders",
+      "host": "uiautomationcore.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT UiaDisconnectAllProviders(void); returns E_NOTIMPL (Win8+ UIA API), touches no memory."
+    },
+    {
+      "name": "UiaDisconnectProvider",
+      "host": "uiautomationcore.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT UiaDisconnectProvider(IRawElementProviderSimple*); returns E_NOTIMPL without dereferencing the provider."
+    },
+    {
+      "name": "EventSetInformation",
+      "host": "advapi32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). ULONG EventSetInformation(REGHANDLE, EVENT_INFO_CLASS, PVOID, ULONG); returns ERROR_CALL_NOT_IMPLEMENTED so ETW callers skip optional event metadata."
+    },
+    {
+      "name": "GetPointerDevice",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerDevice(HANDLE, POINTER_DEVICE_INFO*); returns FALSE (Win8 pointer API absent on Win7; legacy mouse path stays)."
+    },
+    {
+      "name": "GetPointerDevices",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerDevices(UINT32* count, POINTER_DEVICE_INFO*); sets *count=0 if non-null and returns FALSE."
+    },
+    {
+      "name": "GetPointerPenInfo",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerPenInfo(UINT32, POINTER_PEN_INFO*); returns FALSE (no Win8 pen info on Win7)."
+    },
+    {
+      "name": "GetPointerType",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerType(UINT32, POINTER_INPUT_TYPE*); returns FALSE so callers fall back to legacy mouse handling."
+    },
+    {
+      "name": "IsWindowArranged",
+      "host": "user32.dll",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL IsWindowArranged(HWND); returns FALSE. Export dumps first show it in 10.0 user32."
+    },
+    {
+      "name": "RegisterPointerDeviceNotifications",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL RegisterPointerDeviceNotifications(HWND, BOOL); returns FALSE (optional registration; mouse path stays active)."
+    },
+    {
+      "name": "RegisterSuspendResumeNotification",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HPOWERNOTIFY RegisterSuspendResumeNotification(HANDLE, DWORD); returns NULL handle on Win7."
+    },
+    {
+      "name": "UnregisterSuspendResumeNotification",
+      "host": "user32.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL UnregisterSuspendResumeNotification(HPOWERNOTIFY); returns FALSE, touches nothing."
+    },
+    {
+      "name": "RoGetAgileReference",
+      "host": "ole32.dll",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoGetAgileReference(AgileReferenceOptions, REFIID, IUnknown*, IAgileReference**); sets *out=NULL, returns E_NOTIMPL. WinRT agile refs do not exist on Win7."
+    },
+    {
+      "name": "WindowsCreateString",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT WindowsCreateString(LPCWSTR, UINT32, HSTRING*); sets *string=NULL, returns E_NOTIMPL (no WinRT HSTRING runtime on Win7)."
+    },
+    {
+      "name": "WindowsCreateStringReference",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT WindowsCreateStringReference(PCWSTR, UINT32, HSTRING_HEADER*, HSTRING*); sets *string=NULL, returns E_NOTIMPL."
+    },
+    {
+      "name": "WindowsDeleteString",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT WindowsDeleteString(HSTRING); no-op returning S_OK (kit never creates HSTRINGs)."
+    },
+    {
+      "name": "WindowsGetStringRawBuffer",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). PCWSTR WindowsGetStringRawBuffer(HSTRING, UINT32*); returns a static L\"\" with *length=0 so callers never dereference NULL."
+    },
+    {
+      "name": "RoActivateInstance",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoActivateInstance(HSTRING, IInspectable**); sets *instance=NULL, returns E_NOTIMPL (caller takes non-WinRT fallback)."
+    },
+    {
+      "name": "RoGetActivationFactory",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoGetActivationFactory(HSTRING, REFIID, void**); sets *factory=NULL, returns E_NOTIMPL."
+    },
+    {
+      "name": "RoInitialize",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoInitialize(RO_INIT_TYPE); returns E_NOTIMPL so WinRT-only features gracefully skip on Win7."
+    },
+    {
+      "name": "RoUninitialize",
+      "host": "combase.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-winrt-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). void RoUninitialize(void); no-op."
+    },
+    {
+      "name": "GetDpiForMonitor",
+      "host": "shcore.dll",
+      "since": "10.0",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-shcore-scaling-l1-1-1.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT GetDpiForMonitor(HMONITOR, MONITOR_DPI_TYPE, UINT*, UINT*); Win7 has only system-wide DPI so returns system LOGPIXELSX/Y via GetDC(0), S_OK. since=10.0 per export dumps (6.2 dump lacks shcore)."
+    },
+    {
+      "name": "GetScaleFactorForMonitor",
+      "host": "shcore.dll",
+      "since": "10.0",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-shcore-scaling-l1-1-1.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT GetScaleFactorForMonitor(HMONITOR, DEVICE_SCALE_FACTOR*); maps system DPI to standard DEVICE_SCALE_FACTOR and writes pScale, S_OK."
+    },
+    {
+      "name": "SetProcessDpiAwareness",
+      "host": "shcore.dll",
+      "since": "10.0",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-shcore-scaling-l1-1-1.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT SetProcessDpiAwareness(PROCESS_DPI_AWARENESS); maps non-UNAWARE to Win7 user32!SetProcessDPIAware(), S_OK on success."
+    },
+    {
+      "name": "PowerDeterminePlatformRoleEx",
+      "host": "powrprof.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-power-base-l1-1-0.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). POWER_PLATFORM_ROLE PowerDeterminePlatformRoleEx(ULONG Version); delegates to Win7 powrprof!PowerDeterminePlatformRole via LoadLibrary/GetProcAddress (fallback PlatformRoleDesktop=1)."
+    },
+    {
+      "name": "QueryUnbiasedInterruptTimePrecise",
+      "host": "kernelbase.dll",
+      "since": "10.0",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "set": "api-ms-win-core-realtime-l1-1-1.dll",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). void QueryUnbiasedInterruptTimePrecise(PULONGLONG); delegates to Win7 kernel32!QueryUnbiasedInterruptTime (host=kernelbase.dll per 10.0 export dump)."
+    },
+    {
+      "name": "DeriveAppContainerSidFromAppContainerName",
+      "host": "userenv.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT DeriveAppContainerSidFromAppContainerName(PCWSTR, PSID*); sets *ppsid=NULL, returns E_NOTIMPL (no AppContainer SIDs on Win7)."
+    },
+    {
+      "name": "NCryptCreateClaim",
+      "host": "ncrypt.dll",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). SECURITY_STATUS NCryptCreateClaim(..., DWORD* pcbResult, DWORD); sets *pcbResult=0 if non-null, returns NTE_NOT_SUPPORTED (0x80090029)."
+    },
+    {
+      "name": "Tbsi_GetDeviceInfo",
+      "host": "tbs.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). TBS_RESULT Tbsi_GetDeviceInfo(UINT32, PVOID); returns non-zero TBS error 0x80284002 (caller checks TBS_SUCCESS=0), never writes output buffer."
+    },
+    {
+      "name": "DCompositionCreateDevice",
+      "host": "dcomp.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT DCompositionCreateDevice(IDXGIDevice*, REFIID, void**); sets *out=NULL, returns E_NOTIMPL (no DirectComposition on Win7)."
+    },
+    {
+      "name": "DCompositionCreateSurfaceHandle",
+      "host": "dcomp.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT DCompositionCreateSurfaceHandle(DWORD, SECURITY_ATTRIBUTES*, HANDLE*); sets *out=NULL, returns E_NOTIMPL."
+    },
+    {
+      "name": "MFCreateDXGIDeviceManager",
+      "host": "mfplat.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT MFCreateDXGIDeviceManager(UINT* resetToken, IMFDXGIDeviceManager**); zeroes *resetToken and sets *out=NULL, returns E_NOTIMPL."
+    },
+    {
+      "name": "MFCreateDXGISurfaceBuffer",
+      "host": "mfplat.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT MFCreateDXGISurfaceBuffer(REFIID, IUnknown*, UINT, BOOL, IMFMediaBuffer**); sets *ppBuffer=NULL, returns E_NOTIMPL."
+    },
+    {
+      "name": "MFLockDXGIDeviceManager",
+      "host": "mfplat.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT MFLockDXGIDeviceManager(UINT* pResetToken, IMFDXGIDeviceManager**); sets outputs 0/NULL, returns E_NOTIMPL."
+    },
+    {
+      "name": "MFUnlockDXGIDeviceManager",
+      "host": "mfplat.dll",
+      "since": "6.2",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). void MFUnlockDXGIDeviceManager(void); no-op."
+    },
+    {
+      "name": "D3D12CreateDevice",
+      "host": "d3d12.dll",
+      "since": "10.0",
+      "strategy": "fail-open",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "shimimports",
+      "delayOrdinal": 101,
+      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT D3D12CreateDevice(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**); sets *ppDevice=NULL, returns E_NOTIMPL. Chromium delay-imports it BY ORDINAL 101 (delayOrdinal=101): kit exports it at ordinal 101 via .def so delay-load resolves without d3d12.dll."
     }
   ],
   "dllsNotOnWin7": [

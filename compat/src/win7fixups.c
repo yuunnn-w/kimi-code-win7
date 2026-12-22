@@ -595,41 +595,105 @@ __declspec(dllexport) long WINAPI GetPackagesByPackageFamily(const WCHAR *family
     return (long)ERROR_PACKAGE_NOT_FOUND;
 }
 
-/* Stack limits: present on Win8+, but obtainable here from the thread's TEB. */
-typedef struct {
-    PVOID ExitStatus;
-    PVOID TebBaseAddress;
-    struct { HANDLE UniqueProcess; HANDLE UniqueThread; } ClientId;
-    KAFFINITY Affinity;
-    LONG Priority;
-    LONG BasePriority;
-} kim_thread_basic_information;
-
-typedef NTSTATUS(WINAPI *nt_query_information_thread_t)(HANDLE, int, void *, ULONG, ULONG *);
-
-__declspec(dllexport) BOOL WINAPI GetCurrentThreadStackLimits(PULONGLONG lowLimit, PULONGLONG highLimit)
+/* Stack limits: present on Win8+, read from the TEB on Windows 7. */
+__declspec(dllexport) void WINAPI GetCurrentThreadStackLimits(PULONG_PTR lowLimit, PULONG_PTR highLimit)
 {
-    typedef BOOL (WINAPI *GetCurrentThreadStackLimits_t)(PULONGLONG lowLimit, PULONGLONG highLimit);
+    typedef void (WINAPI *GetCurrentThreadStackLimits_t)(PULONG_PTR, PULONG_PTR);
     static GetCurrentThreadStackLimits_t GetCurrentThreadStackLimits_f = NULL;
+    if (lowLimit == NULL || highLimit == NULL) return;
     GetCurrentThreadStackLimits_f = KIM_REAL(GetCurrentThreadStackLimits_f, "kernel32", "GetCurrentThreadStackLimits");
-    if (GetCurrentThreadStackLimits_f != NULL) return GetCurrentThreadStackLimits_f(lowLimit, highLimit);
-
-    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    nt_query_information_thread_t query;
-    kim_thread_basic_information info;
-    NT_TIB *tib;
-    ULONG returned = 0;
-
-    if (lowLimit == NULL || highLimit == NULL || ntdll == NULL) return FALSE;
-    query = (nt_query_information_thread_t)(void *)GetProcAddress(ntdll, "NtQueryInformationThread");
-    if (query == NULL) return FALSE;
-    /* ThreadBasicInformation = 0; (HANDLE)-1 == current thread (NtCurrentThread) */
-    if (query((HANDLE)(-1), 0, &info, (ULONG)sizeof(info), &returned) < 0 || info.TebBaseAddress == NULL) return FALSE;
-    tib = (NT_TIB *)info.TebBaseAddress;
-    *lowLimit = (ULONGLONG)(uintptr_t)tib->StackLimit;
-    *highLimit = (ULONGLONG)(uintptr_t)tib->StackBase;
-    return TRUE;
+    if (GetCurrentThreadStackLimits_f != NULL) {
+        GetCurrentThreadStackLimits_f(lowLimit, highLimit);
+        return;
+    }
+    /* Windows 7 TEB (gs:): +0x08 = StackBase (HighLimit), +0x10 = StackLimit (LowLimit). Verified on
+     * 6.1.7601 against NtQueryInformationThread(GetCurrentThread(), ThreadBasicInformation, ...):
+     * identical values. Callers treat this Win8 API as void and CHECK() the outputs immediately -
+     * it must never leave them unset (the earlier NtQueryInformationThread fallback passed -1, which
+     * is the process pseudo-handle, and failed with STATUS_OBJECT_TYPE_MISMATCH). */
+    *lowLimit = (ULONG_PTR)__readgsqword(0x10);
+    *highLimit = (ULONG_PTR)__readgsqword(0x08);
 }
+
+/* ------------------------------------------------------------------ *
+ * Win8+ functions reachable through delay-load descriptors. Exact prototype
+ * arity from public headers; fail-open never dereferences caller pointers
+ * except documented out parameters; emulate uses Win7 primitives only.
+ * ------------------------------------------------------------------ */
+#define KIM_E_NOTIMPL ((long)0x80000001UL)
+#define KIM_NTE_NOT_SUPPORTED ((long)0x80090029UL)
+
+__declspec(dllexport) long WINAPI UiaDisconnectAllProviders(void) { return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI UiaDisconnectProvider(void *provider) { (void)provider; return KIM_E_NOTIMPL; }
+__declspec(dllexport) unsigned long WINAPI EventSetInformation(void *regHandle, int infoClass, void *info, unsigned long infoLen) { (void)regHandle; (void)infoClass; (void)info; (void)infoLen; return (unsigned long)ERROR_CALL_NOT_IMPLEMENTED; }
+__declspec(dllexport) BOOL WINAPI GetPointerType(unsigned int pointerId, void *pointerType) { (void)pointerId; (void)pointerType; return FALSE; }
+__declspec(dllexport) BOOL WINAPI GetPointerDevice(void *device, void *info) { (void)device; (void)info; return FALSE; }
+__declspec(dllexport) BOOL WINAPI GetPointerDevices(unsigned int *count, void *devices) { if (count != NULL) *count = 0; (void)devices; return FALSE; }
+__declspec(dllexport) BOOL WINAPI GetPointerPenInfo(unsigned int pointerId, void *penInfo) { (void)pointerId; (void)penInfo; return FALSE; }
+__declspec(dllexport) BOOL WINAPI IsWindowArranged(void *hwnd) { (void)hwnd; return FALSE; }
+__declspec(dllexport) BOOL WINAPI RegisterPointerDeviceNotifications(void *window, BOOL notifyRange) { (void)window; (void)notifyRange; return FALSE; }
+__declspec(dllexport) void * WINAPI RegisterSuspendResumeNotification(void *hRecipient, unsigned long flags) { (void)hRecipient; (void)flags; return NULL; }
+__declspec(dllexport) BOOL WINAPI UnregisterSuspendResumeNotification(void *handle) { (void)handle; return FALSE; }
+__declspec(dllexport) long WINAPI RoGetAgileReference(int options, const void *riid, void *pUnk, void **outRef) { (void)options; (void)riid; (void)pUnk; if (outRef != NULL) *outRef = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI WindowsCreateString(const WCHAR *sourceString, unsigned int length, void **outStr) { (void)sourceString; (void)length; if (outStr != NULL) *outStr = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI WindowsCreateStringReference(const WCHAR *sourceString, unsigned int length, void *header, void **outStr) { (void)sourceString; (void)length; (void)header; if (outStr != NULL) *outStr = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI WindowsDeleteString(void *hstring) { (void)hstring; return 0L; }
+__declspec(dllexport) const WCHAR * WINAPI WindowsGetStringRawBuffer(void *hstring, unsigned int *length) { (void)hstring; if (length != NULL) *length = 0; return L""; }
+__declspec(dllexport) long WINAPI RoActivateInstance(void *classId, void **instance) { (void)classId; if (instance != NULL) *instance = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI RoGetActivationFactory(void *classId, const void *riid, void **factory) { (void)classId; (void)riid; if (factory != NULL) *factory = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI RoInitialize(int initType) { (void)initType; return KIM_E_NOTIMPL; }
+__declspec(dllexport) void WINAPI RoUninitialize(void) { }
+__declspec(dllexport) long WINAPI GetDpiForMonitor(void *hmonitor, int dpiType, unsigned int *dpiX, unsigned int *dpiY) {
+    HDC hdc = GetDC(NULL);
+    int x = hdc != NULL ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
+    int y = hdc != NULL ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+    if (hdc != NULL) ReleaseDC(NULL, hdc);
+    if (x <= 0) x = 96;
+    if (y <= 0) y = 96;
+    if (dpiX != NULL) *dpiX = (unsigned int)x;
+    if (dpiY != NULL) *dpiY = (unsigned int)y;
+    (void)hmonitor; (void)dpiType;
+    return 0L;
+}
+__declspec(dllexport) long WINAPI GetScaleFactorForMonitor(void *hmonitor, int *pScale) {
+    unsigned int x = 96, y = 96;
+    int scale = 100;
+    GetDpiForMonitor(hmonitor, 0, &x, &y);
+    if (x >= 184) scale = 200; else if (x >= 168) scale = 180; else if (x >= 136) scale = 150; else if (x >= 128) scale = 140; else if (x >= 112) scale = 125; else if (x >= 105) scale = 120;
+    if (pScale != NULL) *pScale = scale;
+    return 0L;
+}
+__declspec(dllexport) long WINAPI SetProcessDpiAwareness(int value) {
+    if (value != 0) {
+        BOOL ok = SetProcessDPIAware();
+        if (!ok) { unsigned long e = GetLastError(); return (long)(e ? ((e & 0xFFFFUL) | 0x80070000UL) : 0x80004005UL); }
+    }
+    return 0L;
+}
+__declspec(dllexport) int WINAPI PowerDeterminePlatformRoleEx(unsigned long version) {
+    typedef int (WINAPI *power_role_t)(void);
+    HMODULE powr = LoadLibraryW(L"powrprof.dll");
+    power_role_t fn = powr != NULL ? (power_role_t)(void *)GetProcAddress(powr, "PowerDeterminePlatformRole") : NULL;
+    (void)version;
+    return fn != NULL ? fn() : 1;
+}
+__declspec(dllexport) void WINAPI QueryUnbiasedInterruptTimePrecise(ULONGLONG *lpUnbiasedInterruptTimePrecise) {
+    typedef void (WINAPI *qubit_t)(PULONGLONG);
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    qubit_t fn = k32 != NULL ? (qubit_t)(void *)GetProcAddress(k32, "QueryUnbiasedInterruptTime") : NULL;
+    if (fn != NULL) { fn(lpUnbiasedInterruptTimePrecise); }
+    else if (lpUnbiasedInterruptTimePrecise != NULL) { *lpUnbiasedInterruptTimePrecise = 0; }
+}
+__declspec(dllexport) long WINAPI DeriveAppContainerSidFromAppContainerName(const WCHAR *name, void **ppsid) { (void)name; if (ppsid != NULL) *ppsid = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI NCryptCreateClaim(void *hSubject, void *hAuthority, unsigned long claimType, void *params, void *blob, unsigned long cbBlob, unsigned long *pcbResult, unsigned long flags) { (void)hSubject; (void)hAuthority; (void)claimType; (void)params; (void)blob; (void)cbBlob; (void)flags; if (pcbResult != NULL) *pcbResult = 0; return KIM_NTE_NOT_SUPPORTED; }
+__declspec(dllexport) unsigned long WINAPI Tbsi_GetDeviceInfo(unsigned int size, void *info) { (void)size; (void)info; return 0x80284002UL; }
+__declspec(dllexport) long WINAPI DCompositionCreateDevice(void *dxgiDevice, const void *iid, void **outDev) { (void)dxgiDevice; (void)iid; if (outDev != NULL) *outDev = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI DCompositionCreateSurfaceHandle(unsigned long desiredAccess, void *sa, void **surfaceHandle) { (void)desiredAccess; (void)sa; if (surfaceHandle != NULL) *surfaceHandle = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI MFCreateDXGIDeviceManager(unsigned int *resetToken, void **ppManager) { if (resetToken != NULL) *resetToken = 0; if (ppManager != NULL) *ppManager = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI MFCreateDXGISurfaceBuffer(const void *riid, void *punkSurface, unsigned int subresource, BOOL bottomUp, void **ppBuffer) { (void)riid; (void)punkSurface; (void)subresource; (void)bottomUp; if (ppBuffer != NULL) *ppBuffer = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) long WINAPI MFLockDXGIDeviceManager(unsigned int *pResetToken, void **ppManager) { if (pResetToken != NULL) *pResetToken = 0; if (ppManager != NULL) *ppManager = NULL; return KIM_E_NOTIMPL; }
+__declspec(dllexport) void WINAPI MFUnlockDXGIDeviceManager(void) { }
+__declspec(dllexport) long WINAPI D3D12CreateDevice(void *pAdapter, int minFeatureLevel, const void *riid, void **ppDevice) { (void)pAdapter; (void)minFeatureLevel; (void)riid; if (ppDevice != NULL) *ppDevice = NULL; return KIM_E_NOTIMPL; }
 
 __declspec(dllexport) BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData)
 {

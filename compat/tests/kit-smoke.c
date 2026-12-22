@@ -156,6 +156,23 @@ int main(int argc, char **argv)
         }
     }
 
-    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng)\n");
+    {
+        typedef void (WINAPI *stack_limits_t)(PULONG_PTR, PULONG_PTR);
+        stack_limits_t get_limits = (stack_limits_t)(void *)GetProcAddress(fixups, "GetCurrentThreadStackLimits");
+        ULONG_PTR lo = 0, hi = 0;
+        volatile char marker = 0;
+        ULONG_PTR here = (ULONG_PTR)(const void *)&marker;
+        if (get_limits == NULL) {
+            fprintf(stderr, "FAIL: win7fixups.dll is missing GetCurrentThreadStackLimits\n");
+            return 1;
+        }
+        get_limits(&lo, &hi);
+        if (lo == 0 || hi == 0 || lo >= hi || here < lo || here > hi) {
+            fprintf(stderr, "FAIL: GetCurrentThreadStackLimits bounds do not bracket a local (%p..%p, here=%p)\n", (void *)lo, (void *)hi, (void *)here);
+            return 1;
+        }
+    }
+
+    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng, stack limits)\n");
     return 0;
 }

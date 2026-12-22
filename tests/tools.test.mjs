@@ -18,6 +18,7 @@ import { PeFile } from '../tools/lib/pe.mjs';
 import { verifyImplementations } from '../tools/kit/build.mjs';
 import { loadWin7Table } from '../tools/lib/win7table.mjs';
 import { forwarderPlan } from '../tools/win7/imports.mjs';
+import { shimImage } from '../tools/win7/shimimports.mjs';
 
 function patchText({ subject = '00-edition/0001: example change', body = 'Why this exists and what it must not grow into.' } = {}) {
   return [
@@ -520,7 +521,7 @@ test('the package manifest reports exactly the files that differ between two tre
 import { retargetProcessPrng } from '../tools/win7/procprng.mjs';
 
 /** Minimal PE32+ image with kernel32!LoadLibraryW / GetProcAddress in the IAT and lea/call code. */
-function processPrngFixture({ sites = 3, extraPlainRef = false, firstCallSlot = 0x2400 } = {}) {
+function processPrngFixture({ sites = 3, includeV8String = true, extraPlainRef = false, firstCallSlot = 0x2400 } = {}) {
   const buf = Buffer.alloc(0x3000);
   buf.write('MZ', 0, 'latin1');
   buf.writeUInt32LE(0x80, 0x3c);
@@ -569,6 +570,8 @@ function processPrngFixture({ sites = 3, extraPlainRef = false, firstCallSlot = 
 
   const moduleStrRva = 0x2700;
   writeC(moduleStrRva, 'bcryptprimitives.dll', 'utf16le');
+  const v8ModuleStrRva = 0x2780;
+  writeC(v8ModuleStrRva, 'bcryptprimitives', 'utf16le');
   const prngRva = 0x2750;
   writeC(prngRva, 'ProcessPrng');
 
@@ -594,11 +597,24 @@ function processPrngFixture({ sites = 3, extraPlainRef = false, firstCallSlot = 
     emitterApi.raw(0x0f, 0x85, 0x03, 0x00, 0x00, 0x00); // jnz +3 (skip int3;ud2)
     emitterApi.raw(0xcc, 0x0f, 0x0b);
   }
+  if (includeV8String) {
+    emitterApi.lea(0x0d, v8ModuleStrRva); // V8's no-extension LoadLibraryW site
+    emitterApi.callIat(0x2400);
+    emitterApi.raw(0x48, 0x85, 0xc0); // test rax, rax
+    emitterApi.raw(0x74, 0x10); // je abort (short jump)
+    emitterApi.lea(0x15, prngRva);
+    emitterApi.callIat(0x2408);
+    emitterApi.raw(0x48, 0x85, 0xc0);
+    emitterApi.raw(0x74, 0x05);
+    emitterApi.raw(0x48, 0x83, 0xc4, 0x28, 0xc3);
+    emitterApi.raw(0xcc); // int3 within 48 bytes of GetProcAddress call
+    emitterApi.raw(0x90, 0x90);
+  }
   if (extraPlainRef) {
     emitterApi.lea(0x15, moduleStrRva); // an unrelated reader of the same string
     emitterApi.raw(0xc3);
   }
-  return { buf, moduleStrRva, moduleStrOff: rva2off(moduleStrRva), textOff: 0x200, textSize: 0x600, siteRvas };
+  return { buf, moduleStrRva, moduleStrOff: rva2off(moduleStrRva), v8ModuleStrOff: rva2off(v8ModuleStrRva), textOff: 0x200, textSize: 0x600, siteRvas };
 }
 
 test('win7 procprng retargets only the checked ProcessPrng lookup string, and is idempotent', () => {
@@ -606,8 +622,8 @@ test('win7 procprng retargets only the checked ProcessPrng lookup string, and is
   const before = Buffer.from(f.buf);
   const r1 = retargetProcessPrng(f.buf, { moduleName: 'win7fixups.dll' });
   assert.equal(r1.ok, true);
-  assert.equal(r1.sites, 3);
-  assert.equal(r1.changed, 1);
+  assert.equal(r1.sites, 4);
+  assert.equal(r1.changed, 2);
   // .text is untouched: only the string slot changed
   assert.deepEqual(f.buf.subarray(f.textOff, f.textOff + f.textSize), before.subarray(f.textOff, f.textOff + f.textSize));
   const slot = f.buf.subarray(f.moduleStrOff, f.moduleStrOff + 'bcryptprimitives.dll'.length * 2);
@@ -615,10 +631,13 @@ test('win7 procprng retargets only the checked ProcessPrng lookup string, and is
   // ProcessPrng ASCII strings are still there for GetProcAddress
   assert.ok(f.buf.includes(Buffer.from('ProcessPrng\0')));
 
-  // second pass: nothing to change, but the 3 sites are still recognised
+  // V8's no-extension slot also rewritten and padded to its own 16-char slot
+  const v8slot = f.buf.subarray(f.v8ModuleStrOff, f.v8ModuleStrOff + 'bcryptprimitives'.length * 2);
+  assert.equal(v8slot.toString('utf16le').replace(/ +$/, ''), 'win7fixups.dll');
+  // second pass: nothing to change, but all 4 sites are still recognised
   const r2 = retargetProcessPrng(f.buf, { moduleName: 'win7fixups.dll' });
   assert.equal(r2.ok, true);
-  assert.equal(r2.sites, 3);
+  assert.equal(r2.sites, 4);
   assert.equal(r2.changed, 0);
 });
 
@@ -641,4 +660,98 @@ test('win7 procprng refuses when the first call is not LoadLibraryW or the name 
   const f = processPrngFixture();
   const longName = retargetProcessPrng(f.buf, { moduleName: 'a-module-name-that-is-way-too-long.dll' });
   assert.equal(longName.ok, false);
+});
+
+
+// --- delay-load descriptors: PeFile.delayImports() and shimImage delay re-attribution ----------------
+
+/** Minimal PE32+ with a Delay Import directory (ImgDelayDescr, 32-byte entries). */
+function delayFixture() {
+  const buf = Buffer.alloc(0x4000);
+  buf.write('MZ', 0, 'latin1');
+  buf.writeUInt32LE(0x80, 0x3c);
+  buf.write('PE\0\0', 0x80, 'latin1');
+  const fh = 0x84, opt = fh + 20;
+  buf.writeUInt16LE(0x8664, fh);
+  buf.writeUInt16LE(2, fh + 2);
+  buf.writeUInt16LE(0xf0, fh + 16);
+  buf.writeUInt16LE(0x20b, opt);
+  buf.writeUInt32LE(0x5000, opt + 56); // sizeOfImage
+  const dd = opt + 112;
+  buf.writeUInt32LE(0x2100, dd + 13 * 8);
+  buf.writeUInt32LE(5 * 32, dd + 13 * 8 + 4);
+  const st = opt + 0xf0;
+  const sec = (i, name, va, raw, vsize, rawSize, chars) => {
+    const o = st + i * 40;
+    buf.write(name, o, 'latin1');
+    buf.writeUInt32LE(vsize, o + 8);
+    buf.writeUInt32LE(va, o + 12);
+    buf.writeUInt32LE(rawSize, o + 16);
+    buf.writeUInt32LE(raw, o + 20);
+    buf.writeUInt32LE(chars, o + 36);
+  };
+  sec(0, '.text', 0x1000, 0x200, 0x400, 0x800, 0x60000020);
+  sec(1, '.rdata', 0x2000, 0x1000, 0x1000, 0x1000, 0x40000040);
+
+  const r2o = (rva) => (rva < 0x2000 ? rva - 0x1000 + 0x200 : rva - 0x2000 + 0x1000);
+  const putStr = (rva, text) => { Buffer.from(`${text}\0`, 'latin1').copy(buf, r2o(rva)); };
+
+  function descriptor(i, dll, entries, grAttrs = 1) {
+    const dOff = r2o(0x2100 + i * 32);
+    const nameRva = 0x2200 + i * 0x40;
+    const iatRva = 0x2400 + i * 0x40;
+    const intRva = 0x2600 + i * 0x40;
+    putStr(nameRva, dll);
+    buf.writeUInt32LE(grAttrs, dOff);
+    buf.writeUInt32LE(nameRva, dOff + 4);
+    buf.writeUInt32LE(iatRva, dOff + 12);
+    buf.writeUInt32LE(intRva, dOff + 16);
+    entries.forEach((e, k) => {
+      let val;
+      if (typeof e === 'number') val = 0x8000000000000000n | BigInt(e);
+      else { const nameBlobRva = 0x2800 + i * 0x100 + k * 0x40; buf.writeUInt16LE(0, r2o(nameBlobRva)); Buffer.from(`${e}\0`, 'latin1').copy(buf, r2o(nameBlobRva) + 2); val = BigInt(nameBlobRva); }
+      buf.writeBigUInt64LE(val, r2o(intRva + k * 8));
+      buf.writeBigUInt64LE(val, r2o(iatRva + k * 8));
+    });
+  }
+  descriptor(0, 'user32.dll', ['GetPointerType', 'GetMessageW']);
+  descriptor(1, 'advapi32.dll', ['RegCloseKey']);
+  descriptor(2, 'd3d12.dll', [101]);
+  descriptor(3, 'api-ms-win-core-winrt-l1-1-0.dll', ['UnmappedWinRtOnly']);
+  return { buf, r2o };
+}
+
+test('PeFile.delayImports reads ImgDelayDescr pINT names and ordinals (not phmod)', () => {
+  const { buf } = delayFixture();
+  const pe = new PeFile(buf);
+  const d = pe.delayImports();
+  assert.equal(d.length, 4);
+  assert.deepEqual(d.map((x) => x.dll), ['user32.dll', 'advapi32.dll', 'd3d12.dll', 'api-ms-win-core-winrt-l1-1-0.dll']);
+  assert.deepEqual(d[0].functions.map((f) => f.name), ['GetPointerType', 'GetMessageW']);
+  assert.equal(d[2].functions[0].ordinal, 101);
+});
+
+test('shimImage re-attributes only unresolvable delay descriptors and verifies slots', async () => {
+  const { buf } = delayFixture();
+  const tmp = path.join(mkdtempSync(path.join(os.tmpdir(), 'shimdelay-')), 't.exe');
+  writeFileSync(tmp, buf);
+  const win7 = new Map([
+    ['user32.dll', new Set(['GetMessageW'])],
+    ['advapi32.dll', new Set(['RegCloseKey'])],
+  ]);
+  const policyRows = [
+    { name: 'GetPointerType', host: 'user32.dll', kit: 'win7fixups', strategy: 'fail-open' },
+    { name: 'D3D12CreateDevice', host: 'd3d12.dll', kit: 'win7fixups', strategy: 'fail-open', delayOrdinal: 101 },
+  ];
+  const r = await shimImage(tmp, [], { win7, policyRows, shipped: new Set() });
+  assert.deepEqual(r.problems, [], `verification problems: ${(r.problems || []).join('; ')}`);
+  const after = new PeFile(readFileSync(tmp)).delayImports();
+  assert.equal(after[0].dll, 'win7fixups.dll');
+  assert.deepEqual(after[0].functions.map((f) => f.name), ['GetPointerType', 'GetMessageW']);
+  assert.equal(after[1].dll, 'advapi32.dll', 'a delay descriptor Win7 already satisfies stays untouched');
+  assert.equal(after[2].dll, 'win7fixups.dll');
+  assert.equal(after[2].functions[0].ordinal, 101, 'ordinal thunk position/value preserved');
+  assert.equal(after[3].dll, 'api-ms-win-core-winrt-l1-1-0.dll', 'unhandled delay symbol is never silently forwarded');
+  assert.ok(r.forwards.some((f) => f.name === 'GetMessageW' && f.host === 'user32'));
+  assert.ok(r.ordinals.some((o) => o.name === 'D3D12CreateDevice' && o.ordinal === 101));
 });

@@ -44,6 +44,8 @@ export class PeFile {
       sectionTable: optional + sizeOfOptionalHeader,
       importRva: this.dv.getUint32(dataDirectoryOffset + 8, true),
       importSize: this.dv.getUint32(dataDirectoryOffset + 12, true),
+      delayImportRva: this.dv.getUint32(dataDirectoryOffset + 13 * 8, true),
+      delayImportSize: this.dv.getUint32(dataDirectoryOffset + 13 * 8 + 4, true),
     };
   }
 
@@ -158,29 +160,35 @@ export class PeFile {
     return out;
   }
 
-  /** Delay-loaded imports: same shape as imports(), from the Delay Import directory. */
+  /** Delay-loaded imports: same shape as imports(), from the Delay Import directory (ImgDelayDescr). */
   delayImports() {
     const h = this.ntHeader;
     if (!h.delayImportRva) return [];
     const six4 = h.magic === 'PE32+';
     let dir = this.rvaToOffset(h.delayImportRva);
     const out = [];
+    const size = six4 ? 8 : 4;
     for (let guard = 0; guard < 256 && dir + 32 <= this.buf.length; guard += 1, dir += 32) {
+      const grAttrs = this.dv.getUint32(dir, true);
       const nameRva = this.dv.getUint32(dir + 4, true);
-      const moduleRva = this.dv.getUint32(dir + 8, true); // INT (names)
-      const importRva = this.dv.getUint32(dir + 12, true); // IAT
-      if (!nameRva || (!moduleRva && !importRva)) break;
+      const iatRva = this.dv.getUint32(dir + 12, true);
+      // ImgDelayDescr: +0 grAttrs (bit0: addresses are RVAs), +4 szName, +8 phmod, +12 pIAT, +16 pINT (INT).
+      // `dir + 8` is phmod, not names - reading it as thunks silently produced garbage or nothing.
+      const intRva = this.dv.getUint32(dir + 16, true) || iatRva;
+      if (!nameRva || (!intRva && !iatRva)) break;
       const functions = [];
-      const size = six4 ? 8 : 4;
-      for (let t = this.rvaToOffset(moduleRva), k = 0; k < 4096; t += size, k += 1) {
+      for (let t = this.rvaToOffset(intRva), k = 0; k < 4096; t += size, k += 1) {
         const value = six4 ? this.dv.getBigUint64(t, true) : BigInt(this.dv.getUint32(t, true));
         if (value === 0n) break;
-        const unpickleable = six4 ? (value & 0x8000000000000000n) !== 0n : (value & 0x80000000) !== 0n;
-        if (unpickleable) continue;
-        const at = this.rvaToOffset(Number(value & 0xffffffffn));
-        functions.push({ name: this.cstring(at + 2), byNameAt: at });
+        if (value & (six4 ? 0x8000000000000000n : 0x80000000n)) {
+          functions.push({ ordinal: Number(value & (six4 ? 0xffffffffffffn : 0xffffn)) });
+          continue;
+        }
+        // With RVA-based descriptors (grAttrs & 1), thunk entries are RVAs of IMAGE_IMPORT_BY_NAME.
+        const nameOff = this.rvaToOffset(Number(value & (six4 ? 0xffffffffn : 0xffffffffn)));
+        if (nameOff >= 0 && nameOff + 2 < this.buf.length) functions.push({ name: this.cstring(nameOff + 2), byNameAt: nameOff });
       }
-      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), nameRva, iltRva: moduleRva, iatRva: importRva, functions, delay: true });
+      out.push({ dll: this.cstring(this.rvaToOffset(nameRva)), nameRva, iltRva: intRva, iatRva, functions, delay: true, grAttrs });
     }
     return out;
   }

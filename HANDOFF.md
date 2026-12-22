@@ -1420,3 +1420,32 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 构建全绿后：用 `hostprobe push --installer work/apps/desktop/dist-app/.../*.exe`（或新产出的安装包路径）上传新包与更新后的 `probe.cmd` + kit 到真机，依次跑 `install` → `shell` → `kit` → `terminal`（`ProcessPrng` 修好后 node 模式 `-e` 应该能执行了，能测 node-pty 与 native addons）→ `launch`（session 1 GUI + `--enable-logging`）→ 视结果跑 `start`/`gui`/`collect`。
 - 若 GUI 仍崩：用 `schtasks Last Result` + WER `Report.wer` 的异常偏移 + `LoadedModule` 定位下一个崩溃点（绝不改 System32、绝不往测试进程注入外部兼容层），继续吸收。判据 (2) 最终「文件/shell/终端工具可用」需要产品内证据（GUI 起来后驱动其内置 server 或 Bash 工具；node 模式修好也可用 `-e` 驱动工具链作佐证）。
 - 收尾时记得：真机上清理我留在 `D:\Code\kimi-code-win7\` 的根目录实验残留（先分清哪些属于另一个 Agent）和 `kprobes\`；`config/win7-run-probes.json` 里 `terminal` 探针的 scope 说明写的是「Win7 上 `-e` 不执行/崩 0x80000003」——如果实测 node 模式已修通，要把那段 scope 文字改成与实测一致（判据 5）。README/CHANGELOG/release 正文只在真机结论出来之后改。
+
+## 1cd. 节点 15:50–16:1x：ProcessPrng 修通 node 模式与 PTY；揪出并修好「延迟导入」整个静态门禁盲区
+
+### 已真机证实的好消息（在裸 Win7、IFEO 无注入条件下，替换产物目录内文件快速迭代测得）
+
+- 第一版 `procprng`（只改 Chromium `bcryptprimitives.dll` 那个字符串）跨过了 RVA `0x2e795` 的 CHECK。
+  随后又在自写的 Win32 调试器小程序（`minidbg2`，只调 Win7 原生 `CreateProcess(DEBUG_ONLY_THIS_PROCESS)`/`WaitForDebugEvent`/`GetThreadContext`/`ReadProcessMemory`/`ContinueDebugEvent`，源码在本地 `.cache/pe/minidbg2.c`）里抓到第二处致命查找：V8 自己的初始化用 UTF-16 `L"bcryptprimitives"`（**不带 `.dll` 扩展名**，RVA `0x805d3b4`）→ `GetProcAddress("ProcessPrng")` → 失败直接 `abort()`（WER 异常码 `0x40000015`）。
+- 扩展 `tools/win7/procprng.mjs` 同时处理 `['bcryptprimitives.dll', 'bcryptprimitives']` 两个 UTF-16 源字符串后（都原位改写为 `win7fixups.dll`，均经 IAT 校验 `LoadLibraryW`/`GetProcAddress` + 条件跳转 + `int3`，`sites=4`、`changed` 后复跑 `changed=0`）：
+  - 真机 `-e`、脚本文件、`-p "1+1"` **全部 exit=0**，文件副作用写出 `E_OK v24.22.1` / `SCRIPT2_OK v24.22.1`，`-p` 输出 `2` —— **Node 24.22.1 在 Win7 上真的执行 JS 了**。
+  - `probe.cmd terminal` 真机得到 **`TERM_OK`（exit 0，node-pty 真起了 pty 跑 cmd 并读到 KIMI_PT_PROBE）** 和 **`NATIVE_OK 3/8`（exit 0，3 个 win32-x64 原生 addon 全部 require 成功）**。`winpty-agent --version` 0.4.4-dev。
+- 途中还修好并加了测试的另一处 kit 真 bug：`GetCurrentThreadStackLimits`（Win8+ `void` API）旧实现 `NtQueryInformationThread((HANDLE)-1, ...)` 用了**进程伪句柄 -1**（线程伪句柄是 **-2**，真机报 `STATUS_OBJECT_TYPE_MISMATCH 0xC0000024`），导致输出 0 触发调用方 CHECK（`0x62875b` int3）。现改为直接 `__readgsqword(0x10)`（StackLimit）/`__readgsqword(0x08)`（StackBase）读 TEB（真机与 `GetCurrentThread()` 系统调用核对一致），返回类型改 `void`，`kit-smoke` 加了「上下限夹住局部变量地址」断言（模拟模式 `KIMI_KIT_EMULATE_ONLY=1` 在构建主机也测得到）。`kit-smoke` 同时也覆盖 `ProcessPrng`（非零且两次不同的 64 字节）——它当场抓到旧实现 `GetProcAddress("RtlGenRandom")`（导出名其实是 `SystemFunction036`）恒返回 FALSE 的 bug。
+
+### 重大盲区：延迟加载导入从未被门禁看到（已修好工具链并纳入 imports/graph/shimimports）
+
+- GUI 在跨过 `ProcessPrng` 后仍 `0x80000003`（`int3`）。自写调试器读寄存器指向内存拿到字符串 `api-ms-win-core-winrt-l1-1-0.dll`。它在主程序的 **delay-load 描述符**里，不在普通导入表。
+- 三层工具 bug 导致它一直没被检查：
+  1. `PeFile.ntHeader` 缺 `delayImportRva` 字段 → `delayImports()` 恒返回 `[]`；且 `delayImports()` 把 `dir+8`（`phmod`）当名字表，真名字表 `pINT` 在 **`dir+16`**。已修正 `pe.mjs`（含 `grAttrs` 位与 ordinal flag 处理）。
+  2. `shimimports.mjs` 有「有 delay 描述符就跳过整个文件」的保护，因为 `delayImports()` 恒空从未生效；修好后若不扩展它，主程序静态描述符会倒退。现已扩展它直接支持延迟描述符（只改 `szName` 即 `descAt+4`，不动 `pIAT`/`pINT`/槽位；Win7 能满足的原样不动；不满足的整描述符移向 `win7fixups.dll`，非 kit 名字用 **6.1 导出转储真实模块**前转——如 `CallNtPowerInformation` 前转到 `powrprof`；序数按 `delayOrdinal` 在 kit `.def` 导出 `@101`，槽里序数不变；改写后逐槽复算校验）。且**已指向 kit 的描述符也计入报告前转需求** → `shimimports` 对重复运行也幂等完备（我在已改写目录重跑时曾因报告丢旧前转而让 kit 缺 `WriteFile` 等导出，这个自伤已被该修复根治）。
+  3. `imports.mjs` 与 `graph.mjs` 此前不扫延迟导入：现已并入（`[...pe.imports(), ...pe.delayImports()]`），`graph` 加了「`delayImportDirRva` 非零但 `delayCount` 为 0 → `delay-imports-unreadable`」反假绿守卫。`imports.mjs` 对模块名为 `.exe`（`.node` 延迟导入 `node.exe` 的 `napi_*`）跳过 kit 负担统计（宿主进程提供的符号，不是系统 DLL）；`KIT_MODULE` 分支认 `delayOrdinal` 声明过的 `'#N'` 序数。
+- `config/win7-missing.json` 新增 35 个 `kit: "win7fixups"` 策略行（总数 84），`compat/src/win7fixups.c` 新增对应实现（WinRT 激活/字符串、指针输入、`EventSetInformation`、D3D12/DComp/MF DXGI、AppContainer/NCrypt/TBS/Uia 等大多 `fail-open` 返回 `E_NOTIMPL`/`FALSE`/`NTE` 且不瞎碰内存；DPI/缩放/进程 DPI 感知/非偏中断时间/平台角色用 Win7 原语 `emulate`）。`win7 symbols` 84 行零矛盾，`make check` 7/7，`node --test "tests/**/*.test.mjs"` **23/23**（新增 `PeFile.delayImports` 读取测试 + `shimImage` 延迟重定向测试，通过注入 `options.win7`/`policyRows`/`shipped` 离线跑，不依赖 vendor 转储）。
+- 文档已同步：`docs/win7-compat.md` 加了延迟导入盲区与修复一节，`config/win7-run-probes.json` 两个探针的 scope 说明改为实测事实（Win7 上原先失败是产品真缺 `ProcessPrng` 而非探针坏；修后 `TERM_OK` 与 `NATIVE_OK 3/8`）。
+
+### 当前正在跑与下一步（压缩后先读这里）
+
+- 后台任务 **`bash-yua2g7k0`**：`node tools/cli.mjs build package`（带 `KIMI_WIN7_ELECTRON_DIST`），日志 `.cache/pe/pkg-build2.log`。跑的是干净 from-scratch `win-unpacked` 打包 + afterPack（含新 shimimports + procprng）+ 全部本地门禁（`package check` 657 项含新断言、`install-check`、含延迟导入的 `win7 imports` 与两条 `win7 graph`、`win7 depends`、`win7 runcheck`、`check-bundle`）。
+- 若本地门禁有红项：读日志找具体失败模块/符号（大概率是还有某个延迟描述符的名字没策略或前转 host 冲突，或 `kit` 的 `win7fixups.dll` 某导出前转目标在 6.1 表里没有）。修好后重跑（`patches/` 无需再动——工具改动都在仓库 `tools/`、`compat/`、`config/`；只有 afterPack 那一行 `procprng` 已在 `20-build/0008` 补丁里）。
+- 本地全绿后：用 `node tools/cli.mjs win7 hostprobe push --installer work/apps/desktop/dist-app/<安装包名>.exe` 上传新安装包与最新 `probe.cmd` 和 kit 到真机（`azusa@192.168.0.107`），真机**先静默卸载/清掉旧的社区版安装或覆盖静默装 `/S`**（保持与官方版完全分离：官方在 `C:\Program Files\Kimi Code\` 绝对不要动），然后 `install` → `shell` → `kit` → `terminal` → GUI 启动（`launch` 经计划任务进 session 1；收证据用短 SSH 分段 + 本地 sleep，避免 sshd 长连接被掐（`rc=255`）；本机有 `cdb.exe` 在 `C:\Program Files (x86)\Windows Kits\Debuggersd\cdb.exe` 可读 dump）。
+- 真机上另一个 Agent 的 `HKLM\...\LocalDumps\KimiCodeCommunity.exe` 键**原本就有**（`DumpFolder=D:\Code\kimi-code-win7\dumps`、`DumpType=1`、`DumpCount=3`）——我已恢复原值，**不要再改它或删 `dumps` 里的文件**；procdump64 在 Win7 缺 DLL（`0xC0000135`）不能用；自己的抓栈工具用 `D:\Code\kimi-code-win7\kprobes\minidbg2.exe`（源码 `.cache/pe/minidbg2.c`，按页读栈，输出寄存器/RVA/寄存器指向的字符串）。`minidbg2` 只能调 GUI/控制台原生二进制，调用示例：`ssh ... 'D:\Code\kimi-code-win7\kprobes\minidbg2.exe D:\...\log.txt C:\...\KimiCodeCommunity.exe --enable-logging --no-sandbox'`（路径均无空格，不要套双层 `cmd /c "..."`）。
+- 目标机残留清理（收尾时做）：`D:\Code\kimi-code-win7\` 下我早上实验的杂项（`el45*`、`mini*`、`p1.exe`、`proxy`、`name*.bin`、零散 `.cmd`）与我建的 `kprobes\`（先确认不删另一个 Agent 的 `dumps`/`procdump64.exe`/它的脚本）；`schtasks` 测试任务 `kimi-win7-probe` 收尾删除；本地 commit+push（push 需 `http_proxy/https_proxy=http://127.0.0.1:7890` 加 `git -c http.version=HTTP/1.1`）。

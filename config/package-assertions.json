@@ -41,6 +41,13 @@
       "why": "the same kit beside the bundled shell - bash.exe's rewritten imports resolve through its own directory (20-build/0004)"
     }
   ],
+  "mustTargetKitProcessPrng": [
+    {
+      "path": "KimiCodeCommunity.exe",
+      "module": "win7fixups.dll",
+      "why": "Chromium's ProcessPrng lookup is LoadLibraryW(L\"bcryptprimitives.dll\") + GetProcAddress + CHECK; on Win7 the already-loaded System32 copy has no ProcessPrng and the exe dies with 0x80000003 at that int3 (measured). afterPack (20-build/0008 + win7 procprng) points those lookups at our kit, which implements ProcessPrng"
+    }
+  ],
   "mustNotExist": [
     {
       "path": "resources/app-update.yml",

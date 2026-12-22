@@ -515,3 +515,130 @@ test('the package manifest reports exactly the files that differ between two tre
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- win7 procprng: the module string rewrite for Chromium's checked ProcessPrng lookup ------------
+import { retargetProcessPrng } from '../tools/win7/procprng.mjs';
+
+/** Minimal PE32+ image with kernel32!LoadLibraryW / GetProcAddress in the IAT and lea/call code. */
+function processPrngFixture({ sites = 3, extraPlainRef = false, firstCallSlot = 0x2400 } = {}) {
+  const buf = Buffer.alloc(0x3000);
+  buf.write('MZ', 0, 'latin1');
+  buf.writeUInt32LE(0x80, 0x3c);
+  buf.write('PE\0\0', 0x80, 'latin1');
+  const fh = 0x84;
+  buf.writeUInt16LE(0x8664, fh);
+  buf.writeUInt16LE(2, fh + 2);
+  buf.writeUInt16LE(0xf0, fh + 16);
+  const opt = fh + 20;
+  buf.writeUInt16LE(0x20b, opt);
+  buf.writeUInt32LE(0x2100, opt + 112 + 8);
+  buf.writeUInt32LE(40, opt + 112 + 12);
+  const st = opt + 0xf0;
+  buf.write('.text', st, 'latin1');
+  buf.writeUInt32LE(0x600, st + 8);
+  buf.writeUInt32LE(0x1000, st + 12);
+  buf.writeUInt32LE(0x600, st + 16);
+  buf.writeUInt32LE(0x200, st + 20);
+  buf.writeUInt32LE(0x60000020, st + 36);
+  const s1 = st + 40;
+  buf.write('.rdata', s1, 'latin1');
+  buf.writeUInt32LE(0x2000, s1 + 8);
+  buf.writeUInt32LE(0x2000, s1 + 12);
+  buf.writeUInt32LE(0x2000, s1 + 16);
+  buf.writeUInt32LE(0x800, s1 + 20);
+  buf.writeUInt32LE(0x40000040, s1 + 36);
+
+  const rva2off = (rva) => (rva < 0x2000 ? rva - 0x1000 + 0x200 : rva - 0x2000 + 0x800);
+  const writeC = (rva, str, enc = 'latin1') => {
+    const b = Buffer.from(`${str}\0`, enc);
+    b.copy(buf, rva2off(rva));
+  };
+  writeC(0x2300, 'kernel32.dll');
+  buf.writeUInt16LE(0, rva2off(0x2500));
+  writeC(0x2502, 'LoadLibraryW');
+  buf.writeUInt16LE(0, rva2off(0x2520));
+  writeC(0x2522, 'GetProcAddress');
+  for (const base of [0x2200, 0x2400]) {
+    buf.writeBigUInt64LE(0x2500n, rva2off(base));
+    buf.writeBigUInt64LE(0x2520n, rva2off(base) + 8);
+  }
+  const desc = rva2off(0x2100);
+  buf.writeUInt32LE(0x2200, desc);
+  buf.writeUInt32LE(0x2300, desc + 12);
+  buf.writeUInt32LE(0x2400, desc + 16);
+
+  const moduleStrRva = 0x2700;
+  writeC(moduleStrRva, 'bcryptprimitives.dll', 'utf16le');
+  const prngRva = 0x2750;
+  writeC(prngRva, 'ProcessPrng');
+
+  function emitter(startRva) {
+    let cur = startRva;
+    return {
+      get rva() { return cur; },
+      raw: (...bs) => { const o = rva2off(cur); bs.forEach((b, i) => { buf[o + i] = b; }); cur += bs.length; },
+      lea: (regOpcode, target) => { emitterApi.raw(0x48, 0x8d, regOpcode); const o = rva2off(cur); buf.writeInt32LE(target - (cur + 4), o); cur += 4; },
+      callIat: (slotRva) => { const o = rva2off(cur); buf[o] = 0xff; buf[o + 1] = 0x15; buf.writeInt32LE(slotRva - (cur + 6), o + 2); cur += 6; },
+    };
+  }
+  const emitterApi = emitter(0x1100);
+  const siteRvas = [];
+  for (let i = 0; i < sites; i += 1) {
+    siteRvas.push(emitterApi.rva);
+    emitterApi.lea(0x0d, moduleStrRva); // lea rcx, [module]
+    emitterApi.callIat(firstCallSlot);
+    emitterApi.raw(0x48, 0x89, 0xc1); // mov rcx, rax
+    emitterApi.lea(0x15, prngRva); // lea rdx, [ProcessPrng]
+    emitterApi.callIat(0x2408); // call [GetProcAddress]
+    emitterApi.raw(0x48, 0x85, 0xc0); // test rax, rax
+    emitterApi.raw(0x0f, 0x85, 0x03, 0x00, 0x00, 0x00); // jnz +3 (skip int3;ud2)
+    emitterApi.raw(0xcc, 0x0f, 0x0b);
+  }
+  if (extraPlainRef) {
+    emitterApi.lea(0x15, moduleStrRva); // an unrelated reader of the same string
+    emitterApi.raw(0xc3);
+  }
+  return { buf, moduleStrRva, moduleStrOff: rva2off(moduleStrRva), textOff: 0x200, textSize: 0x600, siteRvas };
+}
+
+test('win7 procprng retargets only the checked ProcessPrng lookup string, and is idempotent', () => {
+  const f = processPrngFixture();
+  const before = Buffer.from(f.buf);
+  const r1 = retargetProcessPrng(f.buf, { moduleName: 'win7fixups.dll' });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.sites, 3);
+  assert.equal(r1.changed, 1);
+  // .text is untouched: only the string slot changed
+  assert.deepEqual(f.buf.subarray(f.textOff, f.textOff + f.textSize), before.subarray(f.textOff, f.textOff + f.textSize));
+  const slot = f.buf.subarray(f.moduleStrOff, f.moduleStrOff + 'bcryptprimitives.dll'.length * 2);
+  assert.equal(slot.toString('utf16le').replace(/\0+$/, ''), 'win7fixups.dll');
+  // ProcessPrng ASCII strings are still there for GetProcAddress
+  assert.ok(f.buf.includes(Buffer.from('ProcessPrng\0')));
+
+  // second pass: nothing to change, but the 3 sites are still recognised
+  const r2 = retargetProcessPrng(f.buf, { moduleName: 'win7fixups.dll' });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.sites, 3);
+  assert.equal(r2.changed, 0);
+});
+
+test('win7 procprng refuses to touch a module string with a non-ProcessPrng xref, without writing', () => {
+  const f = processPrngFixture({ extraPlainRef: true });
+  const before = Buffer.from(f.buf);
+  const r = retargetProcessPrng(f.buf, { moduleName: 'win7fixups.dll' });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /refusing/);
+  assert.deepEqual(f.buf, before, 'a refused run must not modify the image');
+});
+
+test('win7 procprng refuses when the first call is not LoadLibraryW or the name does not fit', () => {
+  const wrongCall = processPrngFixture({ firstCallSlot: 0x2408 });
+  const before = Buffer.from(wrongCall.buf);
+  const r = retargetProcessPrng(wrongCall.buf, { moduleName: 'win7fixups.dll' });
+  assert.equal(r.ok, false);
+  assert.deepEqual(wrongCall.buf, before);
+
+  const f = processPrngFixture();
+  const longName = retargetProcessPrng(f.buf, { moduleName: 'a-module-name-that-is-way-too-long.dll' });
+  assert.equal(longName.ok, false);
+});

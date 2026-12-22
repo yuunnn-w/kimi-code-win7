@@ -126,9 +126,28 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
   253 个二进制报告 **0 failing**。这说明「静态导入表」层面这套包是 Win7-clean 的；
   它不能证明运行时行为（delay-load、LoadLibrary、GPU 驱动、DWM 行为），那仍然只能真机验证。
 - 扫描**已安装依赖**的 native 产物（`make win7-imports DIR=work/node_modules`）发现
-  `@electron-internal/extract-zip` 的 win32-x64 addon 从 `bcryptprimitives.dll` 导入 `ProcessPrng`：
-  Win7 连这个 DLL 都不存在，因此兼容层除了 api-set 前转件，还要提供一个同名的
-  `bcryptprimitives.dll`（`config/win7-missing.json` 的 `dllsNotOnWin7`）。这条不是猜的，是扫描出来的。
+  `@electron-internal/extract-zip` 的 win32-x64 addon 从 `bcryptprimitives.dll` 导入 `ProcessPrng`。
+  **更正**：Win7 SP1 的 `System32` **有** `bcryptprimitives.dll`（6.1.7601 实测 298,288 字节，导出 6 个 `Get*Interface`），
+  缺的是 `ProcessPrng` 导出。静态导入该名字的镜像由 `shimimports`/`relink` 把导入移到 `win7fixups.dll`
+  （`win7fixups.dll` 里用 `advapi32!SystemFunction036` 实现 `ProcessPrng`）；不需要、也不能靠应用目录同名文件顶替（见下条）。
+
+### `ProcessPrng` 动态查找（Electron 45 / Chromium `base/rand_util_win.cc`，真机崩点 0x2e795）
+
+主程序运行时按名字加载模块，不走导入表：`LoadLibraryW(L"bcryptprimitives.dll")` → `GetProcAddress(h, "ProcessPrng")` → `CHECK(process_prng_fn)`。
+在 Win7 上 `bcryptprimitives.dll` **在进程启动早期已被 `bcrypt.dll` 映射进进程**（真机 WER 的 `LoadedModule` 列表证实），
+因此 `LoadLibraryW` 按名返回 **System32 那份**，应用目录同名代理永远不会被采用（真机实验与 ADR-0008 记录一致）；
+`GetProcAddress` 拿到 NULL，`CHECK` 触发 `int3` → 进程退出码 `0x80000003`（WER 异常偏移 `0x2e795`；`Last Result -2147483645` 就是它，低字节是 3）。
+
+我们的处理（完全在产物内部，不注入、不 hook、不动系统文件、不要求装 VxKex）：
+`tools/win7/procprng.mjs`（`win7 procprng`，由 afterPack `20-build/0008` 调用）定位上述 `GetProcessPrng` 站点，
+要求该模块字符串的**每一处**引用都经 IAT 证实是 `LoadLibraryW`→`GetProcAddress("ProcessPrng")`→条件跳转→`int3` 序列，
+才把这个 UTF-16 模块字符串原位改为 `win7fixups.dll`（已随主程序加载，且 `ProcessPrng` 已用 `advapi32!SystemFunction036` 正确实现）。
+`package-check`（`config/package-assertions.json` 的 `mustTargetKitProcessPrng`）在每次打包后断言：模块字符串已全部指向
+`win7fixups.dll`、且旁边的 `win7fixups.dll` 导出 `ProcessPrng`。
+
+真机注意（本测试机实测）：这台机器的**官方桌面能跑是因为它被 VxKex-NEXT 通过 IFEO `FilterFullPath` 注入**
+（`Kimi Code.exe` 加载 `kexdll.dll`/`kxcryp.dll`），不能当作裸 Win7 的参照；我们的社区版安装路径不匹配任何 `FilterFullPath`，
+`probe.cmd :pre` 也会拒绝在带 IFEO `UseFilter`/`VerifierDlls` 的环境下测量，保证我们的结论是裸 Win7 的。
 - 上游真实缺陷被抓到：`apps/desktop/native/screenshot-window-list/windows/main.cpp` 调用
   `SetProcessDpiAwarenessContext`（Win10 1703+），Win7 上会导致该辅助 exe 启动失败 → 由兼容层提供回退
   （映射到 `SetProcessDPIAware`）。

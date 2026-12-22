@@ -7,6 +7,7 @@
  */
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
 
 typedef BOOL(WINAPI *wait_on_address_t)(volatile void *, void *, SIZE_T, DWORD);
 typedef void(WINAPI *wake_by_address_t)(void *);
@@ -131,6 +132,30 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic)\n");
+    {
+        typedef BOOL(WINAPI *process_prng_t)(PBYTE, SIZE_T);
+        process_prng_t process_prng = (process_prng_t)(void *)GetProcAddress(fixups, "ProcessPrng");
+        unsigned char a[64];
+        unsigned char b[64];
+        unsigned char nonzero = 0;
+        size_t i;
+        if (process_prng == NULL) {
+            fprintf(stderr, "FAIL: win7fixups.dll is missing ProcessPrng (Chromium's checked RNG lookup needs it)\n");
+            return 1;
+        }
+        memset(a, 0, sizeof(a));
+        memset(b, 0, sizeof(b));
+        if (!process_prng(a, sizeof(a)) || !process_prng(b, sizeof(b))) {
+            fprintf(stderr, "FAIL: ProcessPrng returned FALSE\n");
+            return 1;
+        }
+        for (i = 0; i < sizeof(a); i += 1) nonzero |= a[i];
+        if (!nonzero || memcmp(a, b, sizeof(a)) == 0) {
+            fprintf(stderr, "FAIL: ProcessPrng did not produce distinct non-zero bytes\n");
+            return 1;
+        }
+    }
+
+    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng)\n");
     return 0;
 }

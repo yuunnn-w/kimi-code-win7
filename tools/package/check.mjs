@@ -15,6 +15,8 @@ import path from 'node:path';
 import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
 import { CONFIG } from '../lib/paths.mjs';
 import { findAsar, readAsarFile, readAsarIndex } from '../lib/asar.mjs';
+import { PeFile } from '../lib/pe.mjs';
+import { retargetProcessPrng } from '../win7/procprng.mjs';
 
 const MAX_SCAN_BYTES = 32 * 1024 * 1024;
 
@@ -54,6 +56,29 @@ export async function run(argv) {
     checked += 1;
     if (existsSync(path.join(dir, entry.path))) problems.push(`${entry.path} must not be in the package (${entry.why})`);
     else log(`  absent: ${entry.path}`);
+  }
+
+  for (const entry of spec.mustTargetKitProcessPrng ?? []) {
+    checked += 2;
+    const target = path.join(dir, entry.path);
+    const modName = entry.module ?? 'win7fixups.dll';
+    const kitPath = path.join(path.dirname(target), modName);
+    if (!existsSync(target) || !existsSync(kitPath)) {
+      problems.push(`${entry.path} or ${modName} missing for ProcessPrng routing check (${entry.why})`);
+      continue;
+    }
+    const kit = new PeFile(readFileSync(kitPath));
+    if (!kit.exports().includes('ProcessPrng')) {
+      problems.push(`${modName} next to ${entry.path} does not export ProcessPrng (${entry.why})`);
+    } else {
+      log(`  kit exports ProcessPrng: ${modName}`);
+    }
+    const probe = retargetProcessPrng(Buffer.from(readFileSync(target)), { moduleName: modName });
+    if (!probe.ok || probe.sites < 1 || probe.changed !== 0) {
+      problems.push(`${entry.path} does not route checked ProcessPrng lookups to ${modName} (${probe.ok ? `sites=${probe.sites}, wouldRewrite=${probe.changed}` : probe.reason}) — ${entry.why}`);
+    } else {
+      log(`  ${entry.path}: ${probe.sites} checked ProcessPrng lookup site(s) already target ${modName}`);
+    }
   }
 
   for (const entry of spec.mustBeInArchive ?? []) {

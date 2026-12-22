@@ -20,6 +20,7 @@ function sh(cmd) {
   const r = spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15', HOST, cmd], {
     encoding: 'latin1', // the Win7 console answers in the system codepage; keep bytes readable
     maxBuffer: 32 * 1024 * 1024,
+    timeout: Number(process.env.WIN7_HOST_STEP_TIMEOUT_MS ?? 240000),
   });
   if (r.error) fail(`ssh failed: ${r.error.message}`);
   return `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();

@@ -312,3 +312,57 @@ decltype(&ProcessPrng) GetProcessPrng() {
    成本：需要维护到上游或从源码构建 Electron。
 
 顺序：先试 1（不依赖上游接受，也不改变版本），失败再走 2。两条都要在真机上以 `probe.cmd` 的产品路径取证为准。
+
+---
+
+## 2026-12-22 15:00–16:00 状态更新：根因闭环、旧计划更正、实现落地（真机复核进行中）
+
+本节更正本 ADR 前面几段里的推断；**在真机复核通过之前，不宣称 GUI 已在 Win7 上工作**。
+
+### 1. 官方桌面在这台测试机上能跑，是因为它被 VxKex-NEXT 注入了（撤回「原版 Electron 裸 Win7 能跑 GUI」的推断）
+
+对照官方安装目录后发现：官方 `Kimi Code.exe`（1.7.2）的代码段 `.text` 与 stock Electron 45.1.0 **逐字节一致**
+（全量 diff 只有资源节 `.rsrc`、PE 头签名/校验和字段、`.rdata` 里 1 个版本字节差异），因此一度推断「Electron 45 GUI 在裸 Win7 上本来就能跑」。
+**这个推断是错的。** 实测证据：
+
+- 官方进程加载模块含 `verifier.dll`、`kexdll.dll`/`KexDll.dll`、`kxcryp.DLL`（VxKex-NEXT 的内核扩展与加密补丁模块）；
+- 注册表 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Kimi Code.exe` 有 `UseFilter=1`、
+  `GlobalFlag=0x100`、`VerifierDlls=kexdll.dll`，`FilterFullPath` 指向 `C:\Program Files\Kimi Code\Kimi Code.exe`，
+  `bash.exe` 的过滤项也指向 `C:\Program Files\Kimi Code\resources\windows-bash\bin\bash.exe`；
+- 我们的 `KimiCodeCommunity.exe`（安装在 `%LOCALAPPDATA%\Programs\KimiCodeCommunity\`）**没有 IFEO 过滤项**，也不匹配上面任何 `FilterFullPath`
+  ⇒ 我们的全部真机测量都在**无 VxKex 注入的裸 Win7** 上（前提也写进了 `probe.cmd :pre` 守卫：发现 IFEO `UseFilter`/`VerifierDlls` 直接判前置失败）。
+
+官方在本机的表现因此只能说明「Electron 45 + VxKex 在这台机器上能跑」，不能作为裸 Win7 的参照。
+
+### 2. 产品 GUI 路径与 node 模式崩在同一处（撤回「exit 3 与 node 模式 int3 不同」的说法）
+
+在交互会话（计划任务，session 1）正常启动社区版，`schtasks /query /v` 得到 `Last Result = -2147483645`，即 `0x80000003`（低字节是 3，
+之前把它读成了「静默 exit 3」）。WER `Report.wer` 记录：`Sig[6] 异常代码 = 80000003`，`Sig[7] 异常偏移 = 000000000002e795`，
+故障模块为 `KimiCodeCommunity.exe` 自身 —— 与反汇编出的 `GetProcessPrng()` 失败分支 `int3`（`0x2e795`）完全同一个地址。
+报告中的 `LoadedModule` 列表同时证实：`win7fixups.dll` 从**应用目录**加载，`bcryptprimitives.dll` 从 **`C:\Windows\system32`** 加载。
+即：进程里 `bcryptprimitives.dll` 已被 `bcrypt.dll` 带入，Chromium `LoadLibraryW(L"bcryptprimitives.dll")` 按名返回系统那份（只有 6 个 `Get*Interface`），
+`GetProcAddress("ProcessPrng")` 为 NULL → `CHECK` `int3`。应用目录里放同名文件不会生效。
+
+### 3. 为什么早先「把模块字符串改成 `win7fixups.dll`」也没成：kit 的 `ProcessPrng` 当时是坏的
+
+给 `kit-smoke` 补了 `ProcessPrng` 运行时测试后立刻暴露：旧实现用 `GetModuleHandleW(L"advapi32.dll")`（未加载 advapi32 时返回 NULL），
+并且 `GetProcAddress(h, "RtlGenRandom")` —— **`RtlGenRandom` 不在 `advapi32.dll` 的导出表里**，导出表的名字是 **`SystemFunction036`**
+（`win7 symbols` 的 6.1 导出转储和本机导出表均为 `SystemFunction036: true / RtlGenRandom: false`）。两个原因叠加使旧 `ProcessPrng` **恒返回 FALSE**。
+也就是说早先改模块名的方向是对的，但当时目标函数本身是坏的，路由过去后调用仍失败。
+现实现已改为 `LoadLibraryW(L"advapi32.dll")` + `GetProcAddress(..., "SystemFunction036")`，`kit-smoke` 在强制模拟与随包两种模式下都通过
+（验证返回非零、两次结果不同的 64 字节）。
+
+### 4. 替代原「静态导入」计划（第 1 条）的理由
+
+原计划是在 exe 里**新增**一条对 `bcryptprimitives.dll!ProcessPrng` 的静态导入、并在应用目录放同名代理。这里有两个问题：
+其一，加载器绑定静态导入同样按模块名解析到**已加载**的 System32 模块（`bcrypt.dll` 早已带入），同名代理依然抢不到名字；
+其二，往 2.5 亿字节的主二进制里新增 import descriptor/IAT/重定位面太大。
+替代实现是 `tools/win7/procprng.mjs`（`win7 procprng`）：只把 `GetProcessPrng` 用的那个 UTF-16 模块字符串
+（实测 3 处引用全部是已确认的 `LoadLibraryW`→`GetProcAddress("ProcessPrng")`→条件跳转→`int3` 站点）原位改写成 `win7fixups.dll`（14 字符 < 20 字符，补 NUL）。
+其它 `ProcessPrng` 查找（非致命的回退路径）和其它 `bcryptprimitives` 字符串一律不碰；任一引用不是已验证站点就整体拒绝、不写盘。
+已接入 afterPack（`20-build/0008`），并由 `package-check` 的 `mustTargetKitProcessPrng` 断言复核（源码不触及系统文件，兼容层不注入、不 hook）。
+
+### 验证状态（截至本节写入）
+
+已成立：机制单测（含拒绝路径、幂等）、`kit-smoke` 含 `ProcessPrng` 自检、`make check` 7/7。
+待真机复核：新安装包在裸 Win7 上的 GUI 启动与日志、`probe.cmd terminal` 的 node-pty/native addon 探测（`ProcessPrng` 修好后 node 模式 `-e` 才可执行）。

@@ -43,19 +43,32 @@ if not exist "%ROOT%installer.exe" (echo MISSING installer.exe & exit /b 2)
 start "" /wait "%ROOT%installer.exe" /S
 echo installer_exit=%ERRORLEVEL%
 if exist "%INSTALLDIR%\KimiCodeCommunity.exe" (echo OK exe: %INSTALLDIR%\KimiCodeCommunity.exe) else (echo MISSING exe under %INSTALLDIR%)
-echo -- compat kit next to the exe --
-dir /b "%INSTALLDIR%\*.dll" 2>nul | findstr /i "win7fixups api-ms bcryptprimitives"
+echo -- compat kit next to the exe (win7fixups.dll is what afterPack stages) --
+if exist "%INSTALLDIR%\win7fixups.dll" (echo OK win7fixups.dll next to exe) else (echo MISSING win7fixups.dll next to exe)
 goto end
 
 :launch
 call :pre || exit /b 90
-echo == [launch] via Task Scheduler in the interactive session ==
+echo == [launch] via Task Scheduler in the interactive session (with --enable-logging) ==
 schtasks /delete /tn kimi-win7-probe /f >nul 2>nul
-schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\"" /sc once /st 23:59 /f >nul
+schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\" --enable-logging" /sc once /st 23:59 /f >nul
+if exist "%APPDATA%\KimiCodeCommunity\chrome_debug.log" del /q "%APPDATA%\KimiCodeCommunity\chrome_debug.log" >nul 2>nul
 schtasks /run /tn kimi-win7-probe
 ping -n 45 127.0.0.1 >nul
+echo -- processes --
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
-tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups api-ms-win-core-synch bcryptprimitives"
+tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /nh 2>nul | find /c "KimiCodeCommunity.exe"
+echo -- scheduled task result --
+schtasks /query /tn kimi-win7-probe /v /fo list 2>nul | findstr /i "Last Run Last Result Status"
+echo -- our modules loaded in any surviving process --
+tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups bcrypt"
+echo -- product logs (what criterion 3 asks for) --
+if exist "%APPDATA%\KimiCodeCommunity\chrome_debug.log" (
+  echo chrome_debug.log present: & for %%F in ("%APPDATA%\KimiCodeCommunity\chrome_debug.log") do echo   size=%%~zF
+  powershell -NoProfile -Command "Get-Content -Tail 25 '%APPDATA%\KimiCodeCommunity\chrome_debug.log'" 2>nul
+) else (echo NO chrome_debug.log under %APPDATA%\KimiCodeCommunity)
+if exist "%COMMUNITY_HOME%" (echo community home present: %COMMUNITY_HOME% & dir /b /s "%COMMUNITY_HOME%\*.log" 2>nul) else (echo NO community home %COMMUNITY_HOME%)
+if exist "%APPDATA%\KimiCodeCommunity" (dir /b /s "%APPDATA%\KimiCodeCommunity\*.log" 2>nul)
 goto end
 
 :kit
@@ -66,8 +79,7 @@ cd /d "%ROOT%kit"
 kit-smoke.exe .
 echo kit_smoke_exit=%ERRORLEVEL%
 cd /d "%ROOT%"
-echo -- which api-set names the OS does not know, resolved from disk --
-dir /b "%ROOT%kit\*.dll"
+if exist "%ROOT%kit\win7fixups.dll" (echo kit module present: win7fixups.dll) else (echo MISSING win7fixups.dll in %ROOT%kit)
 goto end
 
 :start
@@ -101,9 +113,9 @@ if not exist "%~1" (
   echo %~2: absent
   goto :eof
 )
-set CNT=0
-for /f %%c in ('dir /a-d /s /b "%~1\*" 2^>nul ^| find /c /v ""') do set CNT=%%c
-for %%f in ("%~1") do echo %~2: files=%CNT% last_written=%%~tf
+rem bounded count (top-level only): recursive counting on a big official profile used to stall probes
+for /f %%c in ('dir /a "%~1" 2^>nul ^| find /c /v ""') do set CNT=%%c
+for %%f in ("%~1") do echo %~2: top_level_entries=%CNT% last_written=%%~tf
 goto :eof
 
 :events
@@ -113,19 +125,25 @@ goto end
 
 :shell
 call :pre || exit /b 90
-echo == [shell] the bundled POSIX runtime inside the installed app ==
+echo == [shell] the bundled POSIX runtime under the product's Bash env ==
+rem Product (windows-bash-runtime.ts resolveWindowsBashEnv, bundled fallback branch):
+rem   KIMI_SHELL_PATH=<binDir>\bash.exe and PATH=<binDir>;<rest of PATH>.
+rem Running without %BIN% at the front of PATH lets a machine's other bash/uname (w64devkit etc.) answer
+rem instead - that tests the machine, not our runtime.
 set BIN=%INSTALLDIR%\resources\windows-bash\usr\bin
 if not exist "%BIN%\bash.exe" (echo MISSING bash.exe& exit /b 2)
 if not exist "%BIN%\msys-2.0.dll" (echo MISSING msys-2.0.dll& exit /b 2)
+set KIMI_SHELL_PATH=%BIN%\bash.exe
+set PATH=%BIN%;%PATH%
 echo -- bash identity --
-"%BIN%\bash.exe" --version 2>&1 | findstr /i "version"
-echo -- a real shell command (what the agent Bash tool does) --
-"%BIN%\bash.exe" -lc "echo SHELL_OK; uname -srm; echo PWD_OK" 2>&1
-echo -- helper tools the shell tool depends on --
-for %%t in (ls grep sed tar which cygpath cat) do (
-  "%BIN%\%%t.exe" --version >nul 2>&1
-  if errorlevel 1 (echo FAIL %%t) else (echo ok %%t)
-)
+"%KIMI_SHELL_PATH%" --version 2>&1 | findstr /i "version"
+echo -- non-login invocation with --noprofile --norc (what Bash tool calls run) --
+"%KIMI_SHELL_PATH%" --noprofile --norc -c "echo SHELL_OK; echo which_uname=$(command -v uname); uname -srm; echo UNAME_RC=$?; ls /usr/bin >/dev/null; echo LS_RC=$?" 2>&1
+echo SHELL_PROBE_EXIT=%ERRORLEVEL%
+echo -- helper tools launched from INSIDE bash (not from cmd) --
+"%KIMI_SHELL_PATH%" --noprofile --norc -c "fail=0; for t in ls grep sed tar which cygpath cat find mktemp awk sort; do if ! \"$t\" --version >/dev/null 2>&1; then echo FAIL_TOOL $t; fail=1; fi; done; if [ $fail -eq 0 ]; then echo ALL_HELPER_TOOLS_OK; fi" 2>&1
+echo HELPER_TOOLS_EXIT=%ERRORLEVEL%
+set KIMI_SHELL_PATH=
 exit /b 0
 
 :terminal
@@ -200,9 +218,15 @@ echo done
 goto end
 
 :pre
-echo == [pre] preconditions: the installed app must exist, or every later number is meaningless ==
+echo == [pre] preconditions: installed app present, and no external compat layer injected into it ==
 if not exist "%INSTALLDIR%\KimiCodeCommunity.exe" (echo PRECONDITION_FAILED: no installed exe at %INSTALLDIR%& exit /b 90)
 if not exist "%INSTALLDIR%\resources\windows-bash\usr\bin\bash.exe" (echo PRECONDITION_FAILED: no bundled bash& exit /b 90)
+rem An IFEO UseFilter/VerifierDlls (e.g. VxKex) would make our process "work" thanks to someone else's DLLs,
+rem which is a different claim from our own compat layer working. Refuse to measure in that case.
+set "IFEO=HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options"
+reg query "%IFEO%\KimiCodeCommunity.exe" /s 2>nul | findstr /i "VerifierDlls" >nul && (echo PRECONDITION_FAILED: IFEO VerifierDlls found under KimiCodeCommunity.exe - external injection would taint the test& exit /b 90)
+reg query "%IFEO%\KimiCodeCommunity.exe" /v UseFilter >nul 2>nul && (echo PRECONDITION_FAILED: IFEO UseFilter set on KimiCodeCommunity.exe& exit /b 90)
+reg query "%IFEO%\bash.exe" /v VerifierDlls >nul 2>nul && (echo PRECONDITION_FAILED: global IFEO VerifierDlls on bash.exe - bundled bash would be injected& exit /b 90)
 echo PRECONDITIONS_OK
 exit /b 0
 :usage

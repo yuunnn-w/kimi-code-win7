@@ -252,11 +252,11 @@
     {
       "name": "ProcessPrng",
       "host": "bcryptprimitives.dll",
-      "since": "6.3",
+      "since": "6.2",
       "strategy": "emulate",
       "kit": "win7fixups",
       "confidence": "verified",
-      "notes": "Imported from bcryptprimitives.dll by shipped native addons (@electron-internal/extract-zip). Implemented as RtlGenRandom, which lives in advapi32 on Win7."
+      "notes": "Implemented via advapi32!SystemFunction036 (LoadLibraryW + GetProcAddress; 'RtlGenRandom' is only an import-lib alias and is NOT an export-table name, and GetModuleHandleW fails when advapi32 is not mapped yet - both bugs fixed and caught by kit-smoke's ProcessPrng test). Two ways images reach it: (a) static import of ProcessPrng from bcryptprimitives.dll by native addons (@electron-internal/extract-zip) -> moved onto win7fixups by win7 shimimports/relink; (b) Chromium's runtime lookup LoadLibraryW(L\"bcryptprimitives.dll\") + GetProcAddress(\"ProcessPrng\") + CHECK in the main exe (3 sites in Electron 45.1.0) -> on Win7 the name resolves to the already-loaded System32 copy, so win7 procprng (afterPack 20-build/0008) rewrites that lookup's UTF-16 module string to win7fixups.dll. Measured on Win7 6.1.7601: before, main exe crashed at the GetProcessPrng int3 (exception 0x80000003, WER offset of the instruction)."
     },
     {
       "name": "PdhAddEnglishCounterW",
@@ -566,7 +566,7 @@
       "since": "6.3",
       "kit": "apiset",
       "confidence": "verified",
-      "notes": "Newer Windows split ProcessPrng out of advapi32 into this DLL; Windows 7 has neither the DLL nor the export, so the app directory must carry a DLL of that name that forwards into win7fixups.dll. Found by scanning node_modules native addons (2026-12-21)."
+      "notes": "Correction of the earlier claim 'Windows 7 has neither the DLL nor the export': measured on Win7 SP1 6.1.7601, System32 DOES have bcryptprimitives.dll (298,288 bytes, six Get*Interface exports, loaded into the main process via bcrypt.dll); what Win7 lacks is the ProcessPrng export. It is listed here (despite the key name) so static imports of ProcessPrng from native addons are marked missing and moved onto win7fixups by shimimports/relink - an app-directory file of the same name is never loaded once the System32 module is mapped. Chromium's dynamic LoadLibrary lookup in the main exe is routed to win7fixups by tools/win7/procprng.mjs instead."
     }
   ]
 }

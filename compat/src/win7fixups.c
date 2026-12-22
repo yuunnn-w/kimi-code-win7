@@ -633,7 +633,11 @@ __declspec(dllexport) BOOL WINAPI GetCurrentThreadStackLimits(PULONGLONG lowLimi
 
 __declspec(dllexport) BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData)
 {
-    rtl_gen_random_t fn = (rtl_gen_random_t)(void *)GetProcAddress(GetModuleHandleW(L"advapi32.dll"), "RtlGenRandom");
+    /* advapi32 exports this by name as SystemFunction036: "RtlGenRandom" is only a header/import-lib
+     * alias, absent from the export table (verified against both the 6.1 export dump and the host).
+     * LoadLibraryW rather than GetModuleHandleW so a caller that has not mapped advapi32 yet still works. */
+    HMODULE adv = LoadLibraryW(L"advapi32.dll");
+    rtl_gen_random_t fn = adv != NULL ? (rtl_gen_random_t)(void *)GetProcAddress(adv, "SystemFunction036") : NULL;
     if (fn == NULL) return FALSE;
     return fn(pbData, (ULONG)cbData) ? TRUE : FALSE;
 }

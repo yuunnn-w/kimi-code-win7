@@ -372,6 +372,20 @@ VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它
 - 结论：runcheck 不探测它（Win7 上没有 ConPTY，走的是 winpty-agent —— 那条**确实**被探测并通过）。
   这条记录留着，是因为它示范了同一个陷阱：把「我的测试方法不成立」误报成「被测对象有缺陷」。
 
+## PowerShell 2.0 终端进程枚举兼容（补丁 `10-win7/0002`，真机实测）
+
+上游 `apps/desktop/src/main/terminal/processes.ts` 的 `readTerminalProcesses("win32")` 用
+`Get-CimInstance Win32_Process ... | ConvertTo-Json -Compress` 枚举终端子进程与启动时间（供终端活动状态显示）。
+真机实测本机 Windows 7 自带 PowerShell 版本为 **2.0**：`Get-CimInstance` 与 `ConvertTo-Json` **都是 PowerShell 3.0 才引入的 cmdlet**，
+在 PS 2.0 中均不存在（`ConvertTo-Json` 报 `not recognized`），原命令在 Win7 上必然失败。上游调用方虽会 catch 并降级为
+`state: "unknown"`（不崩溃，但终端「正在运行什么命令」指示失效），本项目选择把该能力补齐：
+
+- 补丁 `10-win7/0002-powershell-2-process-fallback.patch` 先执行上游原命令（**Win8+ / PowerShell 3+ 行为逐字节不变**，上游 `processes-windows.test.ts` 在 CI 上走该分支）。
+- 首次调用失败时回退到 `Get-WmiObject Win32_Process` 计算 `ProcessId`/`ParentProcessId`/`Name`/`StartedAt`（Unix 毫秒整数，空值 `$null`），
+  用 `.NET System.Web.Script.Serialization.JavaScriptSerializer` 序列化，并以 **`[Console]::Out.Write(...)`** 直接写标准输出。
+- 为什么不用 `Write-Output`：PS 2.0 真机实测 `Write-Output` 会把长 JSON 按控制台宽度折行插入 `\r\n`（实测在 `"StartedA\r\nt"` 处断开导致 JSON 解析报错）并带 BOM；
+  `[Console]::Out.Write` 绕开格式化器，真机实测输出首字节 `[`（无 BOM）、内部 0 个 CR，91 个进程全部字段合法且 `StartedAt` 为安全整数，可直接交给上游 `parseWindowsProcesses`。
+
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 
 ## 其它真实风险（清单见 `config/win7-surface.json`）

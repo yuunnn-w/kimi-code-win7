@@ -1,7 +1,7 @@
-From b82eb7ac4e645e1771dc82a9d3a66165bb4f804c Mon Sep 17 00:00:00 2001
+From cf5da5cd0e671e45f6de2baae6888217d07e8d34 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:26:11 +0800
-Subject: [PATCH 03/13] 10-win7/0001: apply the Windows 7 degradation plan in
+Subject: [PATCH 03/14] 10-win7/0001: apply the Windows 7 degradation plan in
  the main process
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>
@@ -26,7 +26,7 @@ Verified: 2026-12-21 9d2c7ea
  1 file changed, 9 insertions(+)
 
 diff --git a/apps/desktop/src/main/app/index.ts b/apps/desktop/src/main/app/index.ts
-index 92403c4..a3bf5fd 100644
+index 92403c44..a3bf5fde 100644
 --- a/apps/desktop/src/main/app/index.ts
 +++ b/apps/desktop/src/main/app/index.ts
 @@ -1,5 +1,7 @@

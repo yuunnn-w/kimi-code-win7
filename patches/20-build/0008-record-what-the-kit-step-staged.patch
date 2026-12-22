@@ -1,7 +1,7 @@
-From 6539d75fd2dc21c5069b1d1fc08189ae890aafa1 Mon Sep 17 00:00:00 2001
+From 2773175550b8264a6fb1e3f4f22b5af8cd12f94b Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 05:48:11 +0800
-Subject: [PATCH 13/13] 20-build/0008: write down what the kit step staged and
+Subject: [PATCH 13/14] 20-build/0008: write down what the kit step staged and
  from where
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
@@ -17,7 +17,7 @@ Verified: 2026-12-22 9d2c7ea
  1 file changed, 42 insertions(+), 1 deletion(-)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index fc6f16c..380f07d 100644
+index fc6f16ca..380f07d4 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
 @@ -155,8 +155,49 @@ async function prepareImagesForWindows7(context) {

@@ -1,7 +1,7 @@
-From cd0f43039dc9de960b267f7cc0d17324c75a946b Mon Sep 17 00:00:00 2001
+From 1f4eb21302c4c51dc999d168b40775d72dfc7b90 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 05:36:14 +0800
-Subject: [PATCH 12/13] 20-build/0007: stage the kit only from the packaged
+Subject: [PATCH 12/14] 20-build/0007: stage the kit only from the packaged
  binaries
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
@@ -19,7 +19,7 @@ Verified: 2026-12-22 9d2c7ea
  1 file changed, 4 insertions(+), 1 deletion(-)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index 19d9eca..fc6f16c 100644
+index 19d9eca5..fc6f16ca 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
 @@ -281,7 +281,10 @@ module.exports = {

@@ -34,6 +34,13 @@
       "target": "stubs/serverTelemetry.ts",
       "decision": "alias",
       "why": "The embedded server wires a second cloud appender (appName kimi-code-cli, uiMode web), so replacing only the desktop module would leave an upload path in the shipped bundle. Returning {} is upstream's own disabled shape, and the isServerTelemetryDisabled() predicate the same module exports also feeds packages/kap-server/src/services/sessionRating.ts -> packages/product/src/session-rating (gates.ts returns 'telemetry-disabled', ledger.ts stops recording)."
+    },
+    {
+      "from": "./composables/useDesktopAnnouncement",
+      "upstreamPath": "apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts",
+      "target": "stubs/useDesktopAnnouncement.ts",
+      "decision": "alias",
+      "why": "Cloud-pushed desktop announcement popups (remote resource-config media + link buttons + analytics events) are operational/commercial pushes. The community edition never fetches or shows them: evaluate() returns false and current stays null."
     }
   ]
 }

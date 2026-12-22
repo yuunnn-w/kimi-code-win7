@@ -1,6 +1,36 @@
 # Windows 7 结论（当前状态在最前；下面是按时间的测量记录）
 
-## 当前结论（2026-12-22 19:4x）：干净安装包在裸 Windows 7 SP1 x64 上端到端跑通（无 VxKex、零手工替换）
+## 当前结论（2026-12-22 20:45）：最新上游 pin `1.8.0-canary.20261222081704-f36086c` 在裸 Windows 7 SP1 x64 上端到端通过
+
+当前 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`），上游当时最新桌面 canary release，**Electron 仍 `45.1.0`、Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)`**（未在任何版本上妥协降级）。
+
+本地干净 `build dist`（与 CI `app` job 完全同一配方）一次跑通（exit=0）的安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（148,636,126 字节，sha256 `b5194c06df1d5c7420b4f6654ec38565fdb178cd9521993b162fd96427cfba23`）已在 `192.168.0.107`（Win7 SP1 `6.1.7601`）完成零手工替换真机验证（已装 exe sha256 `63feb5eb311f0f2fbbcd8183daf53d3f3b8f46a2fe615fb66c01b1b121f57706` == `win-unpacked` 内同名字节）。线上 `v0.1.0` 当前实际资产请以 GitHub API `size`/`digest` 为准（CI `app` job 发布同 commit 构建的安装包后，线上资产复核结果另行附入本段）。
+
+1. **导入链与打包门禁（构建机全过）**：`win7 graph`（含 delay-load 与 forwarder）对 `KimiCodeCommunity.exe` 与内置 `resources/windows-bash/usr/bin/bash.exe` 均 **0 unresolved**；`win7 imports` 0 未覆盖、0 UCRT；`win7 depends` **254 个二进制 0 failing**；`package-check` **668/668**（构建目录与 `install-check` 装出的树各 668 项）；`win7 runcheck` **5/5**；`edition check-bundle` **5/5 触发**（含新 L1 别名 `useDesktopAnnouncement`）。
+2. **内置 shell、终端与文件工具（真机全过，`PRECONDITIONS_OK` 无 VxKex）**：
+   - 静默安装 `installer_exit=0`；`probe.cmd shell` 输出 bash `5.3.20(2)-release`、`SHELL_OK`、`MSYS_NT-6.1-7601 3.6.11-00eb8435.x86_64`、`ALL_HELPER_TOOLS_OK`；
+   - bash 文件写/读/删往返 `FILE_ROUNDTRIP_OK`（exit 0）；`os.hostname()` 在包内运行时返回 `azusa-PC`（exit 0）；
+   - `probe.cmd terminal`：`TERM_OK`（node-pty 经 winpty 真起 shell，exit 0）与 `NATIVE_OK 3/8`（exit 0）；`kit-smoke` 全项 PASS（`kit_smoke_exit=0`）；
+   - 新补 PowerShell 2.0 进程枚举（`10-win7/0002`）：真机确认本机 PS 为 2.0（无 `Get-CimInstance`/`ConvertTo-Json`），补丁回退命令在 Win7 实测输出 91 个进程的完整合法 JSON（无 BOM、无折行）。
+3. **GUI 默认启动（真机通过，不再是 0xC0000005）**：仅 `--enable-logging` 在交互 Session 1 启动 45 秒后：
+   - 7 个 `KimiCodeCommunity.exe` 进程（主进程、crashpad、GPU、network utility、3 个 renderer）在 Session 1 全部存活，`win7fixups.dll` 在 **7/7** 加载，`kexdll`/`verifier`/`kxcryp` 均为 **0**；
+   - 主窗口 `hwnd=197202`、`Chrome_WidgetWin_1`、标题 **`Kimi Code`**、`IsWindowVisible=1`、最大化（`-11,0-1931,1035`）；
+   - 主日志 `[win7-compat] degraded for Windows 6.1` 开关生效 → `window-created` → `embedded server listening on http://127.0.0.1:50799` → `ui-ready at=+3249ms`，无 `renderer gone`、无 `FATAL`。
+4. **社区版与官方 desktop 完全分离**：
+   - 社区只写 `~/.kimi-code-community`（日志/崩溃目录）与 `%APPDATA%\KimiCodeCommunity`（userData），AppUserModelID `dev.kimi-code-win7.community`；
+   - 本 pin 测试前后官方主日志均为 **732,806 字节**（0 行追加、无社区 PID 泄漏）；
+   - 注：本 pin 测试时官方 GUI 进程未在运行——官方主日志显示它于 20:19:18（本测试前 23 分钟）正常 `quitting`（`C:\Program Files\Kimi Code` 文件未改动），并非测试所终止。与运行中官方实例（7 个进程）同时共存且零干扰的实测已在 pin `9d2c7ea` 的干净包和线上 CI 资产上做过（见下方历史记录与 `win7-gui-clean-2026-12-22T11-36Z.md`）。
+5. **本地测试与 CI**：`make check` 7/7 PASS、`make stub-check` 5 rules PASS、`node --test` 30/30 PASS。CI `series` 与 `app` 状态以 GitHub Actions 为准。
+
+**仍然保留的边界（如实声明）**：
+- 未给社区版配置模型 provider / BYOK 凭据（也未借用官方凭据），未运行真实 LLM 对话 turn；已验证到 `ui-ready` 的完整启动链、内嵌 server 接口与 shell/终端/文件工具。
+- 去商业化已生效 6 项（含新公告弹窗 `desktop-announcement` 在内的 alias/flag 面），另有 `account-oauth`、`business-membership`、`feedback-survey`、`remote-control` 仍为 `declared`（已建模未接线）；`managed-catalog`、`marketplace` 为 `unchanged`（有意保留观察）。
+- GUI 日志 `Windows Bash selected bundled=false source=system` 是上游在系统 Git Bash 可用时的优先策略，内置自带 shell 已由 `probe.cmd shell` 独立证明可用。
+- 产物未做代码签名。
+
+## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
+
+## 历史记录（pin `1.8.0-canary.20261221034113-9d2c7ea` 的干净包与线上资产复核，2026-12-22 19:4x–20:07）：干净安装包在裸 Windows 7 SP1 x64 上端到端跑通（无 VxKex、零手工替换）
 
 测试机 `azusa@192.168.0.107`（Windows 7 SP1 x64，`6.1.7601`）上，官方 `C:\Program Files\Kimi Code\` 与社区版完全分开、同时共存。社区版全程**未使用 VxKex**（所有 `probe.cmd` 步骤前置 `PRECONDITIONS_OK`；GUI 7 个进程模块表实测 `kexdll=0`、`verifier=0`、`kxcryp=0`），安装后**没有替换过任何文件**（已装 `KimiCodeCommunity.exe` sha256 `304e2869cee65ef3fefe36becefd534f6416f29f4ff84d5bae6edabc3c76c52a` == 构建目录 `win-unpacked` 里的同名字节）。
 
@@ -41,7 +71,7 @@
   - 默认参数 GUI 启动 45 秒后：7 个 `KimiCodeCommunity.exe` 进程在 Session 1 存活，`win7fixups.dll` 在 **7/7** 加载，`kexdll`/`verifier.dll`/`kxcryp` 均为 **0**；主窗口 `hwnd=917602 pid=3868 vis=1 iconic=0 rect=-11,0-1931,1035` 标题 **`Kimi Code`** `vis=1` 最大化可见；主日志经内嵌 server `listening`/`connected` 到达 **`ui-ready`**，无任何崩溃标记；官方 `Kimi Code.exe` 仍为 **7** 个进程，官方主日志 0 行追加、无社区 PID 泄漏。
 - 完整证据：`reports/manual/win7-online-asset-verification.md`（含线上主日志全文）与上述 hostprobe 报告。至此，挂在 `v0.1.0` 上的实际安装包与本节声明的已验证事实完全对应。
 
-## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
+
 
 **「在 Windows 7 上可用」仍未有结论**（真机自 02:5x 起关机）。这一节变化的是**发布物本身的可信度**：
 

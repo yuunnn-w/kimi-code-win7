@@ -5,8 +5,8 @@
   "tracking": {
     "channel": "desktop-canary",
     "refPattern": "refs/tags/kimi-code-desktop@*",
-    "pin": "kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea",
-    "commit": "9d2c7eaff94cf2a22d519b87e862a2412cb59c0e"
+    "pin": "kimi-code-desktop@1.8.0-canary.20261222081704-f36086c",
+    "commit": "f36086cd81b196f75c5afcbee90434342a6716a4"
   },
   "checkout": {
     "cache": ".cache/upstream.git",

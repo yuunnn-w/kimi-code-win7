@@ -15,3 +15,4 @@
 20-build/0006-drop-the-commercial-update-feed-from-community-builds.patch
 20-build/0007-stage-the-kit-only-from-the-packaged-import-tables.patch
 20-build/0008-record-what-the-kit-step-staged.patch
+10-win7/0002-powershell-2-process-fallback.patch

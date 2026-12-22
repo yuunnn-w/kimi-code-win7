@@ -1,7 +1,7 @@
-From fd4bfc84c30f61a776a84cefbada35fabb1c99a8 Mon Sep 17 00:00:00 2001
+From 71d37bdb5879dc480a5569ae086cdfb0d176d5bd Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 22:12:08 +0800
-Subject: [PATCH 06/13] 00-edition/0003: make the community build a different
+Subject: [PATCH 06/14] 00-edition/0003: make the community build a different
  product
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -44,7 +44,7 @@ Verified: 2026-12-22 9d2c7ea
  3 files changed, 52 insertions(+), 19 deletions(-)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index 8510cfd..46c163f 100644
+index 8510cfd6..46c163fe 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
 @@ -18,6 +18,10 @@ const iconChannel = preview ? 'preview' : canary ? 'canary' : null;
@@ -126,7 +126,7 @@ index 8510cfd..46c163f 100644
      oneClick: false,
      perMachine: false,
 diff --git a/apps/desktop/src/main/app/deep-link.ts b/apps/desktop/src/main/app/deep-link.ts
-index 672fd6f..515f39b 100644
+index 672fd6fb..515f39bb 100644
 --- a/apps/desktop/src/main/app/deep-link.ts
 +++ b/apps/desktop/src/main/app/deep-link.ts
 @@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
@@ -151,7 +151,7 @@ index 672fd6f..515f39b 100644
  const SESSION_PATH = /^\/([A-Za-z0-9_-]{1,128})$/;
  const PR_PATH = /^\/([1-9]\d{0,8})$/;
 diff --git a/apps/desktop/src/shared/identity.ts b/apps/desktop/src/shared/identity.ts
-index 59d962b..6cdd1d4 100644
+index e2690d5f..f4fdebd6 100644
 --- a/apps/desktop/src/shared/identity.ts
 +++ b/apps/desktop/src/shared/identity.ts
 @@ -1,18 +1,35 @@
@@ -192,5 +192,5 @@ index 59d962b..6cdd1d4 100644
 +/** Electron userData directory name, kept distinct from the official desktop. */
 +export const DESKTOP_USER_DATA_DIR_NAME = id.userDataDirName;
  
- export const DESKTOP_REPLY_STYLE_GUIDE =
-   "Your text replies render as Markdown in the Kimi Code desktop app's chat interface — full Markdown is supported, including headings, tables, and math. Use Markdown that reads well there: short paragraphs, `-` bullets for lists, backticks for code, commands, paths, and identifiers, and fenced blocks for multi-line code; a table is fine when the content is genuinely tabular. Do not use emoji unless the user does first or asks for it. Default to prose; reach for a list only when the content is genuinely a set of items or steps. File paths render as clickable links that open a preview at the given line — when you point to a specific code location, cite it as a full workspace-relative path with a line number, like `path/to/file.ts:42`. When you refer to a file outside the current workspace — another repository, a clone under `/tmp`, or any other location — cite its absolute path (like `/tmp/proj-b/package.json`) instead of a relative one, because relative links always resolve against the workspace and would open the wrong file or nothing at all.";
+ export const DESKTOP_REPLY_RENDERING =
+   "Your text replies render as Markdown in the Kimi Code desktop app's chat interface, which supports full Markdown, including headings, tables, and math. File paths render as clickable links that open a preview at the given line — when you point to a specific code location, cite it as a full workspace-relative path with a line number, like `path/to/file.ts:42`. When you refer to a file outside the current workspace — another repository, a clone under `/tmp`, or any other location — cite its absolute path (like `/tmp/proj-b/package.json`) instead of a relative one, because relative links always resolve against the workspace and would open the wrong file or nothing at all.";

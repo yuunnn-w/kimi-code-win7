@@ -1,0 +1,49 @@
+From 5cee18e3dbef959179c3fcfa784090365bf91fa4 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 20:18:01 +0800
+Subject: [PATCH 14/14] 10-win7/0002: process list fallback for PowerShell 2.0
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+readTerminalProcesses('win32') runs Get-CimInstance piped to ConvertTo-Json. Both
+cmdlets were added in PowerShell 3.0; Windows 7 ships PowerShell 2.0 where neither
+exists, so terminal activity always falls back to unknown. Keep the upstream
+command first (unchanged on Win8+/PS3+), and on failure retry with Get-WmiObject
+plus .NET JavaScriptSerializer written via [Console]::Out.Write (Write-Output in
+PS 2.0 wraps long strings to console width and injects CRLF into JSON).
+
+Upstream: not-required
+Topic: 10-win7
+Risk: low
+Anchors: apps/desktop/src/main/terminal/processes.ts#readTerminalProcesses
+Verified: 2026-12-22 f36086c
+---
+ apps/desktop/src/main/terminal/processes.ts | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/apps/desktop/src/main/terminal/processes.ts b/apps/desktop/src/main/terminal/processes.ts
+index a30cfad7..628f8362 100644
+--- a/apps/desktop/src/main/terminal/processes.ts
++++ b/apps/desktop/src/main/terminal/processes.ts
+@@ -75,10 +75,17 @@ export async function readTerminalProcesses(platform: NodeJS.Platform = process.
+     const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,tpgid=,stat=,comm='], { timeout: 3000, maxBuffer: 8 * 1024 * 1024 });
+     return parseUnixProcesses(stdout);
+   }
+-  const { stdout } = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+-    'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,@{n="StartedAt";e={if ($_.CreationDate) {([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}}} | ConvertTo-Json -Compress'],
+-  { timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+-  return parseWindowsProcesses(stdout);
++  try {
++    const { stdout } = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
++      'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,@{n="StartedAt";e={if ($_.CreationDate) {([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}}} | ConvertTo-Json -Compress'],
++    { timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
++    return parseWindowsProcesses(stdout);
++  } catch {
++    const { stdout } = await run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
++      "Add-Type -AssemblyName System.Web.Extensions; $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $items = @(); Get-WmiObject Win32_Process | ForEach-Object { $sa = $null; if ($_.CreationDate) { try { $sa = [int64](($_.ConvertToDateTime($_.CreationDate).ToUniversalTime() - [datetime]'1970-01-01').TotalMilliseconds) } catch {} }; $items += @{ ProcessId = $_.ProcessId; ParentProcessId = $_.ParentProcessId; Name = $_.Name; StartedAt = $sa } }; [Console]::Out.Write($ser.Serialize($items))"],
++    { timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
++    return parseWindowsProcesses(stdout);
++  }
+ }
+ 
+ export function parseWindowsProcesses(output: string): ProcessEntry[] {

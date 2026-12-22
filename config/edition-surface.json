@@ -72,6 +72,20 @@
       "evidence": "alias rule for packages/app-core/src/lib/upgrade.ts (5/5 exports); the renderer bundle contains no `from=kimi_code_desktop` / `www.kimi.ai`"
     },
     {
+      "id": "desktop-announcement",
+      "title": "cloud-pushed desktop announcement popup",
+      "decision": "alias",
+      "patterns": [
+        "useDesktopAnnouncement",
+        "markResourceConfigItemShown"
+      ],
+      "status": "implemented",
+      "features": [
+        "marketing.announcements"
+      ],
+      "evidence": "alias rule for apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts (useDesktopAnnouncement + DesktopAnnouncementDeps stub returns current=null, evaluate()=false); verified by check-stubs (2/2 exports) and edition check-bundle (substitution of useDesktopAnnouncement.ts in App.vue recorded in dist/edition-applied.json)"
+    },
+    {
       "id": "business-membership",
       "title": "business membership state",
       "decision": "alias",

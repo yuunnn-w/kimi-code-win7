@@ -1,7 +1,7 @@
-From beb5c76de45015245007fcf62cc248e39b146b9f Mon Sep 17 00:00:00 2001
+From 51aa015730f6d210ec95494d1266ca49fccd11b9 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:26:11 +0800
-Subject: [PATCH 01/13] 00-edition/0001: register the companion workspace
+Subject: [PATCH 01/14] 00-edition/0001: register the companion workspace
  packages
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>
@@ -24,7 +24,7 @@ Verified: 2026-12-21 9d2c7ea
  2 files changed, 5 insertions(+)
 
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index 040215e..698aea3 100644
+index e15f29fc..5952b741 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -56,6 +56,9 @@
@@ -38,7 +38,7 @@ index 040215e..698aea3 100644
      "@rive-app/canvas": "2.38.5",
      "@types/qrcode": "^1.5.6",
 diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
-index d4ab539..9e0e36e 100644
+index d4ab5398..9e0e36e5 100644
 --- a/pnpm-workspace.yaml
 +++ b/pnpm-workspace.yaml
 @@ -7,6 +7,8 @@ packages:

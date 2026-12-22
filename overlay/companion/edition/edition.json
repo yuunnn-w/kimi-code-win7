@@ -45,7 +45,8 @@
     "provider.byok": true,
     "screenshot.capture": true,
     "computerUse": true,
-    "browser.agent": true
+    "browser.agent": true,
+    "marketing.announcements": false
   },
   "platform": {
     "windows": {

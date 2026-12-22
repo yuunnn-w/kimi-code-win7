@@ -10,6 +10,14 @@
 产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（NSIS，x64，
 安装后不需要任何系统级前置条件）。
 
+### 上游跟进与兼容补强（2026-12-22 晚：pin 移至最新 release `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`）
+
+- **跟随上游最新版本**：定时 `upstream-sync` 检测到上游新桌面 tag `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`，桌面 package version `1.7.2`，Electron 保持 `45.1.0`）。`make bump REF=… APPLY=1` 通过，13 条原补丁顺序 `git am --3way` 全部干净落地并重 roll（`patch-drift` 0 冲突）。
+- **修 `tools/upstream/bump.mjs` 门禁误判**：原实现用 `patch verify` 的「每条补丁单独打在 base 上」分类的 `conflicts` 阻断 pin 移动，使叠加修改同一构建配置文件的 `20-build` 补丁系列被误判冲突（上游同步工作流 run `51049779204` 因此报错）。现改为在临时 worktree 中按 `work prepare` 的真实顺序跑 `git am --3way`（`checkSeriesInOrder`），顺序全过才允许移动 pin 并重 roll，与 `upstream-sync.yml` 的 `series applies cleanly` 判定保持兼容。
+- **新出现的云端运营公告弹窗按 L1 别名关闭（第 5 条 alias）**：上游新增 `apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts`（云端拉取公告配置与媒体、外链按钮、埋点，经 `useStartupPopup` 在启动时弹窗）。新增 `overlay/companion/build/stubs/useDesktopAnnouncement.ts`（导出面经 `check-stubs` 校验，返回 `current=null`、`evaluate()=false`），`edition.json` 加 `marketing.announcements=false`，`edition-surface.json` 新增信号 `desktop-announcement`（implemented/alias，共 12 个信号），`edition check-bundle` 强制断言该替换规则在真实构建中触发（`edition-applied.json` 已记录 App.vue 请求被替换为 stub）。
+- **Windows 7 PowerShell 2.0 进程枚举回退（第 14 条补丁 `10-win7/0002`）**：上游 `readTerminalProcesses("win32")` 使用 PowerShell 3.0 才有的 `Get-CimInstance` 和 `ConvertTo-Json`。本补丁保留 Win8+ 原命令不变，失败回退到 `Get-WmiObject` + `JavaScriptSerializer` + `[Console]::Out.Write`（避开 PS 2.0 `Write-Output` 折行插 `\r\n` 的坑，已在 Win7 真机验证 91 进程 JSON 完整合法）。
+- 本地门禁（pin `f36086c`、14 条补丁、12 个商业面信号、5 条 alias）：`make check` 7/7，`make stub-check` 5 rules，`node --test` 30/30。本地完整 `build dist` 一次 exit=0（`package-check` 668/668×2、`depends` 254 二进制 0 failing、两条 `graph` 0 unresolved、`runcheck` 5/5、`check-bundle` 5/5）；安装包 sha256 `b5194c06df1d5c7420b4f6654ec38565fdb178cd9521993b162fd96427cfba23` 在裸 Win7 零手工替换实测 shell/kit/terminal 全过、GUI 默认启动到 `ui-ready` 且主窗口 `Kimi Code` 可见最大化（见 `reports/manual/win7-f36086c-verification.md`）。
+
 ### 修正（2026-12-22 19:4x，同一 0.1.0：Windows 7 真机端到端跑通）
 
 - **结论**：上游不降版本（`electron=45.1.0`、`chrome=156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)`）的干净安装包在裸 Windows 7 SP1 x64（`6.1.7601`，无 VxKex、无注入、安装后零手工替换文件）上完成：静默安装 → 内置 shell/辅助工具/文件往返 → node-pty(winpty) 终端与原生 addon → 默认参数 GUI 启动到 **`ui-ready at=+3077ms`**、主窗口 `Kimi Code` `IsWindowVisible=1` 最大化可见、内嵌 server 监听并连接成功，与同时运行的官方 desktop 完全分离。本次工作站实测安装包 `148,620,784` 字节，sha256 `1fb055be3da914fd1b1817f5d5987de52c89794d8dce63b4e5ce4b6efc059240`（已装主程序 sha256 `304e2869cee65ef3fefe36becefd534f6416f29f4ff84d5bae6edabc3c76c52a` 与 `win-unpacked` 一致；线上资产由 CI `app` job 发布或更新，以其 `digest` 为准）。

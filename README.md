@@ -22,7 +22,7 @@ Scope matters for a patch project: this license covers only what lives here — 
 [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code) keeps its own MIT license and is
 never committed here; a built app contains both, and the reservation reaches only our additions.
 
-Pinned upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`.
+Pinned upstream: `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`.
 
 ## Quick start
 

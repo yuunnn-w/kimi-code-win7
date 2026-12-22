@@ -17,7 +17,7 @@ Kimi Code Desktop 的**补丁项目**：把上游 [MoonshotAI/kimi-code](https:/
 [MoonshotAI/kimi-code](https://github.com/MoonshotAI/kimi-code) 保持它自己的 MIT 许可，
 其源码不在本仓库中提交；构建产物里两者并存，MITNC 的限制只作用于我们增补的那部分。
 
-当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`。
+当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`。
 
 ## 快速开始
 

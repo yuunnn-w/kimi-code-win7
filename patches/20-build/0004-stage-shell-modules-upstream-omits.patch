@@ -1,7 +1,7 @@
-From a5a7f872213507e8e0d2e1e60608220aa6b20aa2 Mon Sep 17 00:00:00 2001
+From c4538a2ddea63396f46d4932b5e1d2918daba6a5 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 00:16:50 +0800
-Subject: [PATCH 08/13] 20-build/0004: stage the shell modules upstream's
+Subject: [PATCH 08/14] 20-build/0004: stage the shell modules upstream's
  package set never bundled
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
@@ -26,7 +26,7 @@ Verified: 2026-12-22 9d2c7ea
  1 file changed, 29 insertions(+)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index 6313398..2bdd554 100644
+index 6313398a..2bdd5541 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
 @@ -112,9 +112,38 @@ async function prepareImagesForWindows7(context) {

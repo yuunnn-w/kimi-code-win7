@@ -1,7 +1,7 @@
-From 25c7373ab2485e8ac6ce5a485db686206da21c14 Mon Sep 17 00:00:00 2001
+From de5328918a46ae39459c7e49c5eced3faa267524 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:43:20 +0800
-Subject: [PATCH 05/13] 20-build/0002: pin which dependencies may run install
+Subject: [PATCH 05/14] 20-build/0002: pin which dependencies may run install
  scripts
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
@@ -23,7 +23,7 @@ Verified: 2026-12-21 9d2c7ea
  1 file changed, 18 insertions(+)
 
 diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
-index 9e0e36e..6a313c8 100644
+index 9e0e36e5..6a313c87 100644
 --- a/pnpm-workspace.yaml
 +++ b/pnpm-workspace.yaml
 @@ -37,3 +37,21 @@ patchedDependencies:

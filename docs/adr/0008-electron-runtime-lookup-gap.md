@@ -79,6 +79,16 @@ KimiCodeCommunity.exe <该目录>   →   mini_exit=3，proved.txt 不存在
    没有 dump 与调用参数之前不再猜。代价：对 250MB 二进制做定向改写，必须配可复现证据与门禁。
 3. **系统级安装替身 DLL**：与「安装包自带一切、不要求任何系统级前置条件」的设计冲突 ⇒ **排除**。
 
+#### 追加：Win10 SDK 的调试工具在 Win7 上救不活（不是缺 VC 运行库）
+
+把 `cdb.exe + dbghelp.dll + dbgeng.dll` 拷到真机：`0xC0000135`（STATUS_DLL_NOT_FOUND）。再把
+`vcruntime140.dll`、`msvcp140.dll` 一并放进同目录：结果不变。说明它依赖的是 Win8+ 的系统组件，
+不是 VC 运行库缺失。本机只有 `Windows Kits\10\Debuggers`，没有 7.1/8.1 时代的调试工具包。
+
+⇒ 这条取证路线的前置条件是：取得 **Windows SDK 7.1/8.1 的 “Debugging Tools for Windows”（支持 Win7）**。
+拿不到就走另一条被允许的路：从上游源码构建/阅读 Electron，在源码侧定位那次断言。
+两条都没做之前，判据 (3) 保持未成立；本文其余部分只陈述已测事实与已排除项。
+
 ## 决定
 
 不猜。等可交互桌面会话 + WER dump（LocalDumps 已启用），再在 1 与 2 之间选。

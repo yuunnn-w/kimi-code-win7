@@ -461,3 +461,12 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 - CI 发布构建（不含 `default_app.asar`；node-pty 为源码编译）：同一命令 → **exit 3**（也不是 0；同样没有输出）。`-p 1` 则 exit=0。
 - 也就是说两种产物在同一条语句上以**不同方式**失败：这排除了「Win7 上所有路径都必然断」的说法，也把范围收紧到**产物差异**（node-pty 是源码编译还是 prebuild、`default_app.asar` 有无、运行期查找的触发路径）。
 - 清理：对照安装 `KimiCodeWS` 已卸载并删除，实验脚本与 `ws-installer.exe` 已从真机删除（保留 `installer.exe` 与 `probe.cmd`，那是正常测试资产）。
+
+### 方法更正（重要）：`-e` / `-p` 探针测的是产品不会走的调用方式，它的退出码不能当作终端能力的证据
+
+真机对**发布中的 CI 产物**做了决定性一步：`-e "require(\"fs\").writeFileSync(…)"` → `exit 3` **且文件没有被写出来**；而 `-p 1` 返回 0。也就是说在这个产物里 `-e`/`-p` 根本没有执行脚本（不管具体机制是什么），因此：
+
+- `terminal probe exit=…`、`native addon probe exit=…` 这两条探针的返回值**不能**用来判断「终端能力在 Win7 上是否可用」——它们测的是 node 模式的命令行求值路径，产品的终端路径是主进程里由内嵌 server 加载 node-pty。
+- 之前基于这些退出码推出的「0x80000003 是终端问题」属于方法错误（与我早先 OpenConsole 那次同类），已在此更正；`winpty-agent --version` 正常仍是有效事实，但它只证明那个辅助程序能加载。
+- 正确的证据路径：在交互会话里**正常启动应用**，看它自己的日志（`[launch]`/terminal 能力），或通过内嵌 server 的接口驱动一次 shell/终端操作。这需要 GUI 会话（`[start]`/`[launch]` 之前没有拿到进程与日志证据），也正是判据 (2) 终端部分与 (3) 需要补的取证。
+两条探针先保留（它们对**工作站产物**曾经给出 TERM_OK/NATIVE_OK，说明是产物相关的行为），但在文档里不再被当作 Win7 终端能力的结论。

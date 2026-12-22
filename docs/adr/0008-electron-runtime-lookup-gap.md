@@ -134,3 +134,22 @@ KimiCodeCommunity.exe --enable-logging     →  foreground_exit = -2147483645 = 
 因此 ADR-0008 的两条候选路径现在都不能选——**缺的是 dump**。下一步（具体）：把 LocalDumps 改成**全局**（`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps` 本身设 `DumpType=2`、`DumpFolder`），再触发一次；此前按 exe 名的子键没有产出任何文件，这也需要顺带查证（是键名不对、还是 WER 被禁用）。
 
 同时保留的方法结论：`call :pre` 这类前提检查必须自己也被验证过（我写的守卫一开始把 `%INSTALLDIR%` 写成了字面量，导致假失败）。
+
+
+### 又一条否定结果：这条路径**不产生 WER 报告**，所以「拿 dump」这条路要先解决别的问题
+
+把 LocalDumps 改为**全局**（`HKLM\...\Windows Error Reporting\LocalDumps` 的 `DumpFolder / DumpType=2 / DumpCount=3` 都写入成功），
+再触发一次产品路径启动：`0x80000003` 依旧，而这次连 `ReportArchive`/`ReportQueue` 里都**没有** `KimiCode*` 的新条目，`dumps` 目录也没有文件。
+
+对比：更早的 node 模式实验**确实**产生过 `AppCrash_KimiCodeCommunit_…` 条目（我从那里读到异常码与偏移）。
+⇒ 说明这个停止在产品路径上是被**内部处理**后返回状态的（Chromium 自己的崩溃处理器接管），WER 看不到未处理异常，
+因此 LocalDumps 不会产出 dump。要拿到参数级证据，只能靠调试器：
+
+- 具体下一步：在那台 Win7 上装 `Debugging Tools for Windows`（cdb.exe，SDK 7.1 独立安装包，约 30 MB），
+  然后用 `cdb -g -G KimiCodeCommunity.exe --enable-logging` 复现，读异常记录与调用栈。
+  这是对**测试机**的环境改动，所以我先说明再动手。
+- 如果不想在那台机器上装调试工具，另一条同样有效的路径是：从上游源码构建 Electron，在源码侧定位那次断言
+  （不需要真机调试器，但需要构建环境）。
+
+在此之前，ADR-0008 的两条候选路径都**不能选**：一条候选解释（`ProcessPrng` 查找）已被上一节的三处名字 redirect 实验否定，
+而这条路径连 dump 都不产生。事实边界写清楚，避免下次又从已被排除的方向重新开始。

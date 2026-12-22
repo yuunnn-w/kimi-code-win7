@@ -1785,3 +1785,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 线上 `v0.1.0` 唯一安装包：`size=255960858`，`sha256=0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`。这份线上安装包本身已下载核对 `digest` 并在 Win7 真机复核全过（默认装到 `C:\Program Files\KimiCodeCommunity`、`PW72_VERSION=7.2.24`、系统 `2.0` 未变、shell/kit/terminal 全过 `NATIVE_OK 6/12`、普通权限 GUI 到 `ui-ready at=+1803ms` 主窗口可见最大化，报告 `win7-hostprobe-2026-12-22T16-42-25Z.md`）。线上标题（带上游版本号）与正文（`release prepare` 只含当前结论段）已更新核对一致。
 - 目标机已清理全部测试计划任务（8 个均 ABSENT）和测试脚本临时文件，保留已装好的社区版与 PowerShell 7.2.24 供用户直接使用，官方目录和 `dumps` 未动，本地 CronList 为 0。
 - 最后一步：commit（`win7-verdict.md`、线上 A 组报告 `16-42-25Z`、本 HANDOFF，**不带 `[build-app]`**）push，确认该 push 的 `series` success 后向用户做最终汇报（无需 UpdateGoal，原 goal 已完成，本轮是用户新增需求）。
+
+### 收尾完善全部完成（2026-12-23 01:0x）
+- 新增 3 组契约单测（共 `node --test` 33/33 PASS）：钉住安装器默认勾选、卸载不卸 PowerShell（不含 msiexec /x）、UTF-8 BOM、不启用 WinRM、已装 `pwsh` 不降级、`/KIMI_NO_PS72` 与 `/D=` 顺序、vendor MSI sha256 pin、`10-win7/0003` 锁脚本新增行不含 `::new()`/`.Dispose()`。`install-check` 新增可选 `--with-ps72`（维护者显式测含 PS 的真实默认安装；默认仍用 `/KIMI_NO_PS72` 隔离）。`docs/upstream-sync-runbook.md` 已同步新的顺序 `git am` 门禁说明。
+- `win7-verdict.md` 当前结论段已重写为干净定稿并同步线上 release 正文（消除旧句柄混排、双反引号；线上资产仍为 sha256 `0b3eb242…` / size `255960858` 未变，正文与资产一致）。补做了包内 bash 通过上游逐字 `checkSystemBash` 探针脚本（exit 0）的验证并写入正文。
+- 目标机 `D:\Code\kimi-code-win7\kprobes` 测试目录已彻底删除，测试计划任务全删，目录仅剩 `dumps`、`installer.exe`（线上包）、`kit`、`probe.cmd`、`procdump64.exe`、`pub.exe`；已安装的社区版和 PowerShell 7.2.24 保留在 `C:\Program Files\` 供用户使用；官方目录与系统未动；本地 CronList=0。
+- 本 commit（不带 `[build-app]`）push 后确认该 run 的 `series` CI success 即可向用户做最终汇报。

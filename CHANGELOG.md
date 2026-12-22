@@ -21,6 +21,7 @@
 - **构建与测试隔离**：新增自定义参数 `/KIMI_NO_PS72`（不在 GUI 显示，供 `package install-check` 使用），使构建机/CI 在跑静默安装测试时不往本机 `Program Files` 写入一份真实的 PowerShell 7（实测构建机 `C:\Program Files\PowerShell\7` 保持未创建）；安装/卸载测试在非管理员进程下自动通过 `Start-Process -Verb RunAs` 提权。
 - **工具补强**：`tools/vendor/fetch.mjs` 下载器改为支持显式代理（`https_proxy` 等环境变量存在时 `curl --proxy`）+ Node `fetch` 重试，流式写入 `.part` 后原子改名，避免代理环境下直连 CDN 被重置或半截缓存文件。
 - **验证结果**：干净 `build dist` 一次 exit=0（`package-check` 668/668×2、`win7 depends` 254 二进制 0 failing、两条 `win7 graph` 0 unresolved、`runcheck` 5/5、`check-bundle` 5/5），`make check` 7/7，`node --test` 30/30。本地包（sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）在 Win7 真机完成「无 PowerShell 7 全新环境默认安装 → shell/kit/terminal → GUI `ui-ready` → 卸载（保留 PS7）→ 已有 PS7 默认重装」全链路实测，详见 `reports/manual/win7-installer-ps72-permachine-verification.md`。
+- **收尾补强与线上包复核**：新增 3 组契约单测把安装器默认勾选/不卸载 PowerShell/PS 2.0 互斥锁语法/vendor sha256 pin/`install-check` 参数顺序钉住（`node --test` 33/33）；`package install-check` 增加可选 `--with-ps72` 参数供维护者显式测试含 PowerShell 的真实默认安装；补测包内 bash 在上游 `checkSystemBash` 探针脚本下 exit 0 通过；CI run `51109220877` `series`+`app` 全绿并发布线上安装包，线上包本身下载核对 `digest` 后真机复核全过且 release 正文与之一致。
 
 ### 上游跟进与兼容补强（2026-12-22 晚：pin 移至最新 release `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`）
 

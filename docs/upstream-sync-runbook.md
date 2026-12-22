@@ -12,8 +12,9 @@ make bump-next APPLY=1       # 落地：移动 pin + 回写 patches/
 make audit-baseline          # 只有当新商业面/新 Win7 风险被确认处理后，才更新基线
 ```
 
-`bump` 的顺序是刻意的：**先验证再移动 pin**。有 `conflict` 时 pin 不动，
-`reports/patch-drift.json` 里会列出哪条补丁、哪些文件冲突。
+`bump` 的顺序是刻意的：**先按 series 顺序做真实的 `git am --3way` 试应用（在一次性临时 worktree 里，与 `work prepare` 完全同序），全部干净通过才移动 pin**。
+如果某条补丁在顺序应用中失败，pin 不动，命令会直接列出失败补丁并返回非零退出码（上游同步工作流据此报错，不会开 bump PR）。
+注意：`tools/patch/verify.mjs` 的 `make patch-verify` / `reports/patch-drift.json` 是「把每条补丁**单独**打在 base 上」的三态漂移参考（用于观察 context 漂移趋势），叠加修改同一文件的补丁单独测可能需要 3-way，因此 `bump` **不再用它阻断 pin 移动**；`bump --apply` 完成重 roll 后会刷新一份基于新 pin 的该报告供参考。
 
 ## 三态怎么读
 

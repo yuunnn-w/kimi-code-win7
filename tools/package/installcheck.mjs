@@ -28,13 +28,24 @@ export async function run(argv) {
   log(`installer: ${installer.replace(/\\/g, '/')} (${statSync(installer).size} bytes)`);
   // NSIS wants /D= last and unquoted; the directory we use has no spaces by construction.
   const started = Date.now();
-  const r = runNsis(installer, ['/S', '/KIMI_NO_PS72', `/D=${target}`]);
+  // Default: /KIMI_NO_PS72 keeps build hosts clean. Pass --with-ps72 to exercise the full
+  // default install path including PowerShell 7.2.24 into C:\Program Files\PowerShell\7.
+  const withPs72 = argv['--with-ps72'] === true;
+  const installArgs = withPs72 ? ['/S', `/D=${target}`] : ['/S', '/KIMI_NO_PS72', `/D=${target}`];
+  const r = runNsis(installer, installArgs);
   if (r.error) fail(`could not run the installer: ${r.error.message}`);
   if (r.status !== 0) fail(`the installer exited with ${r.status} after ${((Date.now() - started) / 1000).toFixed(1)}s — a user would see this too`);
   log(`silent install finished in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 
   const exe = path.join(target, 'KimiCodeCommunity.exe');
   if (!existsSync(exe)) fail('the installer reported success but KimiCodeCommunity.exe is not in the target directory');
+  if (withPs72) {
+    const pwsh = path.join(process.env['ProgramFiles'] ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe');
+    if (!existsSync(pwsh)) fail('--with-ps72 was requested, but the default install did not produce ' + pwsh);
+    const v = spawnSync(pwsh, ['-NoLogo', '-NoProfile', '-Command', 'Write-Output $PSVersionTable.PSVersion.ToString()'], { encoding: 'utf8', windowsHide: true });
+    log(`bundled PowerShell 7 verified after default install: ${String(v.stdout).trim()} (exit ${v.status})`);
+    if (v.status !== 0 || !String(v.stdout).includes('7.2.24')) fail('unexpected bundled PowerShell version: ' + v.stdout);
+  }
 
   // Comparing bytes with a local build only means something when this installer came from that
   // build. Passing --against makes it an assertion; without it, a foreign artifact (the one CI

@@ -1059,3 +1059,43 @@ test('release notes embed only the current Win7 conclusion and drop superseded h
   assert.ok(notes.includes('clean install reached ui-ready.'));
   assert.ok(!notes.includes('Electron 45 cannot run.'));
 });
+
+// --- installer & PowerShell 7.2.24 option contracts (prevent silent regressions) -----------------
+
+test('NSIS PowerShell 7.2.24 option contract: default checked, non-destructive, never uninstalled by app', () => {
+  const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
+  assert.equal(raw.charCodeAt(0), 0xfeff, 'nsh file must keep UTF-8 BOM so NSIS parses Chinese labels correctly');
+  assert.ok(raw.includes('StrCpy $KimiPs72Selected "1"'), 'PowerShell 7 option must default to selected');
+  assert.ok(raw.includes('/KIMI_NO_PS72'), 'build-host skip switch must be supported');
+  assert.ok(raw.includes('PWRSHPLUGIN_VERSION=4.0.0.0'), 'installer must pass the verified WinRM condition property override');
+  assert.ok(!raw.includes('ENABLE_PSREMOTING=1'), 'must never enable WinRM remoting on the target machine');
+  assert.ok(raw.includes('$PROGRAMFILES64\\PowerShell\\7\\pwsh.exe'), 'existing pwsh.exe must be detected');
+  assert.ok(raw.includes('keeping existing version'), 'existing PowerShell 7 must be left alone, never downgraded');
+  assert.ok(!/msiexec[^\r\n]*\/x\s/i.test(raw) && !/msiexec[^\r\n]*\/uninstall/i.test(raw), 'installer scripts must never uninstall PowerShell via msiexec');
+});
+
+test('installer patch, vendor pin and PS 2.0 mutex-lock fix stay in series with expected contents', () => {
+  const series = readFileSync('patches/series', 'utf8').split(/\r?\n/).filter((l) => l.trim() && !l.startsWith('#'));
+  assert.ok(series.includes('20-build/0009-per-machine-and-powershell-72.patch'));
+  assert.ok(series.includes('10-win7/0002-powershell-2-process-fallback.patch'));
+  const idx3 = series.indexOf('10-win7/0003-power-settings-lock-powershell-2.patch');
+  assert.ok(idx3 > series.indexOf('10-win7/0002-powershell-2-process-fallback.patch'), '0003 applies after 0002');
+  const p9 = readFileSync('patches/20-build/0009-per-machine-and-powershell-72.patch', 'utf8');
+  assert.ok(p9.includes('perMachine: true'), '20-build/0009 must default NSIS to per-machine');
+  const p10 = readFileSync('patches/10-win7/0003-power-settings-lock-powershell-2.patch', 'utf8');
+  const addedLines = p10.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+  assert.ok(addedLines.includes('New-Object System.Threading.Mutex'), 'lock script uses PS 2.0 compatible New-Object');
+  assert.ok(addedLines.includes('$m.Close()'), 'lock script uses .Close() available on .NET 2.0');
+  assert.ok(!addedLines.includes('::new(') && !addedLines.includes('.Dispose()'), 'added lock script must not reintroduce PS 5.0 / .NET 4-only calls');
+  const vendor = JSON.parse(readFileSync('vendor/manifest.json', 'utf8'));
+  const psArtifact = vendor.artifacts.find((a) => a.name === 'powershell-7.2.24-x64-msi');
+  assert.ok(psArtifact, 'PowerShell 7.2.24 MSI must be pinned in vendor/manifest.json');
+  assert.equal(psArtifact.sha256, '9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9');
+  assert.ok(psArtifact.url.includes('/download/v7.2.24/PowerShell-7.2.24-win-x64.msi'));
+});
+
+test('install-check passes /KIMI_NO_PS72 by default and keeps /D= as the last NSIS argument', () => {
+  const src = readFileSync('tools/package/installcheck.mjs', 'utf8');
+  assert.ok(src.includes("['/S', '/KIMI_NO_PS72', `/D=${target}`]"), 'default test install keeps /KIMI_NO_PS72 before /D=');
+  assert.ok(src.includes("['/S', `/D=${target}`]"), '--with-ps72 path also keeps /D= last');
+});

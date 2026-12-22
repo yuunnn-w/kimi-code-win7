@@ -424,3 +424,5 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 2. 存在**第二个**同样形状的位置（我这次只反汇编了 WER 报的那一处）。
 3. 前转的绑定要求 `win7fixups.dll` 已被加载且按名字解析成功；可在真机上把 `ProcessPrng` 改为**直接实现**（不用前转）再试。
 结论边界：断点语义已经清楚（运行期 `GetProcAddress` 失败），修复路径也具体了；但**根因还没确定**，(3) 仍未成立。
+
+**假设 (1) 的状态更正（不要误记为已否证）**：把 shim 放进 `C:\Windows\System32` 的测试**没有做成** —— 该账户对 System32 无写权限（`0 file(s) copied`、`Access is denied`），随后的探针仍断是因为什么都没装进去。要验证需要提权（可用我们已经用到的 `schtasks /rl HIGHEST` 路径）。这是下一步，不是结论。

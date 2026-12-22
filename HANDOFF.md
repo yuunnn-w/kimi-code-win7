@@ -1331,3 +1331,15 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 
 风险（如实记下）：这个 PE 是 ADK 的 Windows 10/11 内核 WinPE。Win7 x64 机器能跑 Win7 ⇒ 也有 WinPE 要求的 CMPXCHG16B/NX/SSE2，理论上能启动；
 如果它启动失败（bootmgr 报错或黑屏），兜底顺序是：(a) 试 UEFI 项（媒体里两套引导都在）；(b) 用这台机器自己的 `C:\Windows\System32\Recovery\Winre.wim`（Win7 WinRE）做同样注入；(c) F8 → 带命令提示符的安全模式手工执行那两条命令。
+
+### 1by 补记（12:5x）：PE 在真机上跑通了，机器已还原
+
+用户用该 U 盘在那台 Win7 上启动，屏幕上的报告（我逐行核对过）显示流程完全按设计执行：
+
+- `--- before ---`：`C:\Windows\System32\bcryptprimitives_orig.dll` = **298,288** 字节（我的改名副本还在，没有被截断）。
+- `source chosen: the renamed original on disk` → `ACTION: installed bcryptprimitives.dll from C:\Windows\System32\bcryptprimitives_orig.dll`（1 file copied）。
+- `--- after ---`：`bcryptprimitives.dll` = **298,288**；再列 `_orig` 是 `File Not Found`（已按设计删除）。
+- `VERDICT: bcryptprimitives.dll is 298288 bytes, matches the Windows 7 original`；报告写到 `E:\PE-REPAIR-RESULT.log`（PE 里 U 盘是 E:，不是 U:，脚本按卷内容而不是盘符找它，所以仍然命中）和 `C:\PE-REPAIR-RESULT.log`；随后自动关机。
+- 一处与我预期不同、如实记下：**这个 WinPE 里没有 `certutil`**，所以 `where certutil` 守卫让 SHA256 那段整体跳过，只有字节数判定。要哈希就得把哈希工具打进 wim，或用大小+来源判定（这次够用）。
+
+机器现在处于关机状态（我 ping 过：不可达），等用户拔盘正常开机后我再用 SSH 复核 `C:\PE-REPAIR-RESULT.log` 与 System32 里的实际字节数，然后继续 (3) 的静态导入修法。这次 detour 的代价（一台被我自己弄挂的测试机）也印证了 ADR-0008 风险栏里那条规则。

@@ -449,3 +449,9 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 2. 有 dump 才能选修复路径：上游源码补丁（在 Win7 上退回 `BCryptGenRandom`/`RtlGenRandom`）、我们的 PE 层改写调用点、或从上游源码构建 Electron。
 
 在此之前判据 (3) 保持**未成立**；文档只写做过的实验和它们的否定结果。
+
+### 更正：断点不在「JS 之前」——同一台机器上 `-p 1` 正常退出（exit=0），只有部分表达式路径会断
+
+我前面写「断在任何日志/JS 初始化之前」是**过度推断**：把已还原的正式产物直接跑 `-p 1`（node 模式）返回 0；而 `-e "console.log(...)"`、加载 `.node` 插件、起 pty 的脚本都是 `0x80000003`。
+所以事实是：**运行期查找的失败是按调用路径触发的**，不是进程一起来就断。哪些路径触发、哪些不触发，还需要 dump 才能定（缺管理员权限启用 WER LocalDumps）。
+另外记录：真机 `D:\Code\kimi-code-win7\` 下我的实验脚本（`attr*.cmd` 等）**尚未清干净**，下次 `probe.cmd cleanup` 要顺手删掉；已还原的部分：`KimiCodeCommunity.exe` 已从 `kcc.bak.exe` 恢复（copy 成功）、应用目录里的替身 DLL 已删除。

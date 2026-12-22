@@ -1158,3 +1158,8 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - `bcryptprimitives.dll` + `ProcessPrng → win7fixups.ProcessPrng` 垫片（MinGW 现造，前转已在 PE 导出表确认）放到真机应用目录：仍然同一断；测试后已删除，不留状态。
 - 因此「哪一次运行期查找失败」仍未确定；需要正经反汇编那段代码（我先前用 `lea` 扫到 `"ProcessPrng"` 只是邻近线索）。
 - 方法教训已写进 verdict：静态导入可满足 ≠ 运行期 LoadLibrary/GetProcAddress 会成功；两类证据不能互相替代。
+
+## 1bl. 节点 10:4x：断点已反汇编清楚，但真机实验与解释冲突（如实记下）
+- objdump：该处是 `LoadLibrary("bcryptprimitives.dll")` 成功 → `GetProcAddress("ProcessPrng")` 返回 0 → `int3`。我们的 `win7fixups.dll` 确实实现并导出 `ProcessPrng`。
+- **冲突**：把 `bcryptprimitives.dll`（前转到 win7fixups）放进真机应用目录，结果**仍然** 0x80000003。⇒ 我的解释不充分，根因未确定。
+- 三条可检验的下一步（按优先级）：(1) 放 `C:\Windows\System32` 再试（验证是否用了 `LOAD_LIBRARY_SEARCH_SYSTEM32`，不搜应用目录）；(2) 扫描是否还有第二个同形状位置；(3) 把 shim 里的 `ProcessPrng` 改成直接实现而非前转。

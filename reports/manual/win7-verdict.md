@@ -400,3 +400,27 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 
 所以现在的状态是：**位置确定**（`int3`，与上游原始 `electron.exe` 在同一文件偏移逐字节相同），**性质确定**（对一个运行期取得的指针做非空断），**具体是哪一次查找尚未确定** —— 我用 `lea` 扫描找到的 `"ProcessPrng"` 字符串只是邻近线索，不是证据。要坐实需要正经的反汇编（该块的函数入口 → 找到写入 rax 的调用）。
 顺带一个明确的方法教训：静态门禁（`graph`/`depends`）能证明「导入表可满足」，但**不能**证明「运行期 `LoadLibrary`/`GetProcAddress` 的查找会成功」——这两类断口的证据不能互相替代，之前的报告里我隐含地把前者当成了后者的保证。
+
+### 断点处的代码已反汇编（objdump，本地取证）：它是一条明确的运行期查找
+
+```asm
+14002e763: lea 0xd9d5df6(%rip),%rcx   ; UTF-16 字符串 = "bcryptprimitives.dll"
+14002e76a: call *0x14e63e7b0          ; LoadLibrary(Ex) 之类
+14002e770: test %rax,%rax / je 14002e7f4   ; 模块打不开 → 另一条分支
+14002e775: lea 0xd9d5e14(%rip),%rdx ; ANSI 字符串 = "ProcessPrng"
+14002e77f: call *0x14e63e4a8          ; GetProcAddress
+14002e785: mov %rax,[rip+…]           ; 存进全局
+14002e78c: test %rax,%rax
+14002e78f: jne 14002e6e9
+14002e795: int3                       ; ← 真机 WER 报的就是这里
+```
+
+也就是说：模块**打开成功**（否则走另一分支），但**函数没取到** ⇒ 断在 int3。
+这与我的兼容层事实吻合：`compat/out/win7fixups.dll` 确实导出真正的 `ProcessPrng`（768 个导出里 `{"name":"ProcessPrng","forward":null}`）。
+
+**但真机实验与这个解释冲突，必须记下**：把 `bcryptprimitives.dll`（导出 `ProcessPrng` 前转到 `win7fixups.ProcessPrng`，PE 已确认）放进真机的应用目录后，同一命令仍然 `0x80000003`。
+所以「应用目录放一个同名 DLL」不足以让这次查找成功。可检验的解释（尚未验证，按优先级）：
+1. 调用用的是 `LoadLibraryEx(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` 一类显式搜索标志 ⇒ 不会搜应用目录；验证办法：把该 DLL 放进 `C:\Windows\System32` 再跑（需要管理员）。
+2. 存在**第二个**同样形状的位置（我这次只反汇编了 WER 报的那一处）。
+3. 前转的绑定要求 `win7fixups.dll` 已被加载且按名字解析成功；可在真机上把 `ProcessPrng` 改为**直接实现**（不用前转）再试。
+结论边界：断点语义已经清楚（运行期 `GetProcAddress` 失败），修复路径也具体了；但**根因还没确定**，(3) 仍未成立。

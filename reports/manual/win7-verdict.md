@@ -574,3 +574,22 @@ KimiCodeCommunity.exe --enable-logging     →  foreground_exit = -2147483645 = 
 尚未解决：那次运行期查找究竟是什么、以及为什么应用目录里的替身模块不被采用。
 这一轮 WER `LocalDumps` 没有为这次停止生成 dump（`dumps` 为空），所以下一步是先把 dump 取到
 （`DumpType=2` 完整转储，或确认 LocalDumps 的键名与生效条件），再决定修复路径。
+
+
+## 假设被否定：把 `bcryptprimitives.dll` 的三处名字全部改指向我们的实现，产品路径仍是 0x80000003
+
+前提已验证（`PRECONDITIONS_OK`，已安装产物在位），实验在真机上做，改的是**安装目录里的可执行文件本身**（先备份、跑完还原）：
+
+| 改动 | 结果 |
+| --- | --- |
+| 不改动（基线） | `0x80000003` |
+| 唯一的 UTF-16 出现处（文件偏移 228604256）→ `win7fixups.dll` | `0x80000003` |
+| 两处 ANSI 出现处（233624344、241191523）→ `win7fixups.dll` | `0x80000003` |
+
+（出现次数是用我们自己的 PE 读取在本地数出来的：UTF-16 一处、ANSI 两处。`win7fixups.dll` 确实导出真实的 `ProcessPrng`，且就在同一目录。）
+
+⇒ **「那次运行期查找失败就是启动断的原因」这个假设被否定**。断点处的代码形状（`LoadLibrary` → `GetProcAddress("ProcessPrng")` → 空 → `int3`）是事实，但把它 redirect 掉不改变结果，说明：要么那不是被执行的那一条路径，要么真正为空的是另一个指针。
+
+因此 ADR-0008 的两条候选路径现在都不能选——**缺的是 dump**。下一步（具体）：把 LocalDumps 改成**全局**（`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps` 本身设 `DumpType=2`、`DumpFolder`），再触发一次；此前按 exe 名的子键没有产出任何文件，这也需要顺带查证（是键名不对、还是 WER 被禁用）。
+
+同时保留的方法结论：`call :pre` 这类前提检查必须自己也被验证过（我写的守卫一开始把 `%INSTALLDIR%` 写成了字面量，导致假失败）。

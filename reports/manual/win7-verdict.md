@@ -455,3 +455,9 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 我前面写「断在任何日志/JS 初始化之前」是**过度推断**：把已还原的正式产物直接跑 `-p 1`（node 模式）返回 0；而 `-e "console.log(...)"`、加载 `.node` 插件、起 pty 的脚本都是 `0x80000003`。
 所以事实是：**运行期查找的失败是按调用路径触发的**，不是进程一起来就断。哪些路径触发、哪些不触发，还需要 dump 才能定（缺管理员权限启用 WER LocalDumps）。
 另外记录：真机 `D:\Code\kimi-code-win7\` 下我的实验脚本（`attr*.cmd` 等）**尚未清干净**，下次 `probe.cmd cleanup` 要顺手删掉；已还原的部分：`KimiCodeCommunity.exe` 已从 `kcc.bak.exe` 恢复（copy 成功）、应用目录里的替身 DLL 已删除。
+
+### 同机 A/B（两个包，同一台 Win7）：结果不同，说明差异不在 OS 一侧
+- 工作站构建（含 `resources/default_app.asar`）：`-e "console.log(...)"` → `0x80000003`。
+- CI 发布构建（不含 `default_app.asar`；node-pty 为源码编译）：同一命令 → **exit 3**（也不是 0；同样没有输出）。`-p 1` 则 exit=0。
+- 也就是说两种产物在同一条语句上以**不同方式**失败：这排除了「Win7 上所有路径都必然断」的说法，也把范围收紧到**产物差异**（node-pty 是源码编译还是 prebuild、`default_app.asar` 有无、运行期查找的触发路径）。
+- 清理：对照安装 `KimiCodeWS` 已卸载并删除，实验脚本与 `ws-installer.exe` 已从真机删除（保留 `installer.exe` 与 `probe.cmd`，那是正常测试资产）。

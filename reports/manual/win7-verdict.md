@@ -392,3 +392,11 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 
 下一步（明确、可执行）：反汇编该点之前 ~64 字节，找出是哪个调用把指针放进 rax（通常会紧跟一个 `call [rip+..]` 取 `GetProcAddress` 与一个名字字符串的地址），拿到名字之后由兼容层实现它 —— 这正是本项目处理「少 Win32 原语」的既有路径，只是这次的缺口是**运行期查找**而不是导入表。
 对照实验的缺陷也记下：把原始 `electron.exe` 拷到真机跑 node 模式时**挂住无输出**，但那次拷贝缺了 `locales/` 目录，所以这条对照**不能**用来归因（混淆未排除）；文件本体是完整的（249,798,656 字节与本地一致）。
+
+### 两个被实验否证的假设（这同样是有价值的结果）
+
+1. **「用 AppCompat 垫片把版本谎报成 Win8/2008R2 就能绕过」**：否证。真机上 `__COMPAT_LAYER=Win8RTM`、`WINSRV08R2` 三次运行都仍是 `0x80000003`。
+2. **「断点是运行期查找 `bcryptprimitives!ProcessPrng` 失败」**：否证（至少不充分）。我用 MinGW 造了一个 `bcryptprimitives.dll`，导出 `ProcessPrng` 前转到 `win7fixups.ProcessPrng`（PE 里确认：`{"name":"ProcessPrng","forward":{"dll":"win7fixups","symbol":"ProcessPrng"}}`），放到真机的应用目录后重跑：`with_shim_exit=-2147483645`（同一断），随后把该 DLL 删掉、机器不留状态。
+
+所以现在的状态是：**位置确定**（`int3`，与上游原始 `electron.exe` 在同一文件偏移逐字节相同），**性质确定**（对一个运行期取得的指针做非空断），**具体是哪一次查找尚未确定** —— 我用 `lea` 扫描找到的 `"ProcessPrng"` 字符串只是邻近线索，不是证据。要坐实需要正经的反汇编（该块的函数入口 → 找到写入 rax 的调用）。
+顺带一个明确的方法教训：静态门禁（`graph`/`depends`）能证明「导入表可满足」，但**不能**证明「运行期 `LoadLibrary`/`GetProcAddress` 的查找会成功」——这两类断口的证据不能互相替代，之前的报告里我隐含地把前者当成了后者的保证。

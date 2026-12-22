@@ -1152,3 +1152,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 本地取证：把 WER 的 RVA 映射进**上游原始 electron.exe** 与我们的产物，**同一文件偏移、同一字节**；解码是 `mov [rip+..],rax; test rax,rax; jne; int3` ⇒ 某运行期取得的指针为 0 时故意断住。
 - 含义：不是我们改写造成；不是静态导入缺失（所以 graph/depends 全绿与它并存）；不是靠版本谎能绕过。**下一步**：反汇编前 ~64 字节找出是哪个 `GetProcAddress` 查找返回 0，把那个函数由兼容层实现（这是既有机制，只是缺口类型是运行期查找）。
 - 记下的实验缺陷：原始 electron 在真机 node 模式挂住那次缺 `locales/`，不能用于归因。
+
+## 1bk. 节点 10:3x：两个假设被真机实验否证（这是进展，不是退步）
+- AppCompat 版本谎（Win8RTM / WINSRV08R2）：不改变 `0x80000003`。
+- `bcryptprimitives.dll` + `ProcessPrng → win7fixups.ProcessPrng` 垫片（MinGW 现造，前转已在 PE 导出表确认）放到真机应用目录：仍然同一断；测试后已删除，不留状态。
+- 因此「哪一次运行期查找失败」仍未确定；需要正经反汇编那段代码（我先前用 `lea` 扫到 `"ProcessPrng"` 只是邻近线索）。
+- 方法教训已写进 verdict：静态导入可满足 ≠ 运行期 LoadLibrary/GetProcAddress 会成功；两类证据不能互相替代。

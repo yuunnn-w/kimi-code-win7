@@ -273,3 +273,42 @@ msys 的 `tar` 把 `D:` 当成 `host:`，Windows 盘符路径需要 `--force-loc
 3. 若两条都要时间：判据 (3) 保持未成立，文档只写已经确定的部分（异常类型/位置/与上游一致/已排除的修法）。
 
 本轮的清理：真机上 `dbg/`、`cdb-run.cmd`、`cdb.out` 移除；已安装的应用保持原状（实验里也确认过它确实被加载过）。
+
+
+#### 源码侧证据：这个断点在 Chromium 里是明确的 `CHECK`，`ProcessPrng` 是 Win8+ 的 API
+
+Chromium `base/rand_util_win.cc`（[chromium.googlesource.com](https://chromium.googlesource.com/chromium/src/+/master/base/rand_util_win.cc)）：
+
+```cpp
+// Import bcryptprimitives!ProcessPrng rather than cryptbase!RtlGenRandom to
+// avoid opening a handle to \Device\KsecDD in the renderer.
+decltype(&ProcessPrng) GetProcessPrng() {
+  HMODULE hmod = LoadLibraryW(L"bcryptprimitives.dll");
+  CHECK(hmod);
+  decltype(&ProcessPrng) process_prng_fn =
+      reinterpret_cast<decltype(&ProcessPrng)>(GetProcAddress(hmod, "ProcessPrng"));
+  CHECK(process_prng_fn);          // ← 真机上那个 int3 的形状与此完全一致
+}
+```
+
+而 `ProcessPrng` 的最低客户端就是 **Windows 8**（[Microsoft Learn](https://learn.microsoft.com/pt-br/windows/win32/seccng/processprng)：
+"Client minimum supported: Windows 8 [desktop apps only]"，DLL `BCryptPrimitives.dll`，API set `CngRngExt`）。
+同一症状在别的项目里也被报告为 Win7 上的启动错误（[hacash/rust#4](https://github.com/hacash/rust/issues/4)、
+[nextai-translator#1485](https://github.com/nextai-translator/nextai-translator/issues/1485)）。
+
+⇒ 与真机测量吻合：Win7 的 `bcryptprimitives.dll` 存在但不导出 `ProcessPrng`，`CHECK(process_prng_fn)` 停下。
+这不是我们的改写造成的（该处字节与上游二进制相同），而是 Chromium 有意的实现选择。
+
+#### 因此可行的修法有两条，且第一条完全在我们这侧（可验证）
+
+1. **让加载器先把我们的代理模块按这个名字缓存住**：在 exe 的导入表里新增一条对
+   `bcryptprimitives.dll!ProcessPrng` 的**静态导入**（代理 DLL 放在 exe 同目录，我们已经有铺放它的机制）。
+   这样进程加载阶段就会映射我们的 `bcryptprimitives.dll`；之后 Chromium 的 `LoadLibraryW(L"bcryptprimitives.dll")`
+   按模块名返回**已加载的那个**，`GetProcAddress` 就能拿到我们实现的 `ProcessPrng`。
+   这条解释了为什么我之前「只在应用目录放同名文件」无效（没有任何东西先加载它），也解释了
+   「改字符串」无效（GUI 路径的断点地址我从未测到，可能不是同一处）。
+   成本：一次 PE 层改动（我们的工具链已经会做同类改写），加上真机验证与门禁。
+2. 上游源码补丁：在该处回退到 `cryptbase!RtlGenRandom` / `advapi32!SystemFunction036`（Win7 可用）。
+   成本：需要维护到上游或从源码构建 Electron。
+
+顺序：先试 1（不依赖上游接受，也不改变版本），失败再走 2。两条都要在真机上以 `probe.cmd` 的产品路径取证为准。

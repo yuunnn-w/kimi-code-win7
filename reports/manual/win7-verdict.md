@@ -6,7 +6,7 @@
 
 本次验证的安装包：`kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`
 - size：`148,620,784` 字节；sha256：`1fb055be3da914fd1b1817f5d5987de52c89794d8dce63b4e5ce4b6efc059240`。
-- 注意：这是**本工作站**干净 `build package` 并通过全部构建门禁与下述真机测试的安装包。CI `app` job 全绿后会发布它自己构建的同配方安装包到 `v0.1.0`（同一配方在不同机器上因 PE 时间戳/node-pty 中间文件等会有字节差异）；当前线上资产请以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 的 `size`/`digest` 为准，线上资产的下载复核结果在 release 正文核对步骤单独确认。
+- 注意：这是**本工作站**干净 `build package` 并通过全部构建门禁与下述真机测试的安装包。CI `app` job 全绿后会发布它自己构建的同配方安装包到 `v0.1.0`（同一配方在不同机器上因 PE 时间戳/node-pty 中间文件等会有字节差异）；当前线上资产请以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 的 `size`/`digest` 为准，线上 CI 构建的实际资产的下载校验与真机复核结果见下方「线上 `v0.1.0` 实际资产复核」小节。
 
 逐条对照本项目完成判据：
 
@@ -23,7 +23,7 @@
    - **完整启动日志**：`os=win32 6.1.7601 (kernel 6.1.7601) electron=45.1.0 chrome=156.0.8078.49` → `[win7-compat] degraded for Windows 6.1 ... needsCompatKit:true`（Win7 降级开关生效）→ `window-created` → `embedded server listening on http://127.0.0.1:50731` 与 `connected to` → `app://renderer/index.html` 加载完成 → `ui-mounted` → renderer 启动检查 `auth.check ok`、`server.health ok`、`server.models ok`、`server.server-meta ok`、`config.load ok`、`sessions.first-page ok`、`sessions.workspaces.list ok`、`sessions.workspaces.home ok`、`sessions.initial ok` → **`ui-ready at=+3077ms`**。无 `renderer gone`、无 `FATAL`、无 `0xC0000005`。GPU 使用 `gpu_compositing:disabled_software` 降级路径正常运行。
    - `os.hostname()` 在包内运行时（`ELECTRON_RUN_AS_NODE=1`）返回 `azusa-PC`（exit 0）。
 4. **社区版与官方完全分离（真机已证实）**：社区写 `~/.kimi-code-community`（日志、crashpad）与 `%APPDATA%\KimiCodeCommunity`（userData），AppUserModelID `dev.kimi-code-win7.community`，卸载项 `KimiCodeCommunity`；官方 `~/.kimi-code` 未被社区写入。测试窗内官方主日志 `731,971 → 731,971` 字节（`appendedLines=0`，无社区 PID 混入），官方 `Kimi Code.exe` 进程始终 **7** 个。唯一交叉现象是官方占用了两个全局快捷键（`Shift+CommandOrControl+Space`、`Shift+CommandOrControl+S`），社区仅记 `already taken` 警告继续运行。
-5. **门禁与测试（已成立）**：`make check` 7/7 PASS，`node --test "tests/**/*.test.mjs"` 29/29 PASS，`kit build` 与 `kit smoke`（默认委托 + `KIMI_KIT_EMULATE_ONLY=1`）PASS，series 顺序 `git am --3way` 13/13 干净落地。CI 与线上 release 资产的最新核对状态以 GitHub Actions 记录与线上 asset `digest` 复核为准。
+5. **门禁与测试（已成立）**：`make check` 7/7 PASS，`node --test "tests/**/*.test.mjs"` 30/30 PASS，`kit build` 与 `kit smoke`（默认委托 + `KIMI_KIT_EMULATE_ONLY=1`）PASS，series 顺序 `git am --3way` 13/13 干净落地。CI 与线上 release 资产的最新核对状态以 GitHub Actions 记录与线上 asset `digest` 复核为准。
 
 **仍然成立的边界（如实声明，不算已完成）**：
 - 未给社区版配置模型 provider / BYOK 凭据（也未借用官方凭据），因此**未实测真实 LLM 对话 turn**；已验证的是到 `ui-ready` 的完整应用启动链、内嵌 server 健康/模型列表/配置/会话接口与 shell/终端/文件往返。
@@ -31,6 +31,15 @@
 - 去商业化：`plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry` 为 `implemented`（有构建/打包断言证据）；`account-oauth`、`business-membership`、`feedback-survey`、`remote-control` 仍为 `declared`（已建模、已列入清单，**尚未接线**）。
 - 安装包与应用未做代码签名（SmartScreen 提示属于未签名应用的常见现象；兼容层自身不使用注入/hook，不依赖 VxKex）。
 
+
+### 线上 `v0.1.0` 实际资产复核（CI 构建发布，已通过）
+
+- CI 状态：run **`51049611284`**（commit `8238a57`）`series` 与 `app` 两个 job 均为 **`success`**；`app` 通过 `release upload` 把 CI 构建的安装包发布到 `v0.1.0`（asset `updated_at` `2026-12-22T12:03:48Z`）。
+- 线上资产身份：从 GitHub 下载 `v0.1.0` 当前实际资产，实测 **`151215002` 字节**、sha256 **`20477cf00acb00451f5f681749fcbeeb1a50db84601459277c5472a058f73a99`**，与 GitHub API 报告的 `size` 和 `digest`（`sha256:20477cf00acb00451f5f681749fcbeeb1a50db84601459277c5472a058f73a99`）**逐项一致**。
+- **把这份下载回来的线上安装包本身**传到 Win7 裸机（无 VxKex，零手工替换已装文件，安装后 exe sha256 `b388507b307b10028adce30201ad5c1df003f388f1144b570cb6266c57ff3c94`）重新安装并复核：
+  - A 组 `snapshot,install,shell,kit,terminal` 全过（`reports/manual/win7-hostprobe-2026-12-22T12-05-11Z.md`）：`installer_exit=0`，bash `5.3.20(2)` `SHELL_OK` 与 `ALL_HELPER_TOOLS_OK`，`kit-smoke` 全项 PASS，`TERM_OK` 与 `NATIVE_OK 6/12` 全部 exit 0（CI 构建含 6 个源码编译的 win32-x64 原生 addon，全部加载成功）；
+  - 默认参数 GUI 启动 45 秒后：7 个 `KimiCodeCommunity.exe` 进程在 Session 1 存活，`win7fixups.dll` 在 **7/7** 加载，`kexdll`/`verifier.dll`/`kxcryp` 均为 **0**；主窗口 `hwnd=917602 pid=3868 vis=1 iconic=0 rect=-11,0-1931,1035` 标题 **`Kimi Code`** `vis=1` 最大化可见；主日志经内嵌 server `listening`/`connected` 到达 **`ui-ready`**，无任何崩溃标记；官方 `Kimi Code.exe` 仍为 **7** 个进程，官方主日志 0 行追加、无社区 PID 泄漏。
+- 完整证据：`reports/manual/win7-online-asset-verification.md`（含线上主日志全文）与上述 hostprobe 报告。至此，挂在 `v0.1.0` 上的实际安装包与本节声明的已验证事实完全对应。
 
 ## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 

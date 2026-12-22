@@ -1698,3 +1698,31 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
      - `taskkill /im KimiCodeCommunity.exe /f /t`（只杀社区版）。
      - 删 `D:\Code\kimi-code-win7\kprobes\` 里我们的测试脚本/exe/log/out/`orig-installed-KimiCodeCommunity.exe` 大备份，以及根下 `online-installer.exe` 等临时测试产物（**不碰** `D:\Code\kimi-code-win7\dumps`、`procdump64.exe`、另一个 Agent 的文件、系统 `C:\Windows\System32`）。
   5. 全部 5 条完成判据核实成立后才 `UpdateGoal(status="complete")`。
+
+### CI watch 状态补记（2026-12-22 20:0x）
+- 已提交并 push `8238a57`（`feat(win7): run the unmodified-version package end to end on bare Windows 7 [build-app]`，含本地领先未推的 `17d2942`/`b0abc3c`/`0ae6474`）。
+- 触发 GitHub Actions run **`51049611284`**（workflow `ci`，headSha `8238a57a`），后台任务 `bash-mpuf13bn` 正在跑 `gh run watch 51049611284 --exit-status --interval 30`，日志 `/tmp/gh-watch-51049611284.log`（若任务已完成会有 `watch_exit=0` 通知）。压缩恢复后先查该日志或 `gh run view 51049611284`。
+- `app` job 绿后会自动调 `release upload` 把 CI 构建的安装包传到 `v0.1.0`（同名 `.swapping` 替换），但**不会更新 release 正文**。所以后续必做：
+  1. 确认 `series` 和 `app` 两个 job 都 success。
+  2. 下载线上 `v0.1.0` 实际安装包，核对 GitHub API `size`/`digest` 与本地 sha256 一致，上传 Win7 安装并跑 shell/kit/terminal + GUI 默认启动（`ui-ready`、可见主窗口、官方 7 进程/日志 0 追加分离）复核。
+  3. 复核通过后更新线上 release 正文（`node tools/cli.mjs release prepare` + `gh release edit v0.1.0 --notes-file dist/release-notes.md`），并在 `win7-verdict.md` 当前结论末尾补一行线上资产复核记录后 commit（**不带 `[build-app]`**）push，确认该次 `series` 也绿。
+  4. 清理目标机我们建的计划任务（`kimi-win7-probe`、`kimi-win7-dbg`、`kimi-win7-bpq`、`kimi-win7-cdbg`、`kimi-win7-enum`）、只杀 `KimiCodeCommunity.exe`、清理我们上传的测试文件（不碰官方、`dumps`、`procdump64.exe` 和别的 Agent 的文件），最后 5 判据全成立 `UpdateGoal(complete)`。
+
+### 线上复核脚本已备好（2026-12-22 19:54 本地，CI 跑完前勿 push 以免 cancel-in-progress 取消 8238a57 的构建）
+- `ci.yml` 的 `concurrency` 对 push 设了 `cancel-in-progress: true`：在 `8238a57` 的 CI run `51049611284` 完成前**不要向 `main` push 任何提交**。
+- 本地 `.cache/pe/` 下已备好两个线上资产复核脚本（均已 `node --check` 通过）：
+  1. `node .cache/pe/verify-online-release.mjs`（建议后台 Bash 跑、timeout 1800，`node .cache/pe/verify-online-release.mjs > .cache/online-asset-run.log 2>&1`）：查 GitHub API `v0.1.0` 资产 `size`/`digest` → `gh release download` 下载到 `.cache/online-asset/` 并核对字节数与 sha256 → `hostprobe push --installer` 推到 Win7 作为 `installer.exe` → `win7-baseline-clean.cmd` 只清社区状态并刷新官方日志基线 → `hostprobe run --steps snapshot,install,shell,kit,terminal` 跑 A 组（生成对应线上包 sha256 的正式报告），末尾打印 `ONLINE_ASSET_A_GROUP_DONE`。
+  2. `node .cache/pe/verify-online-gui.mjs`（A 组全过后跑，前台 timeout 300 即可）：跑 `win7-launch-verify.mjs launch-only 45`，断言社区进程 ≥4 且全在 Session 1、官方进程数 == 7、`win7fixups.dll` 模块计数 ≥ 社区进程数、`kexdll`/`verifier.dll`/`kxcryp` 全 0、社区主日志含 `embedded server listening`/`connected to`/`ui-ready`/`degraded for Windows 6.1` 且无 `renderer gone reason=crashed`/`FATAL`/`0xC0000005`、官方日志 `appendOnly=true` 且 `leakedCommPidsInOfficial=[]`；再跑 Session 1 `run-enumwin.mjs` 断言社区 PID 拥有 `vis=1` 且 `title=[Kimi Code]` 的 `Chrome_WidgetWin_1` 窗口，并用 `certutil` 读已装 exe sha256 记录到 `.cache/online-asset/gui-verdict.json`，全过打印 `ONLINE_GUI_VERIFIED`。
+  3. 两步都过后：把线上资产复核结果（size、sha256、与 GitHub `digest` 一致、A 组与 GUI 实测全过）写进 `reports/manual/win7-verdict.md` 当前结论段末尾（放在 `## 历史记录` 之前！因为 `currentVerdictSection` 只截 `## 当前结论` 到下一个 `## ` 之间），重跑 `node tools/cli.mjs release prepare` → `gh release edit v0.1.0 --repo yuunnn-w/kimi-code-win7 --notes-file dist/release-notes.md`（带代理）更新线上正文 → 用 `gh release view` 确认线上正文已更新 → commit（**不带 `[build-app]`**，含 `win7-verdict.md` 和更新后的 `HANDOFF.md`）+ push → 确认这次触发的 `series` 也绿 → 清理目标机计划任务（`kimi-win7-probe`、`kimi-win7-dbg`、`kimi-win7-bpq`、`kimi-win7-cdbg`、`kimi-win7-enum`）与我们上传的测试文件 → `UpdateGoal(complete)`。
+
+### 轮询任务替换说明（20:0x）
+- 原 `gh run watch`（`bash-mpuf13bn`）在 ~19:53 因本机代理一次 `Get https://api.github.com/... EOF` 提前退出（`watch_exit=1`），**CI 本身仍在 GitHub 正常跑**（当时 `app` 还在 `build the installer`）。
+- 已改用自研容错轮询 `.cache/pe/watch-ci.mjs 51049611284`（后台任务 **`bash-eyz9s3r5`**，每 30s 查 `gh api .../jobs`，网络 EOF 自动重试不退出，90 分钟上限），日志 `.cache/pe/watch-ci-51049611284.log`，`jobs` 全 completed 时写 `ALL_JOBS_COMPLETED allOk=...` 退出并自动发通知。恢复时看该日志末尾或 `TaskList` 确认 `bash-eyz9s3r5` 状态。
+
+### 线上资产复核完成补记（2026-12-22 20:08 本地）
+- CI run `51049611284` 于 `2026-12-22T12:03Z` 完成，`series` 与 `app` 均 **`success`**。CI 发布的线上 `v0.1.0` 安装包：`size=151,215,002`、`digest=sha256:20477cf00acb00451f5f681749fcbeeb1a50db84601459277c5472a058f73a99`。
+- **该线上安装包本身**下载后核对 size/sha256 与 API 一致，推到 Win7 静默安装（已装 exe sha256 `b388507b307b10028adce30201ad5c1df003f388f1144b570cb6266c57ff3c94`）实测全过：
+  - A 组（`reports/manual/win7-hostprobe-2026-12-22T12-05-11Z.md`）：`installer_exit=0`、bash `5.3.20(2)` `SHELL_OK` + `ALL_HELPER_TOOLS_OK`、`kit-smoke` PASS、`TERM_OK` + `NATIVE_OK 6/12` exit 0。
+  - GUI（`reports/manual/win7-online-asset-verification.md`）：7 个进程 Session 1 存活，`win7fixups` 7/7，`kexdll`/`verifier.dll`/`kxcryp` 为 0；主窗口 `hwnd=917602 pid=3868 vis=1 rect=-11,0-1931,1035 title=[Kimi Code]` 最大化可见；日志到 `ui-ready`；官方 7 进程、官方主日志 0 追加。已装 exe sha256 `b388507b…`。
+- 已运行 `gh release edit v0.1.0 --notes-file dist/release-notes.md` 更新线上正文并读回核对（bodyLen=11435、含线上 sha256 与 `ui-ready`、无历史旧结论字样；资产仍是 `20477cf0…` 未变）。
+- 本步：commit 收尾文档与报告（不带 `[build-app]`）并 push → 用 `node .cache/pe/watch-ci.mjs <新runId>` 确认该 push 的 `series` 也 success → 清理 Win7 上我们的计划任务与测试临时文件 → 完成 goal。

@@ -1191,3 +1191,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 ## 1bq. 节点 12:0x：隔离实验的两次尝试与一个被澄清的假警报
 - 第一次：真机上用内置 `tar -xzf` 解包失败（`extract_exit=3`）。查了包内容：`gzip.exe`、`unzip.exe`、`tar.exe`、`bzip2.exe` **都在** `resources/windows-bash/usr/bin`。⇒ 失败原因是我从 `cmd /c` 用绝对路径调用 tar，而 msys `tar` 通过 **PATH** 找 `gzip`；这不是产品缺陷，是我的调用方式（产品的 Bash 工具会把那个目录放进 PATH）。教训已记：真机上做工具实验要按产品的 PATH 条件来，否则会把测试方法当成产品问题（这类错误我已经犯过三次）。
 - 第二次：改用自己的 zip + 包内 `unzip.exe`（后台任务 bash-qgdz7yc7），跑原始 `electron.exe` 是否能在 Win7 桌面会话里驻留。结果未回，未回就不写结论。
+
+## 1bs. 节点 11:5x：**根因定位到源码级**（真机 + 上游源码两条证据对上）
+- Chromium `base/rand_util_win.cc`：`LoadLibraryW("bcryptprimitives.dll")` → `CHECK(hmod)` → `GetProcAddress("ProcessPrng")` → **`CHECK(process_prng_fn)`**；而 `ProcessPrng` 最低支持 **Windows 8**（Microsoft Learn: DLL BCryptPrimitives.dll，API set CngRngExt）。真机 Win7 上该 DLL 存在但只导出 6 个 `Get*Interface` ⇒ 完全对上我们看到的 `0x80000003` int3。
+- 这也解释了为什么我之前所有「放同名替身 / 改字符串」的尝试无效：**没有任何东西先加载我们的代理模块**，Chromium 按名字拿到的是系统那份。
+- 下一步（先试这条，属于我们这侧）：在 exe 的导入表里**新增一条对 `bcryptprimitives.dll!ProcessPrng` 的静态导入**，让加载器在进程启动阶段就把应用目录里的代理模块按该名字缓存住；之后 Chromium 的 `LoadLibraryW` 会返回已加载的那个，`GetProcAddress` 得到我们实现的 `ProcessPrng`。改完必须在真机用 `probe.cmd gui` 验证（先 `call :pre`）。
+- 若这条不成立：走上游源码补丁（回退到 `advapi32!SystemFunction036` / RtlGenRandom）或从上游源码构建 Electron。

@@ -1377,3 +1377,46 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 用户在目标机上双击它、过 UAC 之后，SSHD 重启 → exec 若恢复，我的 5 分钟定时检查（`check-target.sh` 用 exec 里的 `whoami` 判定）会自动识别为 RECOVERED → 自动删定时任务、`UpdateGoal(active)`、接着推进。
 - **我这边后续要清理的残留**（恢复 SSH exec 后做）：`C:\Users\azusa\Fix-SSH.cmd`、`C:\Users\azusa\Desktop\Fix-SSH.cmd`、`%USERPROFILE%\fix-ssh-result.txt` 与三个 `.reg` 备份（先确认要不要留备份再删，保守起见把内容先拉回来再删）。
 - 未完成的 (3) 实现方向不变：在 exe 导入表**新增一条**对 `bcryptprimitives.dll!ProcessPrng` 的静态导入（现有 `win7 shimimports` 只改已有 descriptor 的模块名）+ 产物目录内同名代理。真机不可用期间可以先在本机做这部分。
+
+## 1cc. 节点 15:00–15:4x：机器恢复、目标已 active、找到真根因（ProcessPrng）并实现本侧修复
+
+### 机器与定时器状态（不要再重建定时器）
+
+- **5 分钟定时任务已删除**（`01MAE77KDF5CH6W1GET1GZ2VPB` 被 CronDelete），**不要重建**；目标已 `UpdateGoal(active)` 恢复为 active。
+- SSH 已恢复：14:58 sshd 重启后正常。另一个 Agent 在修机器：sshd 之前在崩（`D:\Code\kimi-code-win7\dumps\sshd.exe.*.dmp` 3 个 30MB 转储），现在进程列表里跑的是 `sshd-service-host.exe` + `sshd.exe`。
+- **这台 sshd 的剩余怪癖**：命令**作为参数**传给 `ssh azusa@192.168.0.107 "cmd /c ..."` 就正常；**不带命令参数、把命令写 stdin**（heredoc 那种）会在 exec 后被重置。所有脚本走「scp 上传 `.cmd` → `ssh ... 'cmd /c D:\...'`」即可。`probe.cmd` / `hostprobe.mjs` 本来就是参数方式，正常。
+- 还原闭环已完成并复核：`System32\bcryptprimitives.dll` = 298,288 字节、无 `_orig`；`C:\PE-REPAIR-RESULT.log` 已读并删除。我放在用户目录的 `Fix-SSH.cmd`（桌面 + 用户目录）、`fix-ssh-result.txt`、三个 `.reg` 备份已全部删除（`.reg` 本地备份在 `.cache/pe/`）；`Fix-SSH2` 从未写到目标机上（SFTP 建连就断）。用户自己的 `HKCU` `AutoRun`（conda hook）完好还在。
+- 目标机 `D:\Code\kimi-code-win7\` 下仍有我早上实验的一批残留（`el45*`、`mini*`、`p1.exe`、`proxy`、`name*.bin`、若干 `.cmd`）——§1bn 当年写的「只剩测试资产」与磁盘实况不符，这里更正记录。`dumps`/`procdump64.exe` 可能是别的 Agent 在用的，**不要删别人的东西**；我新建的探针目录 `D:\Code\kimi-code-win7\kprobes\` 用完再清。
+
+### 关键更正：官方能跑是 VxKex 帮忙；我们的真机测试在裸 Win7
+
+- 官方桌面 1.7.2（`C:\Program Files\Kimi Code\Kimi Code.exe`，Electron 也是 45.1.0，`.text` 与 stock electron.exe 零差异，只差资源节/图标/签名和 1 个字节版本字符串）**在这台机器上跑得好好的，是因为它被 VxKex-NEXT 注入**：
+  - 它的进程模块里有 `verifier.dll`、`kexdll.dll`、`kxcryp.DLL`；
+  - IFEO `...\Image File Execution Options\Kimi Code.exe` 有 `UseFilter=1`、`VerifierDlls=kexdll.dll`、`FilterFullPath=C:\Program Files\Kimi Code\Kimi Code.exe`；`bash.exe` 的过滤项指向官方的 `...\Kimi Code\resources\windows-bash\bin\bash.exe`。
+  - 此机器上 `bash.exe`/`sh.exe`/`sshd.exe` 等名字的 IFEO 项**都带 `FilterFullPath`（按完整路径过滤）**，所以不会误伤其它同名的 bash。我们的安装路径（`%LOCALAPPDATA%\Programs\KimiCodeCommunity\...`）不匹配任何过滤项，我们的 exe 也没有 IFEO 项 ⇒ **我们的测试是无 VxKex 的裸 Win7**。
+- `probe.cmd :pre` 现在加了守卫：发现 `KimiCodeCommunity.exe` 有 `VerifierDlls`/`UseFilter` 或 `bash.exe` 有全局 `VerifierDlls` 会直接 `PRECONDITION_FAILED` 拒绝测量，防止以后再有外部注入污染结论。
+- 官方正在桌面跑的进程（7 个 `Kimi Code.exe`）**不要杀、不要动官方目录**。
+
+### 根因闭环（GUI 与 node 模式同一处 int3）与已落地的修复
+
+- WER `Report.wer` 证明：交互会话正常启动社区版，`Last Result = -2147483645` = `0x80000003`（低字节是 3），`异常偏移 = 0x2e795`，故障模块 = exe 自身。这**就是** `GetProcessPrng()` 的 `CHECK(process_prng_fn)` int3。之前 `fbd31bc` 写的「产品路径是静默 exit 3，与 node 模式 int3 不同」已撤回并更正进 ADR-0008。
+- WER 的 `LoadedModule` 列表：`win7fixups.dll` 从应用目录加载了，而 `bcryptprimitives.dll` 来自 **`C:\Windows\system32`**（由 `bcrypt.dll` 早早带进进程）⇒ Chromium 的 `LoadLibraryW(L"bcryptprimitives.dll")` 按名返回已加载的系统那份（6 个 `Get*Interface` 导出，无 `ProcessPrng`），**应用目录同名代理永远不生效**。因此 ADR-0008 旧计划「新增一条 `bcryptprimitives.dll!ProcessPrng` 静态导入让代理先加载」同样行不通（加载器绑定静态导入也按名字命中已加载的 System32 模块），已废弃。
+- 另一层原因（解释了早先「改模块字符串为 win7fixups.dll」为何也失败）：**kit 里 `ProcessPrng` 实现一直是坏的，恒返回 FALSE**。两处 bug：① 用 `GetModuleHandleW(L"advapi32.dll")`（未加载 advapi32 时拿不到句柄）；② `GetProcAddress(h, "RtlGenRandom")`，而 `advapi32.dll` 的导出表名是 **`SystemFunction036`**（`RtlGenRandom` 只是头文件别名；6.1/6.2/10.0 导出转储实测 `SystemFunction036: true / RtlGenRandom: false`）。修成 `LoadLibraryW(L"advapi32.dll")` + `SystemFunction036`；给 `kit-smoke` 加了 `ProcessPrng` 运行时自检（非零且两次不同的 64 字节），加测试立刻抓住这两个 bug，修后 `make kit` + `make kit-smoke` 两模式全 PASS。
+- 新工具 `tools/win7/procprng.mjs`（CLI `win7 procprng`）：只改写 `GetProcessPrng` 专用的那个 UTF-16 模块字符串（`bcryptprimitives.dll`）为 `win7fixups.dll`（更短，补 NUL）。严格要求该字符串的**每一处**引用都是经 IAT 核实的 `LoadLibraryW` → `GetProcAddress("ProcessPrng")` → 条件跳转 → `int3`（3 个站点，支持 `0f 8x` 和短跳转 `7x` 两种形状），有一处不符就拒绝且一字节不写。幂等（复跑 `sites=3, changed=0`）。
+  - 接线：amend `work/` 中 `20-build/0008` 提交后 `make reroll`（reroll 会顺手改其它 12 个补丁的 From 哈希/`[PATCH n/13]` 前缀，我已把其余 12 个 checkout 还原只留 0008，`make check` 7/7 通过）。`work/` 里 `pnpm-lock.yaml` 有早先 install 的未提交改动，不提交它。
+  - 门禁：`config/package-assertions.json` 新增 `mustTargetKitProcessPrng`（`KimiCodeCommunity.exe`），`tools/package/check.mjs` 实现检查 kit 导出 `ProcessPrng` 且 exe 的站点已指向它（`sites>=1 && changed===0`）。afterPack 现在对每个顶层 `.exe` 跑 `win7 procprng --dir`（目录内非目标 exe 若含别的模块字符串引用不会触发；目标 exe 的字符串已全部覆盖）。
+- 表与文档已同步：`ProcessPrng` `since` 改为 `6.2`（6.2 转储才有它；6.1 有 `bcryptprimitives.dll` 无 `ProcessPrng`），`dllsNotOnWin7` 的 notes 更正（DLL 在 Win7 上有，键名保留仅为了把静态导入标缺交给 shimimports/relink）；`docs/win7-compat.md`、`docs/adr/0008` 已改。`win7 symbols` 无矛盾。
+- 测试：`tests/tools.test.mjs` 新增 3 个内存最小 PE 夹具测试（正向/幂等/拒绝路径）；`node --test "tests/**/*.test.mjs"` = **21/21 通过**。
+
+### 探针自身的更正（重要，防止再拿错误方法当结论）
+
+- `uname -srm` 之前在 bash 里「段错误」：不是我们的 shell 坏，而是 `C:\Program Files\w64devkit\bin` 在这台机器的系统 PATH 里，直接跑 `bash -c uname` 找到的是 **w64devkit 的 uname.exe**（那个二进制在这台 Win7 上自己崩，WER 里早就有它的 `ls.exe`/`rm.exe` AppCrash）。我们自己的 `/usr/bin/uname -srm` 输出 `MSYS_NT-6.1-7601 3.6.11-00eb8435.x86_64 x86_64` 正常。
+- 上游 `windows-bash-runtime.ts` 的 `resolveWindowsBashEnv` 优先找系统 Git bash（找到就不改 PATH）；这台机器 `NO_SYSTEM_GIT_BASH`，所以走内置回退分支：`KIMI_SHELL_PATH` 指向内置 bash，`PATH` 首项为内置 `usr\bin`。`probe.cmd :shell` 已改成完全按这个环境跑，并在 bash 内部启动各工具验证。
+- `probe.cmd` 其它修正：`fingerprint` 的递归 `dir /s` 计数在官方大目录上会卡 15 分钟以上（两个后台任务因此 900s 超时），已改成本层条目计数；`install`/`kit` 去掉旧的 `bcryptprimitives`/`api-ms` grep（改认 `win7fixups.dll`）；`launch` 加 `--enable-logging` 并打印任务 Last Result、`chrome_debug.log`、社区 home 日志。`hostprobe.mjs` 给 `ssh` 加了 `timeout`（默认 240s，`WIN7_HOST_STEP_TIMEOUT_MS` 可调）。
+
+### 正在进行与下一步
+
+- 本地 `node tools/cli.mjs build package`（带 `KIMI_WIN7_ELECTRON_DIST=.../.cache/electron-dist`）正在后台跑，日志 `.cache/pe/pkg-build.log`。afterPack 已确认：`[afterPack] win7 ProcessPrng lookup: 3 checked site(s) resolved through win7fixups.dll`，打出的 `KimiCodeCommunity.exe` 中 UTF-16 `bcryptprimitives.dll` 计数 = 0、`win7fixups.dll` = 1。后面还有 `package check`（含新断言）、`install-check`、`win7 imports/depends/graph×2/runcheck/check-bundle`。
+- 构建全绿后：用 `hostprobe push --installer work/apps/desktop/dist-app/.../*.exe`（或新产出的安装包路径）上传新包与更新后的 `probe.cmd` + kit 到真机，依次跑 `install` → `shell` → `kit` → `terminal`（`ProcessPrng` 修好后 node 模式 `-e` 应该能执行了，能测 node-pty 与 native addons）→ `launch`（session 1 GUI + `--enable-logging`）→ 视结果跑 `start`/`gui`/`collect`。
+- 若 GUI 仍崩：用 `schtasks Last Result` + WER `Report.wer` 的异常偏移 + `LoadedModule` 定位下一个崩溃点（绝不改 System32、绝不往测试进程注入外部兼容层），继续吸收。判据 (2) 最终「文件/shell/终端工具可用」需要产品内证据（GUI 起来后驱动其内置 server 或 Bash 工具；node 模式修好也可用 `-e` 驱动工具链作佐证）。
+- 收尾时记得：真机上清理我留在 `D:\Code\kimi-code-win7\` 的根目录实验残留（先分清哪些属于另一个 Agent）和 `kprobes\`；`config/win7-run-probes.json` 里 `terminal` 探针的 scope 说明写的是「Win7 上 `-e` 不执行/崩 0x80000003」——如果实测 node 模式已修通，要把那段 scope 文字改成与实测一致（判据 5）。README/CHANGELOG/release 正文只在真机结论出来之后改。

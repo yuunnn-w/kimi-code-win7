@@ -16,3 +16,5 @@
 20-build/0007-stage-the-kit-only-from-the-packaged-import-tables.patch
 20-build/0008-record-what-the-kit-step-staged.patch
 10-win7/0002-powershell-2-process-fallback.patch
+20-build/0009-per-machine-and-powershell-72.patch
+10-win7/0003-power-settings-lock-powershell-2.patch

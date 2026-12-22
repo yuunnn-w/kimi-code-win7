@@ -4,7 +4,7 @@
 
 当前 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`），上游当时最新桌面 canary release，**Electron 仍 `45.1.0`、Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)`**（未在任何版本上妥协降级）。
 
-本地干净 `build dist`（与 CI `app` job 完全同一配方）一次跑通（exit=0）的安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（148,636,126 字节，sha256 `b5194c06df1d5c7420b4f6654ec38565fdb178cd9521993b162fd96427cfba23`）已在 `192.168.0.107`（Win7 SP1 `6.1.7601`）完成零手工替换真机验证（已装 exe sha256 `63feb5eb311f0f2fbbcd8183daf53d3f3b8f46a2fe615fb66c01b1b121f57706` == `win-unpacked` 内同名字节）。线上 `v0.1.0` 当前挂载的实际资产（CI 构建的同 pin 安装包）已下载复核并在 Win7 实测通过，见本段末尾「线上 `v0.1.0` 当前实际资产复核」。
+本地干净 `build dist`（与 CI `app` job 完全同一配方）一次跑通（exit=0）的安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（253,368,228 字节，sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）已在 `192.168.0.107`（Win7 SP1 `6.1.7601`）完成零手工替换真机验证（已装 exe sha256 `612aa701ae41636f7bb792f5bd6e2bbe3e852af92f7302f5cf386996c77bb039` == `win-unpacked` 内同名字节）。线上 `v0.1.0` 当前挂载的实际资产（CI 构建的同 pin 安装包）已下载复核并在 Win7 实测通过，见本段末尾「线上 `v0.1.0` 当前实际资产复核」。
 
 1. **导入链与打包门禁（构建机全过）**：`win7 graph`（含 delay-load 与 forwarder）对 `KimiCodeCommunity.exe` 与内置 `resources/windows-bash/usr/bin/bash.exe` 均 **0 unresolved**；`win7 imports` 0 未覆盖、0 UCRT；`win7 depends` **254 个二进制 0 failing**；`package-check` **668/668**（构建目录与 `install-check` 装出的树各 668 项）；`win7 runcheck` **5/5**；`edition check-bundle` **5/5 触发**（含新 L1 别名 `useDesktopAnnouncement`）。
 2. **内置 shell、终端与文件工具（真机全过，`PRECONDITIONS_OK` 无 VxKex）**：
@@ -28,13 +28,16 @@
 - GUI 日志 `Windows Bash selected bundled=false source=system` 是上游在系统 Git Bash 可用时的优先策略，内置自带 shell 已由 `probe.cmd shell` 独立证明可用。
 - 产物未做代码签名。
 
-### 线上 `v0.1.0` 当前实际资产复核（pin `f36086c`，CI 构建发布，已通过）
+### 本版新增安装形态与 PowerShell 7.2.24 默认选项（2026-12-23 真机已验证）
 
-- CI run **`51061235206`**（commit `4f68165`）的 `series` 与 `app` job 均为 **`success`**；`v0.1.0` 上旧 pin 名称的资产已移除，当前**唯一** Windows 安装包资产是 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`。
-- 从 GitHub 下载这份线上资产实测：`151230650` 字节、sha256 `9e81320cc906e8973049ba79a510a9ad2ae94e468c8582935d3ca14a733ad621`，与 GitHub API 的 `size` 和 `digest`（`sha256:9e81320cc906e8973049ba79a510a9ad2ae94e468c8582935d3ca14a733ad621`）**完全一致**。
-- 将**这份下载回来的线上安装包本身**在裸 Win7（无 VxKex、零手工替换已装文件）安装复测：`installer_exit=0`（已装 exe sha256 `96b62389d711397c76440fe87491a44a37d39c0828ca2a79f46576d0ea426f30`），shell（`SHELL_OK`/`ALL_HELPER_TOOLS_OK`）、kit（`kit_smoke_exit=0`）、terminal（`TERM_OK`/`NATIVE_OK 6/12`）全部通过（报告 `win7-hostprobe-2026-12-22T13-03-01Z.md`）；默认参数 GUI 启动到 **`ui-ready at=+2680ms`**，主窗口 `title=[Kimi Code]` `vis=1` 最大化可见，`win7fixups` 7/7 加载、外部注入模块 0，官方主日志 732,806 → 732,806 字节零追加（完整证据：`reports/manual/win7-online-asset-f36086c-verification.md`）。
-- **当前挂在 `v0.1.0` 上的安装包、release 标题（带新上游版本号）与本段声明的已验证事实完全对应。**
-
+- **默认申请管理员权限、按机器安装**：安装器 `nsis.perMachine=true`（manifest `RequestExecutionLevel admin`，双击由 UAC 请求管理员权限），默认安装到 **`C:\Program Files\KimiCodeCommunity\`**（官方在 `C:\Program Files\Kimi Code\`，两者完全不同路径），向导内仍可自定义安装目录。
+- **默认勾选「同时安装 PowerShell 7.2.24 LTS」选项（可取消）**：安装向导在目录页后显示该选项页，复选框**默认勾选**（静默 `/S` 也默认安装）；内嵌官方原版 `PowerShell-7.2.24-win-x64.msi`（7.2 LTS 最后版本，sha256 `9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9` 与官方 `hashes.sha256` 一致），离线安装不需联网。若机器已有任意版本 `pwsh.exe`（`$PROGRAMFILES64\PowerShell\7\pwsh.exe`），自动跳过安装、不降级不覆盖。
+- **不碰系统 PowerShell 2.0**：传参 `PWRSHPLUGIN_VERSION=4.0.0.0` 绕过仅针对 WinRM 插件的官方 MSI `LaunchCondition`（`ENABLE_PSREMOTING` 默认不开、不启用 WinRM 远程），实测安装后 `pwsh.exe` 为 `7.2.24` 正常运行，而系统 `powershell.exe` **仍是 `2.0`**（`SYSTEM_POWERSHELL_VERSION=2.0`）。
+- **卸载社区版不卸载 PowerShell 7**（用户明确要求）：卸载器只移除社区应用自己的文件/注册表/快捷方式；PowerShell 7 由它自己在 Windows「程序和功能」里的独立卸载项管理。真机实测卸载后 `COMM_AFTER_UNINSTALL=ABSENT` 而 `PW72_AFTER_UNINSTALL=PRESENT`（`7.2.24`）。
+- **顺带修复上游卸载卡 185 秒的问题（补丁 `10-win7/0003`）**：上游卸载时运行电源设置恢复进程，其锁脚本用了 PS 5.0 的 `[Threading.Mutex]::new()` 和 .NET 4 的 `Mutex.Dispose()`，在 Win7 PowerShell 2.0 上失败并每次等 185 秒超时。补丁改为 `New-Object` + `.Close()` 并按 `app.getName()` 隔离电源状态目录（避免与官方共用锁和状态文件），修复后实测卸载在约 **2 秒**内完成（原需 185 秒）。
+- **真机本轮全部结果**（安装包 sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）：默认安装到 `C:\Program Files\KimiCodeCommunity`、PowerShell `7.2.24` 就位、系统 `2.0` 未变；shell `SHELL_OK`/`ALL_HELPER_TOOLS_OK`、kit-smoke、`TERM_OK`/`NATIVE_OK 3/8` 全过（`win7-hostprobe-2026-12-22T16-14-20Z.md`）；`os.hostname()` 与文件往返通过；GUI 默认启动到 **`ui-ready at=+3255ms`**、主窗口 `Kimi Code` 可见最大化、官方主日志 0 字节变化。完整记录见 `win7-installer-ps72-permachine-verification.md`。
+- **体积与边界说明**：因内嵌约 105.9 MB 的 PowerShell MSI，安装包大小为 **253,368,228 字节**（约 241.6 MiB）。在仅 WMF 2.0 的 Win7 上，`pwsh` 内的 `Get-CimInstance` 实测仍不可用（且 PS7 已移除 `Get-WmiObject`），故主进程后台进程状态查询保留系统 `powershell.exe` 的 `Get-WmiObject` 兼容回退；用户交互终端默认使用 PowerShell 7.2。
+- **升级提示**：若之前装过按用户（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）的旧社区版，请先卸载该旧按用户版本，避免与新的按机器安装目录并存。
 ## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 
 ## 历史记录（pin `1.8.0-canary.20261221034113-9d2c7ea` 的干净包与线上资产复核，2026-12-22 19:4x–20:07）：干净安装包在裸 Windows 7 SP1 x64 上端到端跑通（无 VxKex、零手工替换）

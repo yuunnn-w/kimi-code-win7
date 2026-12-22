@@ -4,16 +4,49 @@
 // Network: honours http(s)_proxy, which is how this repo is built behind a proxy.
 import { spawnSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
 import path from 'node:path';
 import { readdir } from 'node:fs/promises';
 import { exists, fail, log, readJson, sha256File } from '../lib/fsx.mjs';
 import { zipExtract } from '../lib/zip.mjs';
 import { CONFIG, VENDOR_DIR } from '../lib/paths.mjs';
 
-function download(url, target) {
-  const r = spawnSync('curl', ['-fsSL', '--retry', '3', '--create-dirs', '-o', target, url], { stdio: 'inherit' });
-  if (r.error) fail(`curl is required to fetch vendor artifacts: ${r.error.message}`);
-  if (r.status !== 0) fail(`download failed: ${url}`);
+function curlDownload(url, target, proxy) {
+  const args = ["-fsSL", "--retry", "3", "--connect-timeout", "30", "-o", target];
+  if (proxy) args.push("--proxy", proxy);
+  args.push(url);
+  return spawnSync("curl", args, { stdio: "inherit" }).status === 0;
+}
+
+async function download(url, target) {
+  await mkdir(path.dirname(target), { recursive: true });
+  const tmp = target + ".part";
+  const proxy = process.env.https_proxy || process.env.HTTPS_PROXY || process.env.http_proxy || process.env.HTTP_PROXY || null;
+  if (proxy) {
+    if (curlDownload(url, tmp, proxy)) {
+      renameSync(tmp, target);
+      return;
+    }
+    log(`curl via proxy failed, retrying with Node fetch for ${url}`);
+  }
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(900_000) });
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      const { Readable } = await import("node:stream");
+      const { pipeline } = await import("node:stream/promises");
+      const { createWriteStream } = await import("node:fs");
+      await pipeline(Readable.fromWeb(response.body), createWriteStream(tmp));
+      renameSync(tmp, target);
+      return;
+    } catch (error) {
+      log(`download attempt ${attempt}/3 failed for ${url}: ${error.message}`);
+      if (attempt === 3) {
+        if (curlDownload(url, tmp, proxy)) { renameSync(tmp, target); return; }
+        fail(`download failed after 3 attempts: ${url}: ${error.message}`);
+      }
+    }
+  }
 }
 
 function unpackSevenZip(archive, into) {
@@ -64,7 +97,7 @@ export async function run(argv) {
     }
     if (!(await exists(archive))) {
       log(`fetch ${artifact.name}: ${artifact.url}`);
-      download(artifact.url, archive);
+      await download(artifact.url, archive);
     }
     const sha = await sha256File(archive);
     if (artifact.sha256 && artifact.sha256 !== sha) {

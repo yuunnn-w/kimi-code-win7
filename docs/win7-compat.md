@@ -386,6 +386,14 @@ VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它
 - 为什么不用 `Write-Output`：PS 2.0 真机实测 `Write-Output` 会把长 JSON 按控制台宽度折行插入 `\r\n`（实测在 `"StartedA\r\nt"` 处断开导致 JSON 解析报错）并带 BOM；
   `[Console]::Out.Write` 绕开格式化器，真机实测输出首字节 `[`（无 BOM）、内部 0 个 CR，91 个进程全部字段合法且 `StartedAt` 为安全整数，可直接交给上游 `parseWindowsProcesses`。
 
+## PowerShell 7.2.24 随包默认选项与卸载锁 PS 2.0 修复（2026-12-23 真机验证）
+
+- **安装器形态**：补丁 `20-build/0009` 将 `nsis.perMachine` 设为 `true`，manifest 为 `RequestExecutionLevel admin`（UAC 管理员授权），默认路径 `C:\Program Files\KimiCodeCommunity`；向导通过 `customPageAfterChangeDir` 增加一个**默认勾选**的 PowerShell 7.2.24 LTS 安装选项，离线嵌入官方原版 MSI（经 `vendor/manifest.json` 锁 sha256 并在 `config/build.json` 配方中先 `vendor fetch`）。
+- **MSI 前置条件绕过机制（不改 MSI 字节）**：官方 PowerShell 7.2.24 MSI 的 `LaunchCondition` 为 `Installed OR PWRSHPLUGIN_VERSION`（查 WinRM 插件 `pwrshplugin.dll`，仅用于远程处理），而安装序列中的 `EnablePSRemoting` 默认因 `ENABLE_PSREMOTING` 未设为开而不执行。安装器给 `msiexec` 传 `PWRSHPLUGIN_VERSION=4.0.0.0` 满足该属性检查，`/qn /norestart USE_MU=0 ENABLE_MU=0` 静默安装。真机 WMF 2.0 Win7 实测 `msiexec` 退出码 0，系统 `powershell.exe` 仍为 2.0。
+- **卸载边界**：卸载器不包含任何 PowerShell 卸载代码；PowerShell 7 保留其官方 MSI 安装和 Windows 自己的卸载项（用户明确要求）。且若已存在 `$PROGRAMFILES64\PowerShell\7\pwsh.exe`，安装器跳过 MSI 不降级覆盖。构建机 `install-check` 传 `/KIMI_NO_PS72` 隔离测试，不污染构建机系统目录。
+- **补丁 `10-win7/0003`（卸载电源锁 PS 2.0 修复与目录隔离）**：上游 `windows-lid-state.ts` 的 `withWindowsLidLock` spawn `powershell.exe` 拿命名互斥体，脚本用了 PS 5.0 的 `[Threading.Mutex]::new()` 与 .NET 4 的 `Mutex.Dispose()`。Win7 PowerShell 2.0 下两句均报 `MethodNotFound`，导致卸载前电源恢复每次卡 **185 秒**锁超时（实测日志 `[uninstall] failed to restore lid-close power settings: Power settings lock timed out`）。补丁改用 `New-Object System.Threading.Mutex` 与 `.Close()`（真机 PS 2.0 实测秒完成 exit 0），并将 `statePath()` 目录名由写死的 `Kimi Code` 改为 `app.getName()`（官方 `app.getName()` 为 `Kimi Code` 不变；社区为 `KimiCodeCommunity`，互斥锁 hash 随之不同）。真机修复后卸载约 2 秒完成。
+- **实测边界**：在只有 WMF 2.0 的机器上，PowerShell 7.2 的 `Get-CimInstance` 仍报 `Microsoft.Management.Infrastructure.CimException`（`FAILED`），且 PS7 移除了 `Get-WmiObject`。因此 `processes.ts` 后台进程枚举继续使用 `10-win7/0002` 的系统 `powershell.exe` `Get-WmiObject` 回退，而不是改用 `pwsh.exe`。
+- 完整证据：`reports/manual/win7-installer-ps72-permachine-verification.md` 与 `reports/manual/win7-hostprobe-2026-12-22T16-14-20Z.md`。
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 
 ## 其它真实风险（清单见 `config/win7-surface.json`）

@@ -1,7 +1,7 @@
 From 6481efeae5c9cc1b614401e40cd4bb6a0455e615 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 02:33:39 +0800
-Subject: [PATCH 11/14] 20-build/0006: drop the commercial update feed from
+Subject: [PATCH 11/16] 20-build/0006: drop the commercial update feed from
  community builds
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

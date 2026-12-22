@@ -1,7 +1,7 @@
 From 79e07820b9ef36afc7be7d51d86b2958d9f8af9d Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:26:11 +0800
-Subject: [PATCH 04/14] 20-build/0001: shape the Windows installer for the
+Subject: [PATCH 04/16] 20-build/0001: shape the Windows installer for the
  bundled compat kit
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8

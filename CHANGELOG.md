@@ -10,6 +10,18 @@
 产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（NSIS，x64，
 安装后不需要任何系统级前置条件）。
 
+### 安装包形态与 PowerShell 7.2 LTS 选项更新（2026-12-23）
+
+- **默认申请管理员权限按机器安装**（补丁 `20-build/0009`）：`nsis.perMachine=true`，安装器 manifest 请求 UAC 管理员权限（`RequestExecutionLevel admin`），默认安装到 `C:\Program Files\KimiCodeCommunity`（与官方 `C:\Program Files\Kimi Code` 不同目录），向导允许更改安装路径。升级提示：旧版若按「仅为我安装（per-user，`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）」安装，请先卸载旧版本再装本版。
+- **新增安装选项「同时安装 PowerShell 7.2.24 LTS」，默认勾选、可取消**：PowerShell 7.2 LTS 的最后版本为 `7.2.24`，其官方原版 `PowerShell-7.2.24-win-x64.msi`（`105,902,080` 字节，sha256 `9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9`，与官方 `hashes.sha256` 核对一致）经 `vendor/manifest.json` pin 并在构建配方中下载校验，离线内嵌进 NSIS 安装器（安装包因此增大约 104 MB 至 `253,368,228` 字节，约 241.6 MiB）。用户取消勾选则不安装；机器上已存在任意版本 `pwsh.exe` 时自动跳过、不降级覆盖。
+- **不动系统自带 PowerShell 2.0**：不安装 WMF 4.0/5.1、不修改 `C:\Windows\System32`。原版 PowerShell 7 MSI 的 `LaunchCondition` 要求 `PWRSHPLUGIN_VERSION`（仅为 WinRM 远程处理插件前提，而 `EnablePSRemoting` 默认不开）；安装器通过给原版 MSI 传 `PWRSHPLUGIN_VERSION=4.0.0.0` 绕过该属性检查（不修改 MSI 文件本身），并以 `/qn /norestart USE_MU=0 ENABLE_MU=0` 静默安装到 `C:\Program Files\PowerShell\7`。真机验证：安装后 `pwsh.exe` 版本为 `7.2.24`，系统 `powershell.exe` 仍为 `2.0`。
+- **卸载社区版绝不卸载 PowerShell**：PowerShell 7 由 Windows「程序和功能」里的独立 MSI 卸载项管理。真机实测卸载社区版后社区主程序约 2 秒内删除，PowerShell `7.2.24` 完整保留。
+- **真机抓出并修复上游卸载卡 185 秒缺陷（补丁 `10-win7/0003`）**：上游卸载器 `ExecWait` 调 `--restore-lid-sleep-on-uninstall` 恢复电源设置，而 `windows-lid-state.ts` 的互斥锁脚本使用 PowerShell 5.0 的 `[Threading.Mutex]::new()` 与 .NET 4 才公开的 `Mutex.Dispose()`，在 Win7 PowerShell 2.0 上失败，每次卸载卡在锁等待直到 **185 秒**超时才报错继续。改为通用的 `New-Object System.Threading.Mutex` 和 `.Close()`（真机 PS 2.0 实测秒回 `ready`、exit 0），并把电源状态文件目录从写死的 `%LOCALAPPDATA%\Kimi Code` 改为 `app.getName()`（官方 `app.getName()` 为 `Kimi Code` 不变，社区自动隔离到 `KimiCodeCommunity`，互斥锁名也随之分开）。修复后实测卸载约 **2 秒**完成。
+- **如实边界**：实测发现这台仅 WMF 2.0 的 Win7 上 `pwsh.exe`（7.2.24）虽可正常运行现代语法与 `ConvertTo-Json`，但 `Get-CimInstance` 仍抛 `CimException`（`FAILED`），且 `Get-WmiObject` 在 PowerShell 7 中已移除。因此交互式 GUI 终端默认使用 `pwsh.exe`（上游 `resolveDefaultShell` 首选 `C:\Program Files\PowerShell\7\pwsh.exe`），而主进程后台终端进程状态查询（`10-win7/0002`）继续保留系统 `powershell.exe` 的 `Get-WmiObject` 兼容回退——保留该回退是必要且有实测依据的，不是多余代码。
+- **构建与测试隔离**：新增自定义参数 `/KIMI_NO_PS72`（不在 GUI 显示，供 `package install-check` 使用），使构建机/CI 在跑静默安装测试时不往本机 `Program Files` 写入一份真实的 PowerShell 7（实测构建机 `C:\Program Files\PowerShell\7` 保持未创建）；安装/卸载测试在非管理员进程下自动通过 `Start-Process -Verb RunAs` 提权。
+- **工具补强**：`tools/vendor/fetch.mjs` 下载器改为支持显式代理（`https_proxy` 等环境变量存在时 `curl --proxy`）+ Node `fetch` 重试，流式写入 `.part` 后原子改名，避免代理环境下直连 CDN 被重置或半截缓存文件。
+- **验证结果**：干净 `build dist` 一次 exit=0（`package-check` 668/668×2、`win7 depends` 254 二进制 0 failing、两条 `win7 graph` 0 unresolved、`runcheck` 5/5、`check-bundle` 5/5），`make check` 7/7，`node --test` 30/30。本地包（sha256 `8c3d07d68b15ed220c0c9a8dd17bc49ac994aea033002967e82145b2f5ba8102`）在 Win7 真机完成「无 PowerShell 7 全新环境默认安装 → shell/kit/terminal → GUI `ui-ready` → 卸载（保留 PS7）→ 已有 PS7 默认重装」全链路实测，详见 `reports/manual/win7-installer-ps72-permachine-verification.md`。
+
 ### 上游跟进与兼容补强（2026-12-22 晚：pin 移至最新 release `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`）
 
 - **跟随上游最新版本**：定时 `upstream-sync` 检测到上游新桌面 tag `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`，桌面 package version `1.7.2`，Electron 保持 `45.1.0`）。`make bump REF=… APPLY=1` 通过，13 条原补丁顺序 `git am --3way` 全部干净落地并重 roll（`patch-drift` 0 冲突）。

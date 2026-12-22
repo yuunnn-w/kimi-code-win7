@@ -19,6 +19,14 @@ Kimi Code Desktop 的**补丁项目**：把上游 [MoonshotAI/kimi-code](https:/
 
 当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`。
 
+安装形态与 PowerShell 7.2 选项（2026-12-23 起，已在 Win7 真机实测）：
+
+- **默认管理员权限安装到正确路径**：安装器默认按机器安装（`nsis.perMachine=true`），启动由 Windows UAC 请求管理员权限，默认安装到 **`C:\Program Files\KimiCodeCommunity`**（与官方 `C:\Program Files\Kimi Code` 完全分开），安装向导中也可自行更改安装目录。
+- **默认勾选同时安装 PowerShell 7.2.24 LTS（可取消）**：向导在安装目录页后显示一个**默认勾选**的复选选项，自动离线安装 PowerShell 7.2 LTS 的最后版本 `7.2.24`（官方原版 MSI 内嵌进安装包、sha256 与官方 `hashes.sha256` 核对一致，目标机无需联网下载）。PowerShell 7 装在独立目录 `C:\Program Files\PowerShell\7\pwsh.exe`，**完全不修改或替换系统自带的 PowerShell 2.0**；如果机器已装任何版本 `pwsh.exe`，自动跳过、不重复安装也不降级覆盖。因内嵌约 105.9 MB 的 MSI，安装包大小约为 253 MB。
+- **卸载社区版不卸载 PowerShell**：卸载器只移除社区应用本身；PowerShell 7 由它自己在 Windows「程序和功能」里的独立卸载项和卸载器管理（用户明确要求）。
+- **升级提示**：如果之前装过按用户安装的旧版（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`），请先卸载旧的按用户版本，再运行本安装包，避免两个安装目录并存。
+- **如实边界与额外修复**：交互终端在装了 PowerShell 7.2 后默认可使用 `pwsh.exe`；但在只有 WMF 2.0 的 Win7 上，`pwsh` 内的 `Get-CimInstance` 实测仍不可用（且 PS7 移除了 `Get-WmiObject`），因此后台进程查询保留 `powershell.exe` 兼容回退（`10-win7/0002`）。此外补丁 `10-win7/0003` 修复了上游卸载时电源设置锁脚本在 PowerShell 2.0 下失败导致每次卸载卡 **185 秒**的问题（修复后实测约 2 秒完成）。完整实测记录见 `reports/manual/win7-installer-ps72-permachine-verification.md`。
+
 ## 快速开始
 
 前置：Git、Node ≥ 22.13（工具零依赖）、构建应用需要 pnpm 10.33、编译兼容层需要 MinGW-w64 或 MSVC。

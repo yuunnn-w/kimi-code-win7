@@ -42,6 +42,15 @@
       "notes": "must be chosen by testing msys2-runtime releases on Win7, then pinned by re-running upstream's prepare-windows-bash with a floor override; see docs/win7-compat.md#bundled-shell"
     },
     {
+      "name": "powershell-7.2.24-x64-msi",
+      "purpose": "Bundled offline PowerShell 7.2 LTS (7.2.24, final 7.2 patch) MSI embedded into the community NSIS installer for the default-checked PowerShell 7.2 option",
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.2.24/PowerShell-7.2.24-win-x64.msi",
+      "into": "vendor/downloads",
+      "license": "MIT",
+      "sha256": "9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9",
+      "notes": "size 105,902,080 bytes; sha256 cross-checked against the official PowerShell v7.2.24 hashes.sha256 asset on 2026-12-22. The installer passes PWRSHPLUGIN_VERSION=4.0.0.0 to satisfy the MSI LaunchCondition guarding WinRM remoting support while leaving ENABLE_PSREMOTING unset (off); verified on a real WMF 2.0 Windows 7 SP1 box (msiexec exit 0, pwsh.exe 7.2.24 runs, system powershell.exe stays 2.0)."
+    },
+    {
       "name": "msys2-zlib",
       "purpose": "provides msys-z.dll, imported by the bundled POSIX runtime",
       "url": "https://mirror.msys2.org/msys/x86_64/zlib-1.4-1-x86_64.pkg.tar.zst",

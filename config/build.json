@@ -126,6 +126,18 @@
         ]
       },
       {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "vendor",
+          "fetch",
+          "--only",
+          "powershell-7.2.24-x64-msi"
+        ],
+        "note": "fetch and sha256-verify the bundled PowerShell 7.2.24 LTS MSI before electron-builder packs it into the NSIS installer"
+      },
+      {
         "cwd": "work",
         "cmd": [
           "pnpm",
@@ -271,6 +283,18 @@
           "kit",
           "build"
         ]
+      },
+      {
+        "cwd": ".",
+        "cmd": [
+          "node",
+          "tools/cli.mjs",
+          "vendor",
+          "fetch",
+          "--only",
+          "powershell-7.2.24-x64-msi"
+        ],
+        "note": "fetch and sha256-verify the bundled PowerShell 7.2.24 LTS MSI before electron-builder packs it into the NSIS installer"
       },
       {
         "cwd": ".",

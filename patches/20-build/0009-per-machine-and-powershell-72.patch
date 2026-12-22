@@ -1,0 +1,67 @@
+From 5c616229aea9f78593c5fa4b38ff76efa794ce2d Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 22:10:32 +0800
+Subject: [PATCH 15/16] 20-build/0009: per-machine install and bundled
+ PowerShell 7.2.24
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+Default NSIS to per-machine (perMachine=true) so the installer manifest requests
+UAC administrator elevation and installs to Program Files (still adjustable in
+the assisted wizard). Add an assisted custom page after the directory page with
+an option selected by default to install the bundled offline PowerShell 7.2.24
+LTS MSI (vendor-locked sha256, embedded via KIMI_PS72_MSI). The option is skipped
+when pwsh.exe is already installed, keeps system PowerShell 2.0 untouched, runs
+msiexec with WinRM remoting off, and tolerates MSI failures without aborting the
+app install. /KIMI_NO_PS72 skips PowerShell setup for build-host install-check.
+
+Upstream: not-required
+Topic: 20-build
+Risk: medium
+Anchors: apps/desktop/electron-builder.config.cjs#nsis, apps/desktop/build/installer.nsh#customInstall
+Verified: 2026-12-22 f36086c
+---
+ apps/desktop/build/installer.nsh         | 4 ++++
+ apps/desktop/electron-builder.config.cjs | 7 ++++++-
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/build/installer.nsh b/apps/desktop/build/installer.nsh
+index e5c1da45..8e73bf5d 100644
+--- a/apps/desktop/build/installer.nsh
++++ b/apps/desktop/build/installer.nsh
+@@ -1,6 +1,10 @@
++!include "${__FILEDIR__}\..\..\..\companion\nsis\powershell72.nsh"
+ !ifmacrodef installKimiProtocol
+   !macro customInstall
+     !insertmacro installKimiProtocol
++    !ifmacrodef installKimiPowerShell72
++      !insertmacro installKimiPowerShell72
++    !endif
+   !macroend
+ !endif
+ 
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 380f07d4..53bddcb0 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -31,6 +31,11 @@ if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_
+ // the copy's `version` against the pinned dependency, so this changes where the bytes come from and
+ // never which bytes end up in the installer.
+ const electronDist = process.env.KIMI_WIN7_ELECTRON_DIST ? path.resolve(process.env.KIMI_WIN7_ELECTRON_DIST) : null;
++const ps72MsiPath = path.resolve(__dirname, '..', '..', '..', 'vendor', 'downloads', 'PowerShell-7.2.24-win-x64.msi');
++if (win7) {
++  if (!fs.existsSync(ps72MsiPath)) throw new Error(`bundled PowerShell 7.2 MSI not found: ${ps72MsiPath} (run node tools/cli.mjs vendor fetch --only powershell-7.2.24-x64-msi)`);
++  process.env.KIMI_PS72_MSI = ps72MsiPath;
++}
+ 
+ // kimi-code-win7: a patch project's build is identified by a pair of versions, so the artifact name
+ // carries ours and upstream's. Without both env vars set (a plain upstream build) the name is
+@@ -347,7 +352,7 @@ module.exports = {
+     ...(idn ? { guid: idn.nsisGuid } : {}),
+     include: preview ? 'build/installer.nsh' : canary ? 'build/installer-canary.nsh' : 'build/installer-stable.nsh',
+     oneClick: false,
+-    perMachine: false,
++    perMachine: true,
+     allowToChangeInstallationDirectory: true,
+   },
+ 

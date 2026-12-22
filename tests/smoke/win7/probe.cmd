@@ -1,10 +1,11 @@
 @echo off
 REM kimi-code-win7 - Windows 7 host probe. Runs on the target machine (cmd.exe, no dependencies,
-REM no admin rights). Driven by `node tools/cli.mjs win7 hostprobe …`; every step prints one
+REM admin rights for default per-machine install; install UAC/admin). Driven by `node tools/cli.mjs win7 hostprobe …`; every step prints one
 REM section so the collected log can be read as evidence afterwards.
 setlocal
 set ROOT=%~dp0
-set INSTALLDIR=%LOCALAPPDATA%\Programs\KimiCodeCommunity
+set INSTALLDIR=%ProgramFiles%\KimiCodeCommunity
+if not "%KIMI_PROBE_INSTALLDIR%"=="" set INSTALLDIR=%KIMI_PROBE_INSTALLDIR%
 set COMMUNITY_HOME=%USERPROFILE%\.kimi-code-community
 set OFFICIAL_HOME=%USERPROFILE%\.kimi-code
 set OFFICIAL_USERDATA=%APPDATA%\kimi-code-app
@@ -38,13 +39,19 @@ reg query "HKCU\Software\Classes\kimi-code-community" >nul 2>nul && echo kimi-co
 goto end
 
 :install
-echo == [install] silent per-user install of the community build ==
+echo == [install] default silent per-machine install (admin UAC path, bundled PowerShell 7.2 option on) ==
 if not exist "%ROOT%installer.exe" (echo MISSING installer.exe & exit /b 2)
 start "" /wait "%ROOT%installer.exe" /S
 echo installer_exit=%ERRORLEVEL%
 if exist "%INSTALLDIR%\KimiCodeCommunity.exe" (echo OK exe: %INSTALLDIR%\KimiCodeCommunity.exe) else (echo MISSING exe under %INSTALLDIR%)
 echo -- compat kit next to the exe (win7fixups.dll is what afterPack stages) --
 if exist "%INSTALLDIR%\win7fixups.dll" (echo OK win7fixups.dll next to exe) else (echo MISSING win7fixups.dll next to exe)
+echo -- bundled PowerShell 7.2.24 LTS (default option) --
+if exist "%ProgramFiles%\PowerShell\7\pwsh.exe" (
+  "%ProgramFiles%\PowerShell\7\pwsh.exe" -NoLogo -NoProfile -Command "Write-Output ('PW72_VERSION=' + $PSVersionTable.PSVersion.ToString())"
+  echo ps72_probe_exit=%ERRORLEVEL%
+) else (echo PS72_NOT_INSTALLED)
+powershell -NoProfile -Command "Write-Output ('SYSTEM_POWERSHELL_VERSION=' + $PSVersionTable.PSVersion.ToString())"
 goto end
 
 :launch

@@ -24,6 +24,10 @@ never committed here; a built app contains both, and the reservation reaches onl
 
 Pinned upstream: `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`.
 
+Installer shape on Windows 7: the NSIS installer now defaults to **per-machine** installation with UAC administrator elevation (`C:\Program Files\KimiCodeCommunity`, separate from official `C:\Program Files\Kimi Code`). The assisted installer shows an option **selected by default** to also install **PowerShell 7.2.24 LTS** (the final 7.2 release, official MSI embedded offline and sha256-pinned, so no download is needed on the target machine). It installs side-by-side into `C:\Program Files\PowerShell\7` and leaves the system's built-in PowerShell 2.0 completely untouched; any existing `pwsh.exe` is never overwritten or downgraded. Uninstalling the community app does **not** uninstall PowerShell 7 (PowerShell keeps its own Windows "Programs and Features" uninstall entry). Upgrading from an earlier per-user install (`%LOCALAPPDATA%\Programs\KimiCodeCommunity`)? Uninstall that per-user copy first. (Bundling the 105.9 MB MSI brings the installer to ~253 MB.)
+
+Win7 boundary honestly noted: on a machine with only WMF/PowerShell 2.0, `pwsh` 7.2 runs modern syntax and `ConvertTo-Json` fine, but its `Get-CimInstance` still fails (and PowerShell 7 removed `Get-WmiObject`). Interactive GUI terminals use PowerShell 7.2 once installed (`pwsh.exe` is upstream's first choice), while background process-list inspection keeps our `powershell.exe` `Get-WmiObject` fallback. Patch `10-win7/0003` also fixes upstream's uninstall lid-sleep restore mutex script for PowerShell 2.0 (otherwise uninstall stalled for 185 s on lock timeout; now ~2 s).
+
 ## Quick start
 
 Requires: git, Node ≥ 22.13 (the tools have no dependencies); building the app needs pnpm 10.33;

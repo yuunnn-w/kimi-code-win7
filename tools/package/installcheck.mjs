@@ -28,7 +28,7 @@ export async function run(argv) {
   log(`installer: ${installer.replace(/\\/g, '/')} (${statSync(installer).size} bytes)`);
   // NSIS wants /D= last and unquoted; the directory we use has no spaces by construction.
   const started = Date.now();
-  const r = spawnSync(installer, ['/S', `/D=${target}`], { stdio: 'inherit', windowsHide: true });
+  const r = runNsis(installer, ['/S', '/KIMI_NO_PS72', `/D=${target}`]);
   if (r.error) fail(`could not run the installer: ${r.error.message}`);
   if (r.status !== 0) fail(`the installer exited with ${r.status} after ${((Date.now() - started) / 1000).toFixed(1)}s — a user would see this too`);
   log(`silent install finished in ${((Date.now() - started) / 1000).toFixed(1)}s`);
@@ -81,7 +81,7 @@ export async function run(argv) {
   // fails with EPERM while nothing is wrong with the install.
   const uninstaller = readdirSync(target).find((name) => /^Uninstall .*\.exe$/i.test(name));
   if (uninstaller) {
-    const u = spawnSync(path.join(target, uninstaller), ['/S'], { stdio: 'ignore', windowsHide: true });
+    const u = runNsis(path.join(target, uninstaller), ['/S'], 'ignore');
     log(`uninstalled via ${uninstaller}: exit ${u.status ?? 'unknown'}`);
   } else {
     log('note: no uninstaller found in the installed tree');
@@ -97,6 +97,23 @@ export async function run(argv) {
   else log(`--keep: left ${work.replace(/\\/g, '/')} in place`);
   log('install-check: the shipped installer produces the application we assert about');
   return { ok: true, target };
+}
+
+// per-machine installs carry requireAdministrator in the NSIS manifest; /KIMI_NO_PS72 keeps this
+// build-host check from installing a real PowerShell 7 into C:\Program Files on the host.
+function isElevated() {
+  return spawnSync('net', ['session'], { stdio: 'ignore', windowsHide: true }).status === 0;
+}
+
+function runNsis(exe, args, stdio = 'inherit') {
+  if (isElevated() || process.platform !== 'win32') {
+    return spawnSync(exe, args, { stdio, windowsHide: true });
+  }
+  const script = "$p = Start-Process -FilePath '" + exe.replace(/'/g, "''") + "' -ArgumentList @(" + args.map((a) => "'" + a.replace(/'/g, "''") + "'").join(',') + ") -Verb RunAs -Wait -PassThru; Write-Output $p.ExitCode";
+  const r = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 600000, windowsHide: true });
+  const lines = String(r.stdout ?? '').trim().split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const code = Number(lines.at(-1));
+  return { status: r.status === 0 && Number.isInteger(code) ? code : (r.status ?? 1), error: r.error, stderr: r.stderr };
 }
 
 const sleep = (ms) => { const end = Date.now() + ms; while (Date.now() < end) {} };

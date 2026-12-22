@@ -1,0 +1,51 @@
+From b7f3342e7f0a2fbeec14c796ac824176d9f59b60 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Tue, 22 Dec 2026 23:55:29 +0800
+Subject: [PATCH 16/16] 10-win7/0003: make the power-settings mutex lock work
+ on PowerShell 2.0
+
+From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+
+withWindowsLidLock spawns PowerShell to hold a named mutex. On Windows 7's
+PowerShell 2.0 (.NET 2.0) two constructs fail: [Threading.Mutex]::new() (PS 5.0
+syntax) and Mutex.Dispose() (not public until .NET 4). Uninstall therefore waited
+185s for the lock timeout every time. Use New-Object System.Threading.Mutex and
+Close(), and derive the state directory from app.getName() so the community build
+no longer shares %LOCALAPPDATA%\Kimi Code power state with the official app
+(upstream app.getName() is Kimi Code, so upstream behaviour is unchanged).
+
+Upstream: not-required
+
+Topic: 10-win7
+
+Risk: low
+
+Anchors: apps/desktop/src/main/system/windows-lid-state.ts#withWindowsLidLock, apps/desktop/src/main/system/windows-lid-state.ts#statePath
+
+Verified: 2026-12-22 f36086c
+---
+ apps/desktop/src/main/system/windows-lid-state.ts | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/apps/desktop/src/main/system/windows-lid-state.ts b/apps/desktop/src/main/system/windows-lid-state.ts
+index 0efe7a95..29941a3f 100644
+--- a/apps/desktop/src/main/system/windows-lid-state.ts
++++ b/apps/desktop/src/main/system/windows-lid-state.ts
+@@ -10,7 +10,7 @@ type State = { version: 1; plans: Record<string, Plan>; released: string[] };
+ 
+ function statePath(): string {
+   if (!process.env['LOCALAPPDATA']) throw new Error('LOCALAPPDATA is unavailable');
+-  return join(process.env['LOCALAPPDATA'], 'Kimi Code', 'power-management', 'lid.json');
++  return join(process.env['LOCALAPPDATA'], app.getName() || 'Kimi Code', 'power-management', 'lid.json');
+ }
+ 
+ function ownerId(): string {
+@@ -96,7 +96,7 @@ export class WindowsLidState {
+ 
+ export async function withWindowsLidLock<T>(operation: () => Promise<T>, key = statePath()): Promise<T> {
+   const hash = createHash('sha256').update(key.toLowerCase()).digest('hex');
+-  const script = `$ErrorActionPreference='Stop'; $m=[Threading.Mutex]::new($false,'Global\\KimiCodeLid-${hash}'); $held=$false; try { try { $held=$m.WaitOne(180000) } catch [Threading.AbandonedMutexException] { $held=$true }; if (!$held) { exit 2 }; [Console]::Out.WriteLine('ready'); [Console]::Out.Flush(); [Console]::In.ReadLine() | Out-Null } finally { if ($held) { $m.ReleaseMutex() }; $m.Dispose() }`;
++  const script = `$ErrorActionPreference='Stop'; $m=New-Object System.Threading.Mutex($false,'Local\\KimiCodeLid-${hash}'); $held=$false; try { try { $held=$m.WaitOne(180000) } catch [Threading.AbandonedMutexException] { $held=$true }; if (!$held) { exit 2 }; [Console]::Out.WriteLine('ready'); [Console]::Out.Flush(); [Console]::In.ReadLine() | Out-Null } finally { if ($held) { $m.ReleaseMutex() }; $m.Close() }`;
+   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+   let closed = false;
+   let stderr = '';

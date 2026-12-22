@@ -551,3 +551,26 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 
 当前状态：判据 (2) 的 shell 部分成立；(3) 回到「需要重新安装后按产品路径取证」；ADR-0008 里由我误推的
 「运行时层 exit 3」一节也已作废（保留原观测数据与这条撤回，不删除历史）。
+
+
+### 重新确认（这次前提成立）：产品路径本身就是 0x80000003，不是 exit 3
+
+顺序很重要，先把前提钉住：`probe.cmd pre` → **PRECONDITIONS_OK**（已安装的 exe 与内置 bash 都在），
+并且 `[gui]` 步骤也在同一前提下跑过。然后前台直接启动：
+
+```
+KimiCodeCommunity.exe --enable-logging     →  foreground_exit = -2147483645 = 0x80000003
+25 秒后没有任何进程；没有 chrome_debug.log；没有 %APPDATA%\KimiCodeCommunity
+```
+
+⇒ 判据 (3) 的失败模式在产品路径上被复现：**启动后极早停在一个 `int3`（STATUS_BREAKPOINT），在任何日志之前**；
+那个地址与上游原始 `electron.exe` 同偏移逐字节相同（ADR-0008 的观测仍然有效）。
+
+同时保留上一条撤回：之前那批 **exit 3** 读数确实是「可执行文件不存在」时 cmd 的返回码，属于无效读数；
+本轮的错误在于我自己写的 `:pre` 守卫把 `%INSTALLDIR%` 写成了字面量 `\INSTALLDIR`（我脚本里漏了 `%`），
+于是它在应用明明存在时报了 `PRECONDITION_FAILED`。守卫本身也有 bug——修好之后才得到上面的有效结果。
+教训：**给前提加检查时，也要检查那个检查**（它对无效路径同样会给出可信的假失败）。
+
+尚未解决：那次运行期查找究竟是什么、以及为什么应用目录里的替身模块不被采用。
+这一轮 WER `LocalDumps` 没有为这次停止生成 dump（`dumps` 为空），所以下一步是先把 dump 取到
+（`DumpType=2` 完整转储，或确认 LocalDumps 的键名与生效条件），再决定修复路径。

@@ -92,3 +92,26 @@ KimiCodeCommunity.exe <该目录>   →   mini_exit=3，proved.txt 不存在
 1. **隔离「Electron 本身」与「我们的应用」**：同一台真机上，用带 `default_app.asar` 的那份产物直接跑 `electron.exe`（不带我们的 `app.asar` 入口）。如果它也 exit 3 ⇒ 问题在 Electron/运行时；如果它能起 ⇒ 问题在我们这条链（入口解析、`--user-data-dir`、单实例锁、companion 注入等）。
 2. **拿到 exit 3 的来源**：GUI 子系统进程的 stderr 即使重定向也可能不落盘；用 `--enable-logging=stderr` 并把整个进程放在 `cmd /c` 下运行、同时检查 `%APPDATA%\KimiCodeCommunity\logs`，或启用进程级 CETSPA… 更实际的做法是用调试器附加（需要 Win7 上的 cdb/windbg，当前没有）。
 3. 有了 (1) 的结果才决定走哪条修复路径；否则任何补丁都是在猜。
+
+
+## 重新确认（这次前提成立）：产品路径本身就是 0x80000003，不是 exit 3
+
+顺序很重要，先把前提钉住：`probe.cmd pre` → **PRECONDITIONS_OK**（已安装的 exe 与内置 bash 都在），
+并且 `[gui]` 步骤也在同一前提下跑过。然后前台直接启动：
+
+```
+KimiCodeCommunity.exe --enable-logging     →  foreground_exit = -2147483645 = 0x80000003
+25 秒后没有任何进程；没有 chrome_debug.log；没有 %APPDATA%\KimiCodeCommunity
+```
+
+⇒ 判据 (3) 的失败模式在产品路径上被复现：**启动后极早停在一个 `int3`（STATUS_BREAKPOINT），在任何日志之前**；
+那个地址与上游原始 `electron.exe` 同偏移逐字节相同（ADR-0008 的观测仍然有效）。
+
+同时保留上一条撤回：之前那批 **exit 3** 读数确实是「可执行文件不存在」时 cmd 的返回码，属于无效读数；
+本轮的错误在于我自己写的 `:pre` 守卫把 `%INSTALLDIR%` 写成了字面量 `\INSTALLDIR`（我脚本里漏了 `%`），
+于是它在应用明明存在时报了 `PRECONDITION_FAILED`。守卫本身也有 bug——修好之后才得到上面的有效结果。
+教训：**给前提加检查时，也要检查那个检查**（它对无效路径同样会给出可信的假失败）。
+
+尚未解决：那次运行期查找究竟是什么、以及为什么应用目录里的替身模块不被采用。
+这一轮 WER `LocalDumps` 没有为这次停止生成 dump（`dumps` 为空），所以下一步是先把 dump 取到
+（`DumpType=2` 完整转储，或确认 LocalDumps 的键名与生效条件），再决定修复路径。

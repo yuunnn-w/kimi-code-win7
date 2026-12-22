@@ -201,8 +201,8 @@ goto end
 
 :pre
 echo == [pre] preconditions: the installed app must exist, or every later number is meaningless ==
-if not exist "\INSTALLDIR\\KimiCodeCommunity.exe" (echo PRECONDITION_FAILED: no installed exe at %INSTALLDIR%& exit /b 90)
-if not exist "\INSTALLDIR\resources\windows-bash\usr\bin\bash.exe" (echo PRECONDITION_FAILED: no bundled bash& exit /b 90)
+if not exist "%INSTALLDIR%\KimiCodeCommunity.exe" (echo PRECONDITION_FAILED: no installed exe at %INSTALLDIR%& exit /b 90)
+if not exist "%INSTALLDIR%\resources\windows-bash\usr\bin\bash.exe" (echo PRECONDITION_FAILED: no bundled bash& exit /b 90)
 echo PRECONDITIONS_OK
 exit /b 0
 :usage

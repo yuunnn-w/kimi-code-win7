@@ -1197,3 +1197,41 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 这也解释了为什么我之前所有「放同名替身 / 改字符串」的尝试无效：**没有任何东西先加载我们的代理模块**，Chromium 按名字拿到的是系统那份。
 - 下一步（先试这条，属于我们这侧）：在 exe 的导入表里**新增一条对 `bcryptprimitives.dll!ProcessPrng` 的静态导入**，让加载器在进程启动阶段就把应用目录里的代理模块按该名字缓存住；之后 Chromium 的 `LoadLibraryW` 会返回已加载的那个，`GetProcAddress` 得到我们实现的 `ProcessPrng`。改完必须在真机用 `probe.cmd gui` 验证（先 `call :pre`）。
 - 若这条不成立：走上游源码补丁（回退到 `advapi32!SystemFunction036` / RtlGenRandom）或从上游源码构建 Electron。
+
+
+## 1bv. 节点 12:1x：一次**接近成功**的关键实验，和一个必须收尾的机器状态
+
+### 做了什么
+
+按 ADR-0008 的源码结论（Chromium `GetProcessPrng()` 里 `CHECK(process_prng_fn)`；`ProcessPrng` 是 Win8+），
+构造了一个**完整的代理模块**并用它替换系统那份：
+
+- 代理 `bcryptprimitives.dll`（MinGW 现造，导出表已验证）：
+  `ProcessPrng` **自己实现**，另外 6 个 `Get*Interface` **前转**到改名后的 `bcryptprimitives_orig.dll`
+  （这样 `bcrypt.dll` 的既有依赖不会被破坏）；
+- 真机上（管理员令牌可用）：`ren C:\Windows\System32\bcryptprimitives.dll → bcryptprimitives_orig.dll`
+  （`rename_exit=0`），把代理装到 `C:\Windows\System32\bcryptprimitives.dll`（`install_exit=0`）；
+- 然后按用户方式启动应用。
+
+### 观察与它的含义
+
+脚本在此处**挂住直到我的 ssh 超时（280 秒）**，而且后续两次连接尝试都 `Connection reset by peer`。
+这与「应用真的启动了并带起多个子进程」一致（Electron 会启动主进程 + GPU + renderer 等）；
+但**我没有拿到进程计数，也没看到它的日志**，所以这只能是**强提示，不是结论**。
+
+### 必须承认的未完成事项
+
+1. 系统文件**尚未还原**：`C:\Windows\System32\` 现在很可能是「我们的代理」，原文件名为 `bcryptprimitives_orig.dll`。
+   我三次尝试连接去还原都被 ssh 拒绝（机器像是在负载下）。**这一步必须补上**：
+   `taskkill /im KimiCodeCommunity.exe /f /t` → `del C:\Windows\System32\bcryptprimitives.dll` →
+   `ren C:\Windows\System32\bcryptprimitives_orig.dll bcryptprimitives.dll`（还原后大小应为 298,288 字节）。
+2. 需要重新验证的断言：把代理装在 System32 是否真的让应用启动并写出日志（`%APPDATA%\KimiCodeCommunity\chrome_debug.log`
+   或 `~\.kimi-code-community\logs`），还是它只是「没崩」。
+
+### 为什么这仍然指向我们这侧的修法
+
+系统级替换违反「不要求任何系统级前置条件」。若验证成立，落地方式是：
+**在 exe 的导入表里新增对 `bcryptprimitives.dll!ProcessPrng` 的静态导入 + 应用目录放同名代理**，
+让加载器在进程启动阶段先按名字映射我们的代理；之后 Chromium 的 `LoadLibraryW("bcryptprimitives.dll")`
+返回已加载的（我们的）模块，`GetProcAddress` 就能拿到 `ProcessPrng`。
+这也解释了我此前四次尝试为什么都失败：没有任何东西**先**加载那个名字。

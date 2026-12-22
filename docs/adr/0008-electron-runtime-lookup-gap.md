@@ -153,3 +153,29 @@ KimiCodeCommunity.exe --enable-logging     →  foreground_exit = -2147483645 = 
 
 在此之前，ADR-0008 的两条候选路径都**不能选**：一条候选解释（`ProcessPrng` 查找）已被上一节的三处名字 redirect 实验否定，
 而这条路径连 dump 都不产生。事实边界写清楚，避免下次又从已被排除的方向重新开始。
+
+
+## 把范围再收紧一步：断点所在函数里**只有** `ProcessPrng` 这一个字符串引用
+
+用我们自己的 PE 读取器扫描断点前 4 KB 内所有 `lea reg,[rip+disp32]` 指向的字符串（ANSI 与 UTF-16 都解），
+按距离排序：
+
+```
+  -32   "ProcessPrng"                      ← 紧挨着断点，就是那次 GetProcAddress 的参数
+-3186   "Blink.HTMLParsing.*" 等（另一个函数，与断点无关）
+```
+
+也就是说：这个函数里被引用的名字只有 `ProcessPrng`，而我三处 redirect（1 个 UTF-16 + 2 个 ANSI 的
+`bcryptprimitives.dll`）都不改变行为。两者合起来的含义：**那次调用拿到的模块句柄不是通过我改的那些字符串得到的**
+（最可能是模块已被别的路径加载，`LoadLibrary`/`GetModuleHandle` 按名字返回已加载模块；Win7 的 System32 里确实有这个 DLL）。
+⇒ 应用目录放同名替身、改字符串名字，都不足以影响它 —— 这与实验观察一致。
+
+到这里能确定的边界是：
+
+- 断点：`KimiCodeCommunity.exe+0x2e795`（与上游 `electron.exe` 同偏移同字节），异常 `0x80000003`；
+- 触发条件：拿 `ProcessPrng` 的那次查找返回 0；
+- 已被排除的“我们的修法”：app-dir 同名替身（前转/自实现）、改模块名字符串（三处全改）；
+- 仍缺的证据：调用现场（句柄从哪来、用什么标志）——只能靠调试器或从上游源码读该函数。
+
+下一步（明确）：在测试机上用 `cdb.exe`（Debugging Tools for Windows）复现一次，读异常记录与调用栈；
+或者从上游源码构建 Electron 定位该函数。两条都不做时，判据 (3) 保持未成立、ADR-0008 不选路径。

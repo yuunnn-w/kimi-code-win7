@@ -482,3 +482,8 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 - 之前两次「Access is denied」（copy/del `C:\Windows\System32\bcryptprimitives.dll`）更合理的解释是**文件正被使用**：我为对照启动过 `--version` 的那次调用挂住并留下了进程。现在已 `taskkill` 掉残留进程，并确认系统文件完好（298,288 字节，无 `.orig` 遗留，实验文件已删）。
 - 因此「判据 (3) 需要管理员」这一条**撤回**。真正妨碍取证的是别的：对**正在发布的产物**，`ELECTRON_RUN_AS_NODE=1` 下 `-e`/`-p`/脚本文件都不执行任何东西（exit 3、没有任何副作用；只有 `-p 1` 返回 0），所以基于 node 模式的终端/插件探针在 Win7 上**根本不构成证据**——已把这两条探针在 `config/win7-run-probes.json` 与 `docs/win7-compat.md` 里明确标注为「只在构建主机成立」。
 - 剩下的真实前置条件也更正为：需要**桌面会话里的正常启动路径**（应用本身），以及若要做系统级替身对照，需要处理「目标 DLL 已被加载」的问题（不是权限问题）。
+
+### 权限问题的结论（用户质疑后查实）：管理员可用，取证已解锁
+- `reg add HKLM\...\Windows Error Reporting\LocalDumps\KimiCodeCommunity.exe`（DumpFolder / DumpType=1 / DumpCount=3）三次都返回 `The operation completed successfully.` ⇒ **不需要额外权限**，我之前那句「需要管理员」是错的，已在仓库里撤回（commit 8b26d38）。
+- 打开 LocalDumps 后重跑那两条 node 模式探针：`terminal probe exit=3`、`native addon probe exit=3`，**没有生成 dump**（因为 exit 3 不是崩溃）。同一条探针在更早的机器状态下返回过 `0x80000003`：两种都不是终端能力的证据，而且结果随机器状态变化 ⇒ 更说明它们不能被当作结论。
+- 现在有效的取证路径已经打通：应用一旦在桌面会话里崩溃，dump 会落在真机 `D:\Code\kimi-code-win7\dumps`，由 `probe.cmd collect` 列出来。

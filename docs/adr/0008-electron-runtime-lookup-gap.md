@@ -179,3 +179,8 @@ KimiCodeCommunity.exe --enable-logging     →  foreground_exit = -2147483645 = 
 
 下一步（明确）：在测试机上用 `cdb.exe`（Debugging Tools for Windows）复现一次，读异常记录与调用栈；
 或者从上游源码构建 Electron 定位该函数。两条都不做时，判据 (3) 保持未成立、ADR-0008 不选路径。
+
+### 一个必须写下的推断边界：GUI 路径与 node 路径的断点**并未证明是同一处**
+我拿到过地址（RVA 0x2e795）只来自 **node 模式**那次运行产生的 WER `AppCrash` 记录。产品路径（GUI 启动）只给回 `0x80000003` 这个状态码，**没有任何 WER 报告**，所以我并没有它的地址。
+由此：我三处 redirect `bcryptprimitives.dll` 的实验（都无效）不能用来否定「GUI 路径也卡在那次 `ProcessPrng` 查找」——它们否定的是另一回事。这个区分很重要，否则我会把一个无关的实验结果当成结论。
+正在做的取证：把**完整**的上游 Electron 45 分发（含 `resources/default_app.asar`）放到真机运行，拿它的退出码与 WER 记录。若它产生 `AppCrash` 记录，就有可比较的地址；若同样没有报告，则说明这条路径的停止被内部处理器接管，需要调试器（Win7 上可用的 cdb/旧版 procdump）才能进一步。

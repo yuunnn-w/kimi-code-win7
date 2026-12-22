@@ -25,6 +25,20 @@
   因此基于 node 模式的终端/插件探针**不能**作为 Win7 终端能力的证据。已在 `config/win7-run-probes.json`
   与 `docs/win7-compat.md` 把它们标为「仅构建主机有效」。
 
+## 更正（同日，真机有可交互桌面之后）：产品路径的失败方式不是那个 int3
+
+确认 `console azusa Active` 且 `explorer.exe` 正在运行的桌面会话里，前台直接启动**正在发布的产物**：
+
+```
+KimiCodeCommunity.exe --enable-logging --user-data-dir=…   → app_exit=3（立即）
+同上再加 --no-sandbox                                      → app_nosandbox_exit=3
+没有 chrome_debug.log、没有引擎主目录、没有 stdout/stderr、没有 WER dump
+```
+
+⇒ 产品路径是「**在日志初始化之前静默退出 3**」。上面那个 `0x80000003`（`ProcessPrng` 查找失败）只出现在
+`ELECTRON_RUN_AS_NODE` 的求值路径里。**两者不是同一次失败**：判据 (3) 要解释的是 exit 3。
+下面「还缺的证据」与「候选路径」按这条更正重新理解 —— 在没有 exit 3 的来源之前，不选修复路径。
+
 ## 还缺的证据
 
 按产品路径的 `[gui]` 取证（正常启动 + 独立 `--user-data-dir` + `--enable-logging` + WER LocalDumps）目前
@@ -46,3 +60,9 @@
 
 ### 实验纪律（自己踩到的）：一次 hostprobe 跑了一小时未结束 ⇒ 期间所有对照都被污染
 - 结论：涉及真机的对照实验必须串行、跑完确认无残留进程；ADR-0008 的「观测事实」选取的是不依赖宿主状态的证据（WER 报告、二进制字节比对、反汇编）。
+
+## 下一步的取证方式（写在 ADR 之外，避免它变成计划堆）
+
+1. **隔离「Electron 本身」与「我们的应用」**：同一台真机上，用带 `default_app.asar` 的那份产物直接跑 `electron.exe`（不带我们的 `app.asar` 入口）。如果它也 exit 3 ⇒ 问题在 Electron/运行时；如果它能起 ⇒ 问题在我们这条链（入口解析、`--user-data-dir`、单实例锁、companion 注入等）。
+2. **拿到 exit 3 的来源**：GUI 子系统进程的 stderr 即使重定向也可能不落盘；用 `--enable-logging=stderr` 并把整个进程放在 `cmd /c` 下运行、同时检查 `%APPDATA%\KimiCodeCommunity\logs`，或启用进程级 CETSPA… 更实际的做法是用调试器附加（需要 Win7 上的 cdb/windbg，当前没有）。
+3. 有了 (1) 的结果才决定走哪条修复路径；否则任何补丁都是在猜。

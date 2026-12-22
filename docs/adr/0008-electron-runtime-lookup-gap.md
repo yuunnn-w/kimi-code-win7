@@ -41,6 +41,12 @@ KimiCodeCommunity.exe --enable-logging --user-data-dir=…   → app_exit=3（�
 
 ## 再一条实测：发布产物连「两行代码的 Electron 应用」都跑不起来
 
+> **本节已作废（同日撤回）**：复查发现做这些实验时真机上**应用并不存在**（安装目录 `DIR_GONE`）。
+> `cmd` 找不到可执行路径时给出的正是 **ERRORLEVEL 3 + “The system cannot find the path specified.”**
+> 所以下面的 `app_exit=3`、`mini_exit=3`、`outer_exit=3` 都是「文件不存在」的读数，不是产品行为。
+> 完整撤回与保留下来的有效证据见 `reports/manual/win7-verdict.md`（「重要撤回」一节）；
+> 为防止这类误读，`probe.cmd` 现在每个能力步骤前先 `call :pre` 检查已安装产物，缺失就整轮以 90 退出。
+
 在真机（有桌面会话）上，用**已安装的发布产物**作为运行时，指向一个最小应用：
 
 ```

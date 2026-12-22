@@ -23,6 +23,7 @@ if /i "%~1"=="shell" goto shell
 if /i "%~1"=="terminal" goto terminal
 if /i "%~1"=="gui" goto gui
 if /i "%~1"=="cleanup" goto cleanup
+if /i "%~1"=="pre" goto pre
 goto usage
 
 :snapshot
@@ -47,6 +48,7 @@ dir /b "%INSTALLDIR%\*.dll" 2>nul | findstr /i "win7fixups api-ms bcryptprimitiv
 goto end
 
 :launch
+call :pre || exit /b 90
 echo == [launch] via Task Scheduler in the interactive session ==
 schtasks /delete /tn kimi-win7-probe /f >nul 2>nul
 schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\"" /sc once /st 23:59 /f >nul
@@ -57,6 +59,7 @@ tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i
 goto end
 
 :kit
+call :pre || exit /b 90
 echo == [kit] the compat layer itself, on Windows 7 ==
 if not exist "%ROOT%kit\kit-smoke.exe" (echo MISSING kit files - push them first& exit /b 2)
 cd /d "%ROOT%kit"
@@ -68,6 +71,7 @@ dir /b "%ROOT%kit\*.dll"
 goto end
 
 :start
+call :pre || exit /b 90
 echo == [start] direct launch with file logging (session-0 safe) ==
 if exist "%ROOT%launch.out" del "%ROOT%launch.out"
 reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpFolder /t REG_EXPAND_SZ /d "%ROOT%dumps" /f >nul
@@ -108,6 +112,7 @@ wevtutil qe Application /c:20 /rd:true /f:text 2>nul | findstr /i /c:"Source:" /
 goto end
 
 :shell
+call :pre || exit /b 90
 echo == [shell] the bundled POSIX runtime inside the installed app ==
 set BIN=%INSTALLDIR%\resources\windows-bash\usr\bin
 if not exist "%BIN%\bash.exe" (echo MISSING bash.exe& exit /b 2)
@@ -124,6 +129,7 @@ for %%t in (ls grep sed tar which cygpath cat) do (
 exit /b 0
 
 :terminal
+call :pre || exit /b 90
 echo == [terminal] the shipped node-pty addon, inside the shipped runtime ==
 REM This is the terminal capability itself. On Windows 7 the apps path is node-pty -> winpty
 REM (ConPTY does not exist there). Running it through the packaged executable with
@@ -148,6 +154,7 @@ echo native addon probe exit=%EC2% (0 = every win32-x64 addon loaded)
 exit /b 0
 
 :gui
+call :pre || exit /b 90
 echo == [gui] start the app the way a user does, and look for evidence it ran ==
 REM Nothing here assumes the node-mode trick: the product path is the GUI process, its own
 REM --enable-logging file, and its engine home. A missing log is a fact to report, not an error.
@@ -192,8 +199,14 @@ schtasks /delete /tn kimi-win7-probe /f >nul 2>nul
 echo done
 goto end
 
+:pre
+echo == [pre] preconditions: the installed app must exist, or every later number is meaningless ==
+if not exist "\INSTALLDIR\\KimiCodeCommunity.exe" (echo PRECONDITION_FAILED: no installed exe at %INSTALLDIR%& exit /b 90)
+if not exist "\INSTALLDIR\resources\windows-bash\usr\bin\bash.exe" (echo PRECONDITION_FAILED: no bundled bash& exit /b 90)
+echo PRECONDITIONS_OK
+exit /b 0
 :usage
-echo usage: probe.cmd snapshot | shell ^| terminal ^| gui ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
+echo usage: probe.cmd snapshot | pre | shell ^| terminal ^| gui ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
 exit /b 1
 
 :end

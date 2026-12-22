@@ -518,3 +518,36 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 
 判别方法（下一步）：把同样的命令写进一个 `.sh` 文件推到真机，用 `bash script.sh` 跑，绕开 cmd 的引号层；
 再单独跑 `gzip --version` 与 `tar -czf`（不组合）看是否成功。做完才知道 (2) 是否完整。
+
+
+## 重要撤回：上一轮的「exit 3」系列结论是**测量前提失效**造成的，不是产品行为
+
+查证过程：为跑 shell 工具的判别实验，先检查环境，发现真机上
+`…\Programs\KimiCodeCommunity\resources\windows-bash\usr\bin\bash.exe` → **不存在**，
+整个安装目录 `DIR_GONE`。也就是说在我做这些实验的时候，**应用已经不在这台机器上了**：
+
+- `[gui]` 正常启动 → `app_exit=3`
+- `KimiCodeCommunity.exe <mini 应用>` → `mini_exit=3`、没有 proved.txt
+- `bash -lc "… tar -czf … && unzip -o …"` → `outer_exit=3`、无输出
+
+`cmd` 在找不到可执行路径时给出的就是 **ERRORLEVEL 3 + “The system cannot find the path specified.”**
+所以上面这些「exit 3」**全部是「文件不存在」的读数**，不是产品行为。相关结论（包括「运行时层失败」
+「shell 工具链可能是产品缺口」两条）都已撤回，对应的待查项也一并作废——它们需要先有一个已安装的应用才能测。
+
+仍然成立的证据（不依赖这段状态）：
+
+- 真机上应用**确实被安装过**（08:49 那次：`installer_exit=0`、exe 与 `win7fixups.dll` 在位）；
+- 那次安装之后 `[shell]` 步骤是真实通过的：`bash 5.3.20`、`SHELL_OK`、`Windows_NT 6.1 x86_64`、7 个 helper 工具 ok；
+- `[terminal]` 步骤当时返回的是 **0x80000003**（`-2147483645`），这是真实进程状态码，与 cmd 的 3 不同；
+- WER 里的 `APPCRASH`（`0x80000003` @ `KimiCodeCommunity.exe+0x2e795`）与该偏移处的字节与上游原始 `electron.exe`
+  逐字节相同 —— 都来自那次已安装状态。
+
+方法论（第四次踩到同类问题，规则要写硬）：
+
+1. **任何真机断言之前，先断言前提**：`[pre]` 一步检查 exe / bash / 版本目录是否存在，缺失就整轮判为无效，
+   而不是让每个步骤各自产生一个能被误读的数字。
+2. 退出码要区分来源：cmd 的 3（找不到路径）≠ 进程状态码（`0x80000003`、`0xC0000135`）。
+3. 长时后台实验与手工对照不能并行共用同一台机器（上一轮已经发现一次未结束的 hostprobe 污染了状态）。
+
+当前状态：判据 (2) 的 shell 部分成立；(3) 回到「需要重新安装后按产品路径取证」；ADR-0008 里由我误推的
+「运行时层 exit 3」一节也已作废（保留原观测数据与这条撤回，不删除历史）。

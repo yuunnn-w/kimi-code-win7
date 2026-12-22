@@ -135,10 +135,21 @@ export async function run(argv) {
   const shimReportFile = resolveRepo('reports', 'win7-shimimports.json');
   const extraForwards = [];
   const extraOrdinals = [];
+  // C source is authoritative for symbols the kit implements itself: any __declspec(dllexport)
+  // function in win7fixups.c must not also get a .def forwarder entry (e.g. DuplicateHandle is a
+  // semantic override of an API Win7 has, so it deliberately has no win7-missing.json row).
+  const cSource = await readText(SOURCE);
+  const cImplemented = new Set();
+  for (const m of cSource.matchAll(/__declspec\s*\(\s*dllexport\s*\)\s*[^;{]*?\b([A-Za-z_]\w*)\s*\(/g)) {
+    cImplemented.add(m[1]);
+  }
+  const cImplementedNames = [...cImplemented];
   if (await exists(shimReportFile)) {
     const rep = await readJson(shimReportFile);
     const implemented = new Set(table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name));
-    for (const f of rep.forwards ?? []) if (!implemented.has(f.name)) extraForwards.push(f);
+    for (const f of rep.forwards ?? []) {
+      if (!implemented.has(f.name) && !cImplemented.has(f.name)) extraForwards.push(f);
+    }
     for (const o of rep.ordinals ?? []) {
       if (!o.name || !o.ordinal || !implemented.has(o.name)) fail(`kit ordinal export ${JSON.stringify(o)} must name a kit implementation`);
       extraOrdinals.push(o);
@@ -229,7 +240,11 @@ export async function run(argv) {
       file: b.file,
       kind: b.kind,
       exports: b.file === 'win7fixups.dll'
-        ? [...new Set([...table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name), ...(b.forwards ?? [])])].sort()
+        ? [...new Set([
+            ...table.functions.filter((f) => f.kit === 'win7fixups').map((f) => f.name),
+            ...(b.forwards ?? []),
+            ...cImplementedNames,
+          ])].sort()
         : b.forwards,
     })),
     problems,

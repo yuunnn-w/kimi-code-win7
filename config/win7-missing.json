@@ -13,7 +13,12 @@
     "          emulate   = we implement it ourselves in compat/src",
     "          fail-open = return ERROR_NOT_SUPPORTED so callers take their legacy path",
     "kit: win7fixups = implemented by compat/src/win7fixups.c; apiset = a generated stub DLL whose",
-    "     only job is to exist so the loader resolves the api-set name and finds our exports."
+    "     only job is to exist so the loader resolves the api-set name and finds our exports.",
+    "Scope note: functions that Windows 7 ALREADY exports (so they must NOT get a missing row here in functions — e.g. DuplicateHandle,",
+    "UpdateProcThreadAttribute, SetProcessMitigationPolicy, NtQueryInformationProcess) can still have a semantic backport in",
+    "win7fixups.c. kit/build.mjs skips .def forwarders for any __declspec(dllexport) name present in C source. When the target function is",
+    "imported via kernel32/user32 descriptors already moved to kit (or its whole descriptor is small and safe to move via semanticRedirects",
+    "below), slots bind to kit directly; semanticRedirects entries are applied by shimimports whole-descriptor re-attribution."
   ],
   "target": {
     "version": "6.1",
@@ -343,11 +348,11 @@
       "name": "GetProcessMitigationPolicy",
       "host": "kernel32.dll",
       "since": "6.2",
-      "strategy": "fail-open",
+      "strategy": "emulate",
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Found on real Windows 7 hardware (STATUS_ENTRYPOINT_NOT_FOUND); the authoritative export-table scan lists it as an import of the main executable. callers check the return value"
+      "notes": "Win8 (6.2) export, absent from 6.1 kernel32 export dump (static import moved onto kit by shimimports). Measured on Win7 6.1.7601 GUI launch (c34d6277 build, minidbg2 capture): Chromium process-mitigation mask builder calls it with policy 5 (buffer 8 bytes) at RVA 0x35be7a9 and CHECKs return value (test eax,eax; je int3 at RVA 0x35be86d). Previous fail-open FALSE + ERROR_NOT_SUPPORTED aborted the main process there (0x80000003). On Win7 a process has zero mitigation-policy flags set, so the Win7 fallback zero-fills length bytes of buffer (without CRT) and returns TRUE — factually true query result, not pretending a mitigation exists. KIM_REAL still delegates to the real export first on systems that have it. Related SetProcessMitigationPolicy (also Win8+ export, absent on Win7): Win7 fallback now acknowledges best-effort Set requests with TRUE (VxKex x64 Win7 parity — measured that Chromium SetProcessMitigationPolicyInternal PCHECKs the return value at sandbox lockdown), while GetProcessMitigationPolicy mask/policy queries still report zero active bits so nothing claims mitigations are active; Win8+ KIM_REAL passes both to real kernel32. kit-smoke tests zero-mask+TRUE query and TRUE Set fallback."
     },
     {
       "name": "SetProcessMitigationPolicy",
@@ -922,6 +927,25 @@
       "appliedBy": "shimimports",
       "delayOrdinal": 101,
       "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *ppDevice=NULL and returns E_NOTIMPL. delayOrdinal=101 because Chromium delay-imports it by ordinal 101 (d3d12.dll); kit exports it at ordinal 101 via .def."
+    },
+    {
+      "name": "GetHostNameW",
+      "host": "ws2_32.dll",
+      "since": "6.2",
+      "strategy": "emulate",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "appliedBy": "lookup",
+      "notes": "Resolved dynamically, not statically imported: libuv uv_os_gethostname does GetModuleHandleW(L\"ws2_32.dll\") + GetProcAddress(\"GetHostNameW\") (Electron 45 main exe single lea xref at RVA 0x36146a0) and returns UV_ENOSYS (-4054) when the pointer is NULL; desktop controller top-level code calls os.hostname() and rejected with ERR_SYSTEM_ERROR on Win7 6.1.7601. ws2_32.dll exports GetHostNameW only from Windows 8 (6.2, confirmed by 6.1/6.2 export dumps and live Win7 GetProcAddress). tools/win7/lookup.mjs (win7 lookup, afterPack 20-build/0008) rewrites ONLY that lookup site's lea disp32 to a separate UTF-16 win7fixups.dll string in a claimable non-executable section tail — L\"ws2_32.dll\" bytes and all other references are untouched. Static import gates (graph/imports) cannot see dynamic GetProcAddress lookups; package-check asserts the routing in mustRouteLookup. Kit GetHostNameW delegates via KIM_REAL where the OS exports it; on Win7 it calls ws2_32!gethostname (calling WSAStartup(2.2) first if WSANOTINITIALISED, with matching WSACleanup) + MultiByteToWideChar (fallback GetComputerNameW), returning 0 on success and -1 with WSASetLastError/SetLastError on failure (libuv int(WCHAR*, int) contract verified by disassembly)."
+    }
+  ],
+  "semanticRedirects": [
+    {
+      "name": "NtQueryInformationProcess",
+      "host": "ntdll.dll",
+      "kit": "win7fixups",
+      "confidence": "verified",
+      "notes": "Semantic override (API exists on Win7, specific PROCESSINFOCLASS does not): main exe ntdll.dll descriptor (8 named thunks, 0 ordinals) is re-attributed whole to win7fixups.dll by shimimports (szName only; pIAT/pINT/slot addresses untouched). NtQueryInformationProcess is answered by kit C implementation (emulates ProcessHandleTable class 58 on Win7 via NtQuerySystemInformation(16), delegates all other classes and Win8+ to real ntdll via kim_system); the other 7 slots get .def forwarders back to ntdll verified against 6.1 export dump by kit build. Kept out of functions so win7 symbols rule (never list a Win7-present export as missing) stays intact. Fixes HandleCloserAgent::CloseHandles -> SBOX_FATAL_CLOSEHANDLES=7010 renderer TerminateProcess."
     }
   ],
   "dllsNotOnWin7": [

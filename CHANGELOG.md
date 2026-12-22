@@ -10,6 +10,21 @@
 产物: `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`（NSIS，x64，
 安装后不需要任何系统级前置条件）。
 
+### 修正（2026-12-22 19:4x，同一 0.1.0：Windows 7 真机端到端跑通）
+
+- **结论**：上游不降版本（`electron=45.1.0`、`chrome=156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)`）的干净安装包在裸 Windows 7 SP1 x64（`6.1.7601`，无 VxKex、无注入、安装后零手工替换文件）上完成：静默安装 → 内置 shell/辅助工具/文件往返 → node-pty(winpty) 终端与原生 addon → 默认参数 GUI 启动到 **`ui-ready at=+3077ms`**、主窗口 `Kimi Code` `IsWindowVisible=1` 最大化可见、内嵌 server 监听并连接成功，与同时运行的官方 desktop 完全分离。本次工作站实测安装包 `148,620,784` 字节，sha256 `1fb055be3da914fd1b1817f5d5987de52c89794d8dce63b4e5ce4b6efc059240`（已装主程序 sha256 `304e2869cee65ef3fefe36becefd534f6416f29f4ff84d5bae6edabc3c76c52a` 与 `win-unpacked` 一致；线上资产由 CI `app` job 发布或更新，以其 `digest` 为准）。
+- **构建期与打包门禁**：`package-check` 扩到 668 项全过（含 `win7-bootstrap.cjs` 在 asar 第一个被 `require`、edition/win7 裸全局内联断言、User-Agent 补丁点、`GetHostNameW` 查找路由、主 exe 从 kit 导入 `NtQueryInformationProcess` 且 kit 非前转实现）；`win7 imports` 0 未覆盖/0 UCRT；`win7 depends` 254 个二进制 0 failing；两条 `win7 graph` 链 0 unresolved；`win7 runcheck` 5/5；`check-bundle` 4/4。`make check` 7/7、`node --test` 29/29。
+- **edition / Win7 开关从未生效的根因（ADR-0009）**：`companion/edition` 与 `companion/win7` 写的是 `globalThis.__KIMI_EDITION__` 属性访问，而 tsdown/rolldown/vite 的 `define` 只替换**裸标识符**，导致 `identity()` 回落到上游 `kimi-code-desktop`/`Kimi Code`/`.kimi-code`、`feature()` 全空、`autoUpdateEnabled()` 误开、`injectedPlan()` 为 null 走 `passthrough`。修为读裸标识符（`typeof` 守卫）、`detectHost` 的 `maxWindowsVersion` 改闭区间包含语义，并由 `editionPlugin({ bootstrap })` 生成 `out/win7-bootstrap.cjs` 经 tsdown `banner` 在主 bundle 第一行 `require`（在模块加载期应用 productName/AppUserModelID/userData 路径/命令行开关，不依赖 import 提升后的执行顺序）。
+- **`GetHostNameW` 动态查找与工具表一致性**：Chromium/Node `uv_os_gethostname` 通过 `GetProcAddress` 在 `ws2_32.dll` 查 `GetHostNameW`（Win8+ 导出，Win7 `ws2_32` 没有）。新增 `tools/win7/lookup.mjs` 只改匹配查找站点的 `lea disp32` 指向节尾新增的 UTF-16 `win7fixups.dll` 串（原 `ws2_32.dll` 串不动，幂等、`--verify`），kit 实现 `gethostname` + `MultiByteToWideChar`。`tools/win7/imports.mjs` 同步认识 `semanticRedirects` 中落在 kit 的名字，修复整条描述符搬到 kit 后检查器误报未声明导入。
+- **五个「Win7 有同名导出但语义/参数不被支持」的缺口（ADR-0010，不伪装 OS 版本号、不写 `functions` 假缺失行）**：
+  - `GetProcessMitigationPolicy`：Win7 回退清零缓冲并返回 TRUE（避免 Chromium mitigation `CHECK`）；`SetProcessMitigationPolicy`：Win7 回退返回 TRUE（与 VxKex x64 Win7 行为一致），均先 `KIM_REAL` 委托真导出。
+  - `DuplicateHandle`（Win7 已有导出，走 `cImplemented` 覆盖 kit 前转）：拦截「本进程只读段句柄请求写访问」返回 `FALSE` + `ERROR_ACCESS_DENIED`（跨系统对照证实 Win7 原生会漏出可写句柄，而 Chromium 依赖 Win8+ 拒绝语义）。
+  - `user_agent_utils.cc` pre-WIN10 `NOTREACHED`：新增 `tools/win7/useragent.mjs` 原位 25 字节补丁，Win7 等 pre-WIN10 如实报 UA platform `0.0.0`（不全局伪装 Win10）。
+  - `UpdateProcThreadAttribute`：借鉴 VxKex `Ext_UpdateProcThreadAttribute` 语义——先调真函数，`ERROR_NOT_SUPPORTED(50)` 时 `MITIGATION_POLICY` 按 `DEP|ATL|SEHOP` 掩码 + `sizeof(DWORD)` 重试一次，仍不支持则跳过并置 `ERROR_SUCCESS` 返回 `TRUE`（其它错误如实失败），解决沙盒 `StartSandboxedProcess` `SBOX_ERROR_PROC_THREAD_ATTRIBUTES(17)`。
+  - `NtQueryInformationProcess(ProcessHandleTable=58)`：Win7 返回 `STATUS_INVALID_INFO_CLASS` 导致沙盒 `HandleCloserAgent` 以 `SBOX_FATAL_CLOSEHANDLES(7010)` 杀 renderer。新增 `config/win7-missing.json` 顶层 `semanticRedirects` + `shimPlan()` 并入，由 `shimimports` 把主 exe 的 `ntdll.dll` 描述符（8 个按名导入、0 序数）整条改指 `win7fixups.dll`（其余 7 项由 `.def` 前转回 `ntdll`，`package-check` 的 `mustImportFromKit` 把关）。kit C 实现该类用 Win7 原生 `NtQuerySystemInformation(16)` 枚举本进程句柄输出 `uint32_t` 数组，其它类与 Win8+ 直调真 `ntdll`。这替代了早期失败并已删除的 `importname.mjs`（只改名字不改模块归属导致 Win7 `0xC0000139`），也比 VxKex 加载 `verifier.dll` 跳过清理更干净——清理逻辑真实执行。真机 `kit-smoke` 与 GUI 3 个 renderer 全部通过验证。
+- **验证证据文件**：`reports/manual/win7-hostprobe-2026-12-22T11-33-06Z.md`（A 组 5 步全过）、`reports/manual/win7-gui-clean-2026-12-22T11-36Z.md`（GUI 进程/窗口/日志全文/官方分离核对）、`reports/manual/win7-verdict.md`（顶部当前结论）。
+
+
 ### 修正（2026-12-22 09:5x，同一 0.1.0 的第三次重新构建）
 
 - CI 第三条全绿（run `50914129765`）：第一次由配方自己跑完 `package install-check`，series 步骤顺序修正后仍绿。

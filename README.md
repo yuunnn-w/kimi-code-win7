@@ -96,37 +96,48 @@ a renderer it was given. That gap is why the recipe builds the renderer and why 
 The last PE gate caught two defects every static check passed: a module-name string written into live
 `.rdata`, and the kit staged only next to the main executable (`docs/win7-compat.md`).
 
-On real Windows 7 SP1 x64 we have measured: the NSIS installer installs silently; the compat layer
-works there (an api-set forwarder resolves by path, and the address-wait and monotonic-clock
-semantics are correct); the bundled shell’s helper binaries run. `bash.exe` itself did not — it
-asks for three Win8+ primitives, and that gap is now closed inside the shipped binary rather than
-by downgrading the runtime (`docs/adr/0005-bundled-shell-floor.md`). The application crashed on
-that hardware with an access violation in a build whose import tables had been moved, which cannot
-be read as an Electron verdict; re-measuring it is the next step
-(`docs/adr/0004-electron-floor-ladder.md`, `reports/manual/win7-verdict.md`).
+On real Windows 7 SP1 x64 (6.1.7601, no VxKex, zero post-install file edits) the clean installer from this
+recipe now works end to end. Measured on the community build:
 
-CI: `ci.yml` runs the full checks on every push/PR here. `upstream-sync.yml` runs only when upstream
-published a newer release, and skips when the previous run failed while this repository has no new
-commits (`tools/ci/upstream-gate.mjs`).
+- Gates on the package: `package-check` 668/668 on both `win-unpacked` and the tree produced by a silent
+  `install-check`, `win7 imports` 0 unhandled and 0 UCRT importers, `win7 depends` 254 binaries with 0 failing,
+  `win7 graph` 0 unresolved for both `KimiCodeCommunity.exe` and the bundled `bash.exe`, `win7 runcheck` 5/5,
+  `check-bundle` 4/4.
+- Shell and terminal: `probe.cmd shell` prints `SHELL_OK` (bash `5.3.20(2)` on the unmodified upstream msys2
+  runtime `3.6.11-00eb8435`, `MSYS_NT-6.1-7601`) and `ALL_HELPER_TOOLS_OK`; a bash file write/read/delete
+  roundtrip passes (`FILE_ROUNDTRIP_OK`). `probe.cmd terminal` reports `TERM_OK` (node-pty runs a real shell
+  through winpty, exit 0) and `NATIVE_OK 3/8` (all Windows native addons load in the shipped runtime, exit 0).
+  `kit-smoke` passes on Win7. `os.hostname()` returns the host name under `ELECTRON_RUN_AS_NODE=1`.
+- GUI default launch (no `--user-data-dir` override, only `--enable-logging`, started in interactive session 1):
+  7 `KimiCodeCommunity.exe` processes (main, crashpad, GPU, network utility, 3 renderers) stay alive for 45 s,
+  `win7fixups.dll` is loaded in 7/7 processes, and external injector/verifier modules (`kexdll`, `verifier`,
+  `kxcryp`) are 0. The main window (`Chrome_WidgetWin_1`, title `Kimi Code`) is `IsWindowVisible=1` and maximized.
+  The main log reaches `window-created`, `embedded server listening`, `connected to`, all renderer boot checks
+  (`auth.check`, `server.health`, `server.models`, `server.server-meta`, `config.load`, `sessions.*` `ok`) and
+  `ui-ready at=+3077ms` on `electron=45.1.0 chrome=156.0.8078.49` — no `0xC0000005`, no renderer crash loop.
+- Separation from official desktop: the community build writes only to `~/.kimi-code-community` and
+  `%APPDATA%\KimiCodeCommunity` (AppUserModelID `dev.kimi-code-win7.community`). During the test the official
+  `Kimi Code.exe` instance (itself running with VxKex on that machine) kept its 7 processes and its main log
+  grew by 0 lines (`appendedLines=0`). Both global hotkeys that the official instance already owned were
+  logged as `already taken` by the community instance, which kept running normally.
 
-Verified (commands and numbers in `CHANGELOG.md`): the whole pipeline end to end; three-state drift
-classification with 0 conflicts against three different upstream tags, including one months older;
-the compat kit compiling, self-checking and passing a runtime smoke test, with forwarders generated
-from real import tables (including a DLL Windows 7 does not have at all) and in-place import
-retargeting; the edition mechanism with export-surface checks and build-time proof that each alias
-rule actually fired; inventories where any "implemented" claim must carry evidence.
+Evidence and boundaries: `reports/manual/win7-verdict.md`,
+`reports/manual/win7-hostprobe-2026-12-22T11-33-06Z.md`, `reports/manual/win7-gui-clean-2026-12-22T11-36Z.md`,
+`docs/win7-compat.md`, ADR-0005, ADR-0009 and ADR-0010. Honest limits: no model provider/BYOK credentials were
+configured for the community profile, so a real LLM conversation turn was not run; in the GUI log `Windows Bash
+selected bundled=false source=system` is upstream's `resolveWindowsBashEnv` preferring a working system Git Bash
+(the bundled shell is proven separately by `probe.cmd shell`); the kit needs no VxKex and performs no injection.
 
-Open, by impact: the real-machine re-test of the bundled shell, of the application and of its UI (the
-three things no build-host gate can settle — and the app must be re-tested with a build that actually
-contains the renderer); wiring the remaining commercial surfaces — `account-oauth`, `business-membership`,
-`feedback-survey`, `remote-control`, each with its measured landing points in
-`docs/decommercialization.md` — they are recorded as declared, not done
-(`plan-usage-quota`, `upgrade-prompts`, `commercial-branding`, `auto-update-channel` and `telemetry`
-are implemented and carry evidence); and code signing.
+CI: `ci.yml` runs the patch/kit/import checks on every push/PR here (`series`), and its `app` job builds the
+installer with all package gates and publishes it to the release when triggered (`[build-app]`, pin bump, or
+manual dispatch). `upstream-sync.yml` runs only when upstream published a newer release, and skips when the
+previous run failed while this repository has no new commits (`tools/ci/upstream-gate.mjs`).
 
-Known build-host issue: rebuilding `node-pty` with a VS 18 preview fails with MSB8040
-(Spectre-mitigated libraries); upstream's postinstall falls back to its shipped prebuild, and
-terminal behaviour on real Windows 7 still needs its own verification.
+Open, by impact: wiring the remaining commercial surfaces — `account-oauth`, `business-membership`,
+`feedback-survey`, `remote-control`, each with its measured landing points in `docs/decommercialization.md`
+— they are recorded as declared, not done (`plan-usage-quota`, `upgrade-prompts`, `commercial-branding`,
+`auto-update-channel` and `telemetry` are implemented and carry evidence); running a real BYOK/model-provider
+conversation on Windows 7; and code signing (neither the app nor the kit is signed yet).
 
 See `docs/architecture.md` for how it fits together and `patches/README.md` for what a patch must
 look like. Contributing notes are in `CONTRIBUTING.md`.

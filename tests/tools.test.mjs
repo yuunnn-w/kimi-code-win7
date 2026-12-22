@@ -633,7 +633,7 @@ test('win7 procprng retargets only the checked ProcessPrng lookup string, and is
 
   // V8's no-extension slot also rewritten and padded to its own 16-char slot
   const v8slot = f.buf.subarray(f.v8ModuleStrOff, f.v8ModuleStrOff + 'bcryptprimitives'.length * 2);
-  assert.equal(v8slot.toString('utf16le').replace(/ +$/, ''), 'win7fixups.dll');
+  assert.equal(v8slot.toString('utf16le').replace(/\u0000+$/, ''), 'win7fixups.dll');
   // second pass: nothing to change, but all 4 sites are still recognised
   const r2 = retargetProcessPrng(f.buf, { moduleName: 'win7fixups.dll' });
   assert.equal(r2.ok, true);
@@ -754,4 +754,308 @@ test('shimImage re-attributes only unresolvable delay descriptors and verifies s
   assert.equal(after[3].dll, 'api-ms-win-core-winrt-l1-1-0.dll', 'unhandled delay symbol is never silently forwarded');
   assert.ok(r.forwards.some((f) => f.name === 'GetMessageW' && f.host === 'user32'));
   assert.ok(r.ordinals.some((o) => o.name === 'D3D12CreateDevice' && o.ordinal === 101));
+});
+
+
+// --- win7 lookup: dynamic GetProcAddress lookup routing, and the first-chunk bootstrap ---------
+import { lookupImage } from '../tools/win7/lookup.mjs';
+import { bootstrapSource, readEdition, editionDefines } from '../overlay/companion/build/index.mjs';
+import { detectHost, applyCommandLine } from '../overlay/companion/win7/index.ts';
+import { edition, feature, identity, autoUpdateEnabled } from '../overlay/companion/edition/index.ts';
+
+function lookupFixture() {
+  const buf = Buffer.alloc(0x2800);
+  buf.write('MZ', 0, 'latin1');
+  buf.writeUInt32LE(0x80, 0x3c);
+  buf.write('PE\0\0', 0x80, 'latin1');
+  const fh = 0x84;
+  buf.writeUInt16LE(0x8664, fh);
+  buf.writeUInt16LE(2, fh + 2);
+  buf.writeUInt16LE(0xf0, fh + 16);
+  const opt = fh + 20;
+  buf.writeUInt16LE(0x20b, opt);
+  buf.writeUInt32LE(0x4000, opt + 56); // SizeOfImage
+  buf.writeUInt32LE(0x2100, opt + 112 + 8);
+  buf.writeUInt32LE(40, opt + 112 + 12);
+  const st = opt + 0xf0;
+  buf.write('.text', st, 'latin1');
+  buf.writeUInt32LE(0x600, st + 8);
+  buf.writeUInt32LE(0x1000, st + 12);
+  buf.writeUInt32LE(0x600, st + 16);
+  buf.writeUInt32LE(0x200, st + 20);
+  buf.writeUInt32LE(0x60000020, st + 36);
+  const s1 = st + 40;
+  buf.write('.rdata', s1, 'latin1');
+  // VirtualSize (0x1000) intentionally smaller than rawSize (0x2000): tail past 0x3000 is claimable.
+  buf.writeUInt32LE(0x1000, s1 + 8);
+  buf.writeUInt32LE(0x2000, s1 + 12);
+  buf.writeUInt32LE(0x2000, s1 + 16);
+  buf.writeUInt32LE(0x800, s1 + 20);
+  buf.writeUInt32LE(0x40000040, s1 + 36);
+
+  const rva2off = (rva) => (rva < 0x2000 ? rva - 0x1000 + 0x200 : rva - 0x2000 + 0x800);
+  const writeC = (rva, str, enc = 'latin1') => {
+    const b = Buffer.from(`${str}\0`, enc);
+    b.copy(buf, rva2off(rva));
+  };
+  writeC(0x2300, 'kernel32.dll');
+  writeC(0x2502, 'GetModuleHandleW');
+  writeC(0x2522, 'GetProcAddress');
+  writeC(0x2542, 'LoadLibraryW');
+  for (const base of [0x2200, 0x2400]) {
+    buf.writeBigUInt64LE(0x2500n, rva2off(base));
+    buf.writeBigUInt64LE(0x2520n, rva2off(base) + 8);
+    buf.writeBigUInt64LE(0x2540n, rva2off(base) + 16);
+    buf.writeBigUInt64LE(0n, rva2off(base) + 24);
+  }
+  const desc = rva2off(0x2100);
+  buf.writeUInt32LE(0x2200, desc);
+  buf.writeUInt32LE(0x2300, desc + 12);
+  buf.writeUInt32LE(0x2400, desc + 16);
+
+  const moduleRva = 0x2700;
+  writeC(moduleRva, 'ws2_32.dll', 'utf16le');
+  const hostNameRva = 0x2740;
+  writeC(hostNameRva, 'GetHostNameW');
+  const otherProcRva = 0x2760;
+  writeC(otherProcRva, 'GetAddrInfoW');
+
+  function makeEmitter(startRva) {
+    let cur = startRva;
+    return {
+      get rva() { return cur; },
+      raw: (...bs) => { const o = rva2off(cur); bs.forEach((b, i) => { buf[o + i] = b; }); cur += bs.length; },
+      lea: (modrmReg, target) => { const o = rva2off(cur); buf[o] = 0x48; buf[o + 1] = 0x8d; buf[o + 2] = modrmReg; buf.writeInt32LE(target - (cur + 7), o + 3); cur += 7; },
+      callIat: (slotRva) => { const o = rva2off(cur); buf[o] = 0xff; buf[o + 1] = 0x15; buf.writeInt32LE(slotRva - (cur + 6), o + 2); cur += 6; },
+    };
+  }
+  const e = makeEmitter(0x1100);
+  const siteALeaRva = e.rva;
+  e.lea(0x0d, moduleRva);
+  e.callIat(0x2400); // GetModuleHandleW
+  e.raw(0x48, 0x89, 0xc1);
+  e.lea(0x15, hostNameRva);
+  e.callIat(0x2408); // GetProcAddress
+
+  const siteBLeaRva = e.rva;
+  e.lea(0x0d, moduleRva); // another lookup from ws2_32 for a DIFFERENT function — must stay untouched
+  e.callIat(0x2400);
+  e.raw(0x48, 0x89, 0xc1);
+  e.lea(0x15, otherProcRva);
+  e.callIat(0x2408);
+
+  // Unrelated reader of the GetHostNameW string, far away from any module-handle call
+  const d = makeEmitter(0x1500);
+  d.lea(0x05, hostNameRva);
+  d.raw(0xc3);
+
+  return { buf, rva2off, moduleRva, siteALeaRva, siteBLeaRva, siteBLeaOff: rva2off(siteBLeaRva) };
+}
+
+test('win7 lookup routes only the matching GetHostNameW lookup lea and is byte-idempotent', () => {
+  const f = lookupFixture();
+  const before = Buffer.from(f.buf);
+  const pre = lookupImage(Buffer.from(before), { verify: true });
+  assert.equal(pre.ok, false);
+
+  const r1 = lookupImage(f.buf);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.sites, 1);
+  assert.equal(r1.changed, 1);
+  assert.ok(r1.targetStrRva >= 0x3000, 'replacement string must live past original VirtualSize');
+
+  // L"ws2_32.dll" bytes are untouched, and the GetAddrInfoW lookup still points at them.
+  assert.ok(f.buf.subarray(f.rva2off(0x2700), f.rva2off(0x2700) + 22).equals(before.subarray(f.rva2off(0x2700), f.rva2off(0x2700) + 22)));
+  assert.ok(f.buf.subarray(f.siteBLeaOff, f.siteBLeaOff + 7).equals(before.subarray(f.siteBLeaOff, f.siteBLeaOff + 7)));
+
+  const v = lookupImage(Buffer.from(f.buf), { verify: true });
+  assert.equal(v.ok, true);
+  assert.equal(v.sites, 1);
+
+  const afterR1 = Buffer.from(f.buf);
+  const r2 = lookupImage(f.buf);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.sites, 1);
+  assert.equal(r2.changed, 0);
+  assert.ok(f.buf.equals(afterR1), 'second run must not move strings or displace bytes');
+});
+
+test('win7 lookup finds no target when module string or proc name does not match', () => {
+  const f = lookupFixture();
+  const r = lookupImage(f.buf, { sourceModule: 'wsock32.dll' });
+  assert.equal(r.sites, 0);
+  assert.equal(r.changed, 0);
+});
+
+function mockBootstrapRun({ release, platform = 'win32', plan, initialEnv = {} }) {
+  const ed = readEdition();
+  const win7Plan = plan ?? JSON.parse(JSON.stringify(requirePlanJson()));
+  const calls = { setName: [], setPath: [], setAppUserModelId: [], switches: [] };
+  const mockApp = {
+    setName: (v) => calls.setName.push(v),
+    setPath: (k, v) => calls.setPath.push([k, v]),
+    setAppUserModelId: (v) => calls.setAppUserModelId.push(v),
+    getPath: (k) => (k === 'appData' ? 'C:\\AppData' : `C:\\${k}`),
+    commandLine: { appendSwitch: (n, v) => calls.switches.push(v === undefined ? n : `${n}=${v}`) },
+  };
+  const mockProcess = { platform, env: { ...initialEnv } };
+  const req = (id) => {
+    if (id === 'electron') return { app: mockApp };
+    if (id === 'node:os') return { homedir: () => 'C:\\Users\\u', release: () => release };
+    if (id === 'node:path') return { join: (...parts) => parts.join('\\') };
+    throw new Error(`unexpected require ${id}`);
+  };
+  new Function('require', 'process', bootstrapSource(ed, win7Plan))(req, mockProcess);
+
+  // Expected switches from detectHost + applyCommandLine on the same host/release/plan.
+  const expectedSwitches = [];
+  applyCommandLine(detectHost({ platform, release, plan: win7Plan }), { appendSwitch: (n, v) => expectedSwitches.push(v === undefined ? n : `${n}=${v}`) });
+  return { calls, expectedSwitches, env: mockProcess.env };
+}
+
+import { readFileSync as __readFileSync } from 'node:fs';
+function requirePlanJson() {
+  return JSON.parse(__readFileSync(new URL('../overlay/companion/win7/plan.json', import.meta.url), 'utf8'));
+}
+
+test('win7 bootstrap applies community identity and the same switches as detectHost across OS versions', () => {
+  const cases = [
+    { release: '6.1.7601', platform: 'win32', expectedCount: 2 },
+    { release: '6.1.7600', platform: 'win32', expectedCount: 2 },
+    { release: '6.2.9200', platform: 'win32', expectedCount: 0 },
+    { release: '10.0.22631', platform: 'win32', expectedCount: 0 },
+    { release: '6.1.7601', platform: 'linux', expectedCount: 0 },
+  ];
+  for (const c of cases) {
+    const r = mockBootstrapRun(c);
+    assert.deepEqual(r.calls.switches, r.expectedSwitches, `switch mismatch for ${c.platform} ${c.release}`);
+    assert.equal(r.calls.switches.length, c.expectedCount, `switch count for ${c.platform} ${c.release}`);
+    assert.equal(r.env.KIMI_CODE_HOME, 'C:\\Users\\u\\.kimi-code-community');
+    assert.deepEqual(r.calls.setName, ['KimiCodeCommunity']);
+    assert.deepEqual(r.calls.setPath, [['userData', 'C:\\AppData\\KimiCodeCommunity']]);
+    assert.deepEqual(r.calls.setAppUserModelId, ['dev.kimi-code-win7.community']);
+  }
+  const keep = mockBootstrapRun({ release: '6.1.7601', initialEnv: { KIMI_CODE_HOME: 'D:\\custom-home' } });
+  assert.equal(keep.env.KIMI_CODE_HOME, 'D:\\custom-home', 'an explicit user KIMI_CODE_HOME is never overwritten');
+});
+
+test('edition() and injectedPlan() read bare globals when set and fall back safely when undefined', async () => {
+  assert.equal(identity().homeDirName, '.kimi-code');
+  assert.equal(feature('account.oauth'), false);
+  assert.equal(autoUpdateEnabled(), true);
+
+  globalThis.__KIMI_EDITION__ = readEdition();
+  globalThis.__KIMI_WIN7__ = JSON.parse(__readFileSync(new URL('../overlay/companion/win7/plan.json', import.meta.url), 'utf8'));
+  try {
+    assert.equal(identity().homeDirName, '.kimi-code-community');
+    assert.equal(identity().userDataDirName, 'KimiCodeCommunity');
+    assert.equal(feature('account.oauth'), false);
+    assert.equal(autoUpdateEnabled(), false);
+    const { injectedPlan } = await import('../overlay/companion/win7/index.ts');
+    assert.equal(injectedPlan()?.applyWhen?.maxWindowsVersion, '6.1.7601');
+  } finally {
+    delete globalThis.__KIMI_EDITION__;
+    delete globalThis.__KIMI_WIN7__;
+  }
+  assert.equal(identity().homeDirName, '.kimi-code');
+  // editionDefines() shape matches what tsdown/vite pass to `define` (JSON-stringified values for bare identifiers).
+  const defs = editionDefines();
+  assert.equal(JSON.parse(defs.__KIMI_EDITION__).id, 'kimi-code-community-win7');
+  assert.equal(typeof defs.__KIMI_WIN7__, 'string');
+  assert.equal(typeof edition, 'function');
+});
+
+
+// --- win7 useragent: pre-WIN10 UniversalApiContract hint NOTREACHED fix -------------------------
+import { patchUserAgentPlatformHint, buildReplacement } from '../tools/win7/useragent.mjs';
+
+test('win7 useragent patches only executable-section branch, preserves call/jmp targets, idempotent', () => {
+  const buf = Buffer.alloc(0x1000);
+  buf.write('MZ', 0, 'latin1');
+  buf.writeUInt32LE(0x80, 0x3c);
+  buf.write('PE\0\0', 0x80, 'latin1');
+  const fh = 0x84, opt = fh + 20, st = opt + 0xf0;
+  buf.writeUInt16LE(0x8664, fh);
+  buf.writeUInt16LE(2, fh + 2);
+  buf.writeUInt16LE(0xf0, fh + 16);
+  buf.writeUInt16LE(0x20b, opt);
+  buf.write('.text', st, 'latin1');
+  buf.writeUInt32LE(0x400, st + 8);
+  buf.writeUInt32LE(0x1000, st + 12);
+  buf.writeUInt32LE(0x400, st + 16);
+  buf.writeUInt32LE(0x200, st + 20);
+  buf.writeUInt32LE(0x60000020, st + 36);
+  const s1 = st + 40;
+  buf.write('.rdata', s1, 'latin1');
+  buf.writeUInt32LE(0x200, s1 + 8);
+  buf.writeUInt32LE(0x2000, s1 + 12);
+  buf.writeUInt32LE(0x200, s1 + 16);
+  buf.writeUInt32LE(0x600, s1 + 20);
+  buf.writeUInt32LE(0x40000040, s1 + 36);
+
+  // Original 25-byte block placed at RVA 0x1100 (file off 0x300): call -> 0x1200, jmp -> 0x1050.
+  const codeRva = 0x1100;
+  const off = 0x200 + (codeRva - 0x1000);
+  buf.write('e84f00000089c38d43f983f806733783c3fa31ffe9f0feffff', off, 'hex');
+  const fakeCallRva = 0x1200, fakeJmpRva = 0x1050;
+  buf.writeInt32LE(fakeCallRva - (codeRva + 5), off + 1);
+  buf.writeInt32LE(fakeJmpRva - (codeRva + 25), off + 21);
+  // Decoy identical byte pattern in .rdata (not executable) must NOT be touched and NOT counted.
+  const decoyOff = 0x600 + 0x40;
+  buf.copy(buf, decoyOff, off, off + 25);
+  const decoyBefore = Buffer.from(buf.subarray(decoyOff, decoyOff + 25));
+
+  const r1 = patchUserAgentPlatformHint(buf);
+  assert.equal(r1.ok, true);
+  assert.equal(r1.sites, 1);
+  assert.equal(r1.changed, 1);
+  // Original call target and jmp target preserved exactly.
+  assert.equal(buf.readInt32LE(off + 1), fakeCallRva - (codeRva + 5), 'call rel32 unchanged');
+  assert.equal(codeRva + 24 + buf.readInt32LE(off + 20), fakeJmpRva, 'jmp still targets original destination');
+  // Decoy in non-executable .rdata untouched.
+  assert.ok(buf.subarray(decoyOff, decoyOff + 25).equals(decoyBefore));
+
+  const v = patchUserAgentPlatformHint(Buffer.from(buf), { verify: true });
+  assert.equal(v.ok, true);
+  assert.equal(v.sites, 1);
+
+  const after1 = Buffer.from(buf);
+  const r2 = patchUserAgentPlatformHint(buf);
+  assert.equal(r2.ok, true);
+  assert.equal(r2.changed, 0);
+  assert.equal(r2.sites, 1);
+  assert.ok(buf.equals(after1));
+
+  // buildReplacement is a pure helper with explicit bounds checks.
+  assert.equal(buildReplacement(Buffer.from("e84f00000089c38d43f983f806733783c3fa31ffe9f0feffff", "hex")).length, 25);
+  assert.throws(() => buildReplacement(Buffer.alloc(25)), /does not match/);
+});
+
+
+// --- semanticRedirects in shimPlan: whole-descriptor move for kit semantic override ---------------
+import { shimPlan } from '../tools/win7/shimimports.mjs';
+
+test('shimPlan includes semanticRedirects (NtQueryInformationProcess from ntdll.dll onto win7fixups)', async () => {
+  const plan = await shimPlan();
+  const ntdll = plan.find((p) => p.dll === 'ntdll.dll');
+  assert.ok(ntdll, 'shimPlan must contain an ntdll.dll entry');
+  assert.ok(ntdll.names.includes('NtQueryInformationProcess'), 'ntdll.dll plan must include NtQueryInformationProcess');
+  assert.equal(ntdll.target, 'win7fixups');
+});
+
+// --- release notes embed only the verified current conclusion, never superseded history ------------
+import { currentVerdictSection, render } from '../tools/release/prepare.mjs';
+
+test('release notes embed only the current Win7 conclusion and drop superseded history', () => {
+  const md = ['# Windows 7 结论', '', '## 当前结论（test）', '', 'clean install reached ui-ready.', '', '## 历史记录（旧）', '', 'Electron 45 cannot run.'].join('\n');
+  const cur = currentVerdictSection(md);
+  assert.equal(cur, 'clean install reached ui-ready.');
+  assert.throws(() => currentVerdictSection('# title\n\nno current heading'), /当前结论/);
+  const notes = render({
+    version: '0.1.0', upstream: { version: 'x', tag: 't', commit: 'c', repository: 'https://example.invalid/r' },
+    patches: [{ rel: '00-edition/0001-x.patch', subject: 's', upstream: 'not-required' }], byTopic: {},
+    surfaces: [], statusFindings: [], kit: null, artifacts: [], gates: {}, verdict: md, generatedAt: 'now',
+  });
+  assert.ok(notes.includes('clean install reached ui-ready.'));
+  assert.ok(!notes.includes('Electron 45 cannot run.'));
 });

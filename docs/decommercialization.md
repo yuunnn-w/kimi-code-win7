@@ -24,7 +24,20 @@
 | `remote-control` | `packages/remote-control`、`app-core/lib/rcDevices*.ts` | 云端远程控制设备功能关闭（本地会话不受影响） | L0 | 待实现 |
 | `managed-catalog` | `account/{custom-registry,refreshProviderModels}.ts`、`app-core/lib/providerPresets.ts` | **保留**：这是模型目录能力，不是账户能力；BYOK 也用它 | watch | 不改动 |
 | `marketplace` | `apps/kimi-code/src/utils/plugin-marketplace.ts` 等 | **保留**：插件/技能安装是功能，不是订阅 | watch | 不改动 |
-| `commercial-branding` | `shared/identity.ts`、`main/app/deep-link.ts`、`main/app/index.ts`、electron-builder 的 `productName`/`appId`/`nsis.guid`/`protocols` | 与官方 desktop **完全分开**：产品名、可执行文件名、AppUserModelID、`userData`、引擎主目录（`KIMI_CODE_HOME`）、URL scheme、卸载条目 GUID；去掉定价链接 | L0 identity + L3（`00-edition/0003`） | 已生效（决策与接缝见 `docs/adr/0007-community-product-identity.md`；真机对比由 `tests/smoke/win7/probe.cmd` 的 `fingerprint` 步骤验证） |
+| `commercial-branding` | `shared/identity.ts`、`main/app/deep-link.ts`、electron-builder 的 `productName`/`appId`/`nsis.guid`/`protocols`、主进程启动首行 | 与官方 desktop **完全分开**：产品名、可执行文件名、AppUserModelID、`userData`、引擎主目录（`KIMI_CODE_HOME`）、URL scheme、卸载条目 GUID；去掉定价链接 | L0 identity（裸 `__KIMI_EDITION__` 内联）+ L3（`00-edition/0003`）+ `companion/build` 生成的 `win7-bootstrap.cjs` 经 main `banner` 首行加载 | 构建产物断言已生效（`package-check` 的 `mustRequireFirstInArchive` 与 `mustContain` 证明 `main.cjs` 第一个本地 require 是 `win7-bootstrap.cjs` 且主进程/renderer 都内联了社区身份；真机「不写官方目录」以最新 `win7-hostprobe` 报告为准，见 ADR-0007/0009） |
+
+## 一次「配置写了但运行时没生效」的教训（2026-12-22，详见 ADR-0009）
+
+`editionDefines()` 与 `tsdown`/`vite` 的 `define` 接线一直是好的，`edition check-bundle` 与 `package-check` 的 L1 别名指纹检查
+也一直是绿的 —— 但 L1 别名不依赖 `__KIMI_EDITION__`，而读 L0 的 `edition()` 当时写的是 `globalThis.__KIMI_EDITION__`。
+rolldown/vite 的 `define` 只替换裸标识符，于是打包产物里 `edition()` 永远返回上游 `FALLBACK`：
+`features` 是 `{}`，`identity()` 是上游 `kimi-code-desktop` / `~/.kimi-code` / 默认 userData，而且 `autoUpdateEnabled()`
+因 `FALLBACK.id === 'unspecified'` 返回 `true` —— 表格里 `auto-update-channel` 曾写的「已生效（补丁 `00-edition/0004`）」
+在当时**只有一半成立**：`publish: null` / 无 `app-update.yml` 有效，而补丁里的运行时 `autoUpdateEnabled()` 判断实际放行了上游逻辑。
+
+修法与防再犯：`edition()` 改读裸 `__KIMI_EDITION__`（`typeof` 保护无 define 环境）；`package-check` 新增 `mustContain`
+断言主进程非 bootstrap 代码与 renderer 代码里都真的内联了 `.kimi-code-community` 与 Win7 开关字符串。
+真机上「不轮询商业更新渠道」仍需以应用实际启动并走完启动流程后的网络/日志观察为准（见下方真机验证记录），不靠纸面推断。
 
 ## 实现时的三条纪律
 
@@ -42,6 +55,8 @@
    这类断言放在 `config/package-assertions.json`，由 `make package-check` 读**发布物本身**（asar 与
    `resources/desktop-dist`），不是读构建目录。
 4. **stub 用结构类型，不 import 上游类型**：上游的 `ManagedQuota` 形状变化不会让社区版编译失败。
+5. **L0 值在代码里必须读裸标识符**：`globalThis.__KIMI_*__` 不会被 `define` 替换（见上一节）；改完 L0 接线后看 `package-check`
+   的 `mustContain` 在发布物里的结果，不要只看 `tsdown.config.ts` 里有没有写 `...editionDefines()`。
 
 ## 剩下四面：落点测绘（**只是测绘，不是已完成**）
 

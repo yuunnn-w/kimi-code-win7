@@ -76,6 +76,19 @@ export async function gather(version) {
   };
 }
 
+// Only the current conclusion section belongs in a release body. win7-verdict.md also keeps dated
+// measurement history below it, including superseded verdicts ("cannot run", "not yet starting") that
+// must never be published as statements about the shipped asset.
+export function currentVerdictSection(markdown) {
+  const text = String(markdown ?? "").replace(/\r\n/g, "\n");
+  const m = /^## 当前结论[^\n]*$/m.exec(text);
+  if (!m) throw new Error("win7-verdict.md has no '## 当前结论' section — refusing to embed unverified or stale history");
+  const rest = text.slice(m.index);
+  const nextH2 = rest.indexOf("\n## ", m[0].length);
+  const section = (nextH2 >= 0 ? rest.slice(0, nextH2) : rest).trim();
+  return section.replace(/^## 当前结论[^\n]*\n/, "").trim();
+}
+
 export function render(data) {
   const lines = [];
   lines.push(`# kimi-code-win7 ${data.version} — built against Kimi Code Desktop ${data.upstream.version}`);
@@ -143,7 +156,9 @@ export function render(data) {
   lines.push('');
   if (data.verdict) {
     lines.push('## 真机结论 / Measured on real Windows 7 hardware');
-    lines.push(data.verdict.replace(/^#.*/, '').trim());
+    lines.push(currentVerdictSection(data.verdict));
+    lines.push('');
+    lines.push('（按时间的历次测量记录与已撤回的中间判断保存在仓库 `reports/manual/win7-verdict.md` 与 `reports/manual/win7-hostprobe-*.md`，不在本正文重复，以免已被推翻的旧结论与当前已验证事实混淆。）');
     lines.push('');
   } else {
     lines.push('## 尚未验证 / Not yet verified');

@@ -66,9 +66,13 @@ export function parseWindowsVersion(release: string): WindowsVersion | null {
   return { major: Number(m[1]), minor: Number(m[2]), build: Number(m[3]) };
 }
 
+declare global {
+  // Inlined by companion/build `define` (bare identifier only — globalThis.__KIMI_WIN7__ is NOT replaced).
+  var __KIMI_WIN7__: DegradationPlan | undefined;
+}
+
 export function injectedPlan(): DegradationPlan | null {
-  const fromBundle = (globalThis as { __KIMI_WIN7__?: DegradationPlan }).__KIMI_WIN7__;
-  return fromBundle ?? null;
+  return typeof __KIMI_WIN7__ === 'object' && __KIMI_WIN7__ !== null ? __KIMI_WIN7__ : null;
 }
 
 const NO_DEGRADATION: HostCapabilities['degradation'] = {};
@@ -92,8 +96,10 @@ export function detectHost(options: { platform: string; release: string; plan?: 
 
   if (version === null || plan == null) return passthrough(options.platform, version, features);
 
+  // maxWindowsVersion is an inclusive ceiling ("apply when Windows <= maxWindowsVersion"):
+  // with "6.1.7601" the plan applies to Win7 SP1 itself, and passes through on Win8+ (6.2+).
   const ceiling = parseWindowsVersion(plan.applyWhen?.maxWindowsVersion ?? '0.0.0');
-  if (ceiling === null || atLeast(version, ceiling)) return passthrough(options.platform, version, features);
+  if (ceiling === null || rank(version) > rank(ceiling)) return passthrough(options.platform, version, features);
 
   return {
     platform: options.platform,

@@ -54,7 +54,7 @@ schtasks /delete /tn kimi-win7-probe /f >nul 2>nul
 schtasks /create /tn kimi-win7-probe /tr "\"%INSTALLDIR%\KimiCodeCommunity.exe\" --enable-logging" /sc once /st 23:59 /f >nul
 if exist "%APPDATA%\KimiCodeCommunity\chrome_debug.log" del /q "%APPDATA%\KimiCodeCommunity\chrome_debug.log" >nul 2>nul
 schtasks /run /tn kimi-win7-probe
-ping -n 45 127.0.0.1 >nul
+ping -n 36 127.0.0.1 >nul
 echo -- processes --
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /nh 2>nul | find /c "KimiCodeCommunity.exe"

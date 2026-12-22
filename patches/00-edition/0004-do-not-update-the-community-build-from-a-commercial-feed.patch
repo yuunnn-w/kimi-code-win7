@@ -1,7 +1,7 @@
-From c1898fc9a4cd844c6509446b3d008712b06e152a Mon Sep 17 00:00:00 2001
+From 005ab725adcc6215e9ebb9d7116b0b0f8c029098 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 02:14:52 +0800
-Subject: [PATCH 10/11] 00-edition/0004: do not update the community build from
+Subject: [PATCH 10/13] 00-edition/0004: do not update the community build from
  a commercial feed
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

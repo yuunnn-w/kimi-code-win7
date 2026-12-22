@@ -1,7 +1,13 @@
 # 0008 — Electron 在 Windows 7 上的一次运行期查找失败：证据边界与候选修复路径
 
-状态：**未决定（open）**。这条 ADR 的作用是固定「已经排除的方向」和「证据的边界」，
-不是宣布解决方案。它由真机测量与二进制取证支撑（原始记录：`reports/manual/win7-verdict.md`、
+> 2026-12-22 后续状态指引：本文记录的是按时间推进的取证过程，前中段若干「exit 3」「三处改名无效」「缺 dump」等结论
+> 已被后文及后续测量推翻（例如「三处改名」改的是错的 UTF-16/ANSI 字符串组合、改名当时 kit 的 `ProcessPrng` 本身实现有 bug）。
+> 当前有效的根因链（ProcessPrng 双字符串路由与 kit 修复、栈边界 TEB 读取、delay-load 门禁修复，以及 GUI 顶层 `os.hostname()`
+> 的 `GetHostNameW` Win8 缺口和 edition define/import 提升问题）分别见 `docs/win7-compat.md` 和 `docs/adr/0009-edition-define-and-dynamic-lookup.md`。
+> 引用本文早期段落时先看所在小节的日期与撤回说明。
+
+状态：**已解决（resolved，2026-12-22 最终干净安装包真机复核通过）**。这条 ADR 保留按时间推进的取证过程与已排除的方向（含当时被推翻的中间判断）；
+最终生效的根因链见文末「验证状态（最终真机复核更新）」及 ADR-0009、ADR-0010。它由真机测量与二进制取证支撑（原始记录：`reports/manual/win7-verdict.md`、
 `reports/manual/win7-hostprobe-*.md`）。
 
 ## 背景
@@ -362,7 +368,10 @@ decltype(&ProcessPrng) GetProcessPrng() {
 其它 `ProcessPrng` 查找（非致命的回退路径）和其它 `bcryptprimitives` 字符串一律不碰；任一引用不是已验证站点就整体拒绝、不写盘。
 已接入 afterPack（`20-build/0008`），并由 `package-check` 的 `mustTargetKitProcessPrng` 断言复核（源码不触及系统文件，兼容层不注入、不 hook）。
 
-### 验证状态（截至本节写入）
+### 验证状态（最终真机复核更新，2026-12-22 19:4x）
 
-已成立：机制单测（含拒绝路径、幂等）、`kit-smoke` 含 `ProcessPrng` 自检、`make check` 7/7。
-待真机复核：新安装包在裸 Win7 上的 GUI 启动与日志、`probe.cmd terminal` 的 node-pty/native addon 探测（`ProcessPrng` 修好后 node 模式 `-e` 才可执行）。
+已成立（机制与真机全部闭环）：
+- `ProcessPrng` 双字符串路由与 kit 实现、栈边界 TEB 读取、delay-load 门禁全部纳入 `shimimports`/`imports`/`graph` 后，`win7 graph` 对安装包主程序与内置 `bash.exe` 均 0 unresolved，`win7 runcheck` 5/5。
+- `ProcessPrng` 修好后 `ELECTRON_RUN_AS_NODE=1` 下 `-e`、脚本文件、`-p` 与 `os.hostname()` 在裸 Win7 均 exit 0（推翻本文中段「一律 exit 3 不进入 node 求值」的旧判断——那些 `exit 3` 来自路径不存在或旧包）。
+- 最终干净安装包（sha256 `1fb055be3da914fd1b1817f5d5987de52c89794d8dce63b4e5ce4b6efc059240`）零手工替换静默安装到裸 Win7：shell（bash 5.3.20 `SHELL_OK`/`ALL_HELPER_TOOLS_OK`/文件往返）、terminal（`TERM_OK`/`NATIVE_OK 3/8`）、kit-smoke 全项 PASS（`reports/manual/win7-hostprobe-2026-12-22T11-33-06Z.md`）。
+- 默认参数 GUI 启动在 Session 1 存活 45 秒以上（7 个社区进程，`win7fixups` 7/7 加载，外部注入模块为 0），主窗口 `Kimi Code` `IsWindowVisible=1` 最大化可见，日志经 `embedded server listening`/`connected` 到达 `ui-ready at=+3077ms`；后续暴露的 edition 注入与沙盒语义缺口由 ADR-0009 与 ADR-0010 修复并真机闭环（`reports/manual/win7-gui-clean-2026-12-22T11-36Z.md`）。

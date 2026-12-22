@@ -98,9 +98,13 @@ export async function run(argv) {
     for (const step of STEPS) record(step, probe(step));
   }
   if (action === 'run') {
-    const step = argv['--step'];
-    if (!STEPS.includes(step)) fail(`--step must be one of ${STEPS.join(' | ')}`);
-    record(step, probe(step));
+    const requested = argv['--steps']
+      ? String(argv['--steps']).split(',').map((s) => s.trim()).filter(Boolean)
+      : [argv['--step']];
+    for (const step of requested) {
+      if (!STEPS.includes(step)) fail(`--step/--steps entries must be one of ${STEPS.join(' | ')}`);
+      record(step, probe(step));
+    }
   }
 
   writeReport();

@@ -48,6 +48,15 @@
       "why": "Chromium's ProcessPrng lookup is LoadLibraryW(L\"bcryptprimitives.dll\") + GetProcAddress + CHECK; on Win7 the already-loaded System32 copy has no ProcessPrng and the exe dies with 0x80000003 at that int3 (measured). afterPack (20-build/0008 + win7 procprng) points those lookups at our kit, which implements ProcessPrng"
     }
   ],
+  "mustRouteLookup": [
+    {
+      "path": "KimiCodeCommunity.exe",
+      "module": "win7fixups.dll",
+      "sourceModule": "ws2_32.dll",
+      "proc": "GetHostNameW",
+      "why": "libuv uv_os_gethostname resolves ws2_32!GetHostNameW via GetModuleHandleW + GetProcAddress; GetHostNameW is Win8+ (absent on Win7 6.1), so libuv returned UV_ENOSYS and desktop controller top-level code rejected with ERR_SYSTEM_ERROR (measured on Win7 6.1.7601). afterPack (20-build/0008 + win7 lookup) points that lookup's module lea at win7fixups.dll without touching L\"ws2_32.dll\" — static import gates cannot see dynamic GetProcAddress calls"
+    }
+  ],
   "mustNotExist": [
     {
       "path": "resources/app-update.yml",
@@ -59,6 +68,48 @@
       "path": "out/main.cjs",
       "minBytes": 1000,
       "why": "the \"main\" field of the packaged package.json points here. It is a thin loader (the bulk is in sibling out/*.cjs chunks the scan step reads), so the floor is small — but zero or a stub means the executable has nothing to run."
+    },
+    {
+      "path": "out/win7-bootstrap.cjs",
+      "minBytes": 200,
+      "why": "companion/build writes this self-contained CommonJS bootstrap into out/ (editionPlugin bootstrap option) so main.cjs's banner can load it before any chunk"
+    }
+  ],
+  "mustImportFromKit": [
+    {
+      "path": "KimiCodeCommunity.exe",
+      "symbol": "NtQueryInformationProcess",
+      "module": "win7fixups.dll",
+      "host": "ntdll.dll",
+      "why": "semanticRedirects (win7-missing.json) + shimimports move the ntdll.dll descriptor (8 named thunks, 0 ordinals) onto win7fixups.dll so NtQueryInformationProcess(ProcessHandleTable=58) is answered by kit (Win7 ntdll rejects class 58 with 0xC0000003 -> renderer SBOX_FATAL_CLOSEHANDLES=7010), while the other 7 ntdll slots get Win7-verified forwarders back to ntdll"
+    }
+  ],
+  "mustPatchUserAgentHint": [
+    {
+      "path": "KimiCodeCommunity.exe",
+      "why": "components/embedder_support/user_agent_utils.cc GetPreRS5UniversalApiContractVersion() calls NOTREACHED() for Kernel32Version < WIN10 (7); on Win7 Kernel32Version is 4 and GUI startup int3s at RVA 0x352d592 after the [env] log line (measured by minidbg2). win7 useragent (afterPack 20-build/0008) makes pre-WIN10 report major.minor = 0.0 (0.0.0, matching the function's own doc comment and truthful absence of Win10 UAP contract) while Win10 1..6 mapping stays unchanged"
+    }
+  ],
+  "mustRequireFirstInArchive": [
+    {
+      "path": "out/main.cjs",
+      "module": "./win7-bootstrap.cjs",
+      "why": "rolldown hoists chunk require() calls above module body statements: identity (KIMI_CODE_HOME, userData, app.setName) must run from win7-bootstrap.cjs as the FIRST local require in main.cjs, before ui-state/controller chunks read paths or call os.hostname() at module top level (measured: import-first ordering still let ui-state run first and used ~/.kimi-code + official userData)"
+    }
+  ],
+  "mustContain": [
+    {
+      "where": "archive:out/",
+      "extensions": [".cjs"],
+      "exclude": ["win7-bootstrap.cjs"],
+      "strings": [".kimi-code-community", "--disable-direct-composition"],
+      "why": "__KIMI_EDITION__ and __KIMI_WIN7__ must be inlined into the bundled module code itself (companion/edition reads bare __KIMI_EDITION__; globalThis.__KIMI_EDITION__ silently returned upstream FALLBACK identity with empty features and no Win7 command-line switches)"
+    },
+    {
+      "where": "dir:resources/desktop-dist/assets",
+      "extensions": [".js"],
+      "strings": [".kimi-code-community"],
+      "why": "renderer feature() gates read the same inlined edition manifest; renderer and main must agree on which edition is running"
     }
   ],
   "mustNotBeInArchive": [

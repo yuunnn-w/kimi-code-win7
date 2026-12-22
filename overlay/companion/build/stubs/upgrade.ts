@@ -10,6 +10,8 @@
  * change then cannot break the community build, and there is no import edge back into app-core.
  */
 
+import { identity } from '../../edition/index';
+
 type RegionLike = string | null;
 
 export function setUpgradeRegion(region: RegionLike): void {
@@ -27,8 +29,7 @@ export async function resolveUpgradeRegion(probe: () => Promise<RegionLike>): Pr
 
 /** Kept because callers deep-link it from menus; it points at the docs, never at a store. */
 export function getUpgradeUrl(_section?: 'pricing'): string {
-  const edition = (globalThis as { __KIMI_EDITION__?: { identity?: { docsUrl?: string } } }).__KIMI_EDITION__;
-  return edition?.identity?.docsUrl ?? 'https://moonshotai.github.io/kimi-code/';
+  return identity().docsUrl || 'https://moonshotai.github.io/kimi-code/';
 }
 
 /** No plan to buy, so this is an explicit no-op: the call sites stay, the paywall does not. */

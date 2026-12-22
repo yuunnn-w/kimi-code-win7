@@ -214,6 +214,267 @@ int main(int argc, char **argv)
         ro_uninit();
     }
 
-    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng, stack limits, HSTRING/RoInitialize)\n");
+    {
+        typedef int (WINAPI *gethostname_w_smoke_t)(WCHAR *, int);
+        gethostname_w_smoke_t gh = (gethostname_w_smoke_t)(void *)GetProcAddress(fixups, "GetHostNameW");
+        WCHAR wbuf[256];
+        int r;
+        if (gh == NULL) {
+            fprintf(stderr, "FAIL: win7fixups.dll is missing GetHostNameW\n");
+            return 1;
+        }
+        memset(wbuf, 0, sizeof(wbuf));
+        r = gh(wbuf, 256);
+        if (r != 0 || wbuf[0] == L'\0' || wbuf[255] != L'\0') {
+            fprintf(stderr, "FAIL: GetHostNameW returned %d (first wchar=%u, last=%u)\n", r, (unsigned)wbuf[0], (unsigned)wbuf[255]);
+            return 1;
+        }
+    }
+
+    {
+        typedef BOOL (WINAPI *mit_get_smoke_t)(HANDLE, int, void *, SIZE_T);
+        mit_get_smoke_t gm = (mit_get_smoke_t)(void *)GetProcAddress(fixups, "GetProcessMitigationPolicy");
+        unsigned char mbuf[16];
+        size_t mi;
+        if (gm == NULL) {
+            fprintf(stderr, "FAIL: win7fixups.dll is missing GetProcessMitigationPolicy\n");
+            return 1;
+        }
+        if (getenv("KIMI_KIT_EMULATE_ONLY") != NULL || GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetProcessMitigationPolicy") == NULL) {
+            /* Either forced emulation, or the real OS (Win7) lacks the API so kit runs its fallback. */
+            memset(mbuf, 0xAA, sizeof(mbuf));
+            if (!gm(GetCurrentProcess(), 5, mbuf, 8)) {
+                fprintf(stderr, "FAIL: GetProcessMitigationPolicy Win7 query fallback returned FALSE (Chromium CHECKs this)\n");
+                return 1;
+            }
+            for (mi = 0; mi < 8; mi += 1) {
+                if (mbuf[mi] != 0) {
+                    fprintf(stderr, "FAIL: GetProcessMitigationPolicy Win7 query mask byte %u = %u, expected 0\n", (unsigned)mi, (unsigned)mbuf[mi]);
+                    return 1;
+                }
+            }
+        } else {
+            /* Default mode delegates to the host's real export; struct sizes for policy 5 vary by OS,
+             * so just prove delegation runs cleanly (no crash) with a zero-length null buffer. */
+            (void)gm(GetCurrentProcess(), 5, NULL, 0);
+        }
+    }
+
+    {
+        typedef BOOL (WINAPI *dup_smoke_t)(HANDLE, HANDLE, HANDLE, LPHANDLE, DWORD, BOOL, DWORD);
+        dup_smoke_t dup_fn = (dup_smoke_t)(void *)GetProcAddress(fixups, "DuplicateHandle");
+        ACL dacl;
+        SECURITY_DESCRIPTOR sd;
+        SECURITY_ATTRIBUTES sa = { sizeof(sa), &sd, FALSE };
+        HANDLE h = NULL, h2 = NULL, hRO = NULL, out = NULL, dupSame = NULL;
+        InitializeAcl(&dacl, sizeof(dacl), ACL_REVISION);
+        InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+        SetSecurityDescriptorDacl(&sd, TRUE, &dacl, FALSE);
+        h = CreateFileMappingW(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, 65536, NULL);
+        if (dup_fn == NULL || h == NULL) {
+            fprintf(stderr, "FAIL: kit DuplicateHandle export or test mapping missing\n");
+            return 1;
+        }
+        DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &h2,
+                        FILE_MAP_READ | FILE_MAP_WRITE | SECTION_QUERY | READ_CONTROL, FALSE, 0);
+        DuplicateHandle(GetCurrentProcess(), h2, GetCurrentProcess(), &hRO,
+                        FILE_MAP_READ | SECTION_QUERY, FALSE, 0);
+        SetLastError(0);
+        if (hRO == NULL || dup_fn(GetCurrentProcess(), hRO, GetCurrentProcess(), &out, FILE_MAP_WRITE, FALSE, 0) != FALSE
+            || GetLastError() != ERROR_ACCESS_DENIED) {
+            fprintf(stderr, "FAIL: DuplicateHandle granted write access to a read-only section handle (Win7 escalation gap)\n");
+            return 1;
+        }
+        /* Normal read-only duplication and SAME_ACCESS must keep working unchanged. */
+        if (!dup_fn(GetCurrentProcess(), hRO, GetCurrentProcess(), &out, FILE_MAP_READ | SECTION_QUERY, FALSE, 0) || out == NULL) {
+            fprintf(stderr, "FAIL: DuplicateHandle read-only pass-through broken\n");
+            return 1;
+        }
+        CloseHandle(out);
+        out = NULL;
+        if (!dup_fn(GetCurrentProcess(), hRO, GetCurrentProcess(), &dupSame, 0, FALSE, DUPLICATE_SAME_ACCESS) || dupSame == NULL) {
+            fprintf(stderr, "FAIL: DuplicateHandle DUPLICATE_SAME_ACCESS broken\n");
+            return 1;
+        }
+        CloseHandle(dupSame);
+        CloseHandle(hRO);
+        CloseHandle(h2);
+        CloseHandle(h);
+    }
+
+    {
+        typedef BOOL (WINAPI *upd_attr_smoke_t)(void *, DWORD, ULONG_PTR, void *, SIZE_T, void *, SIZE_T *);
+        typedef BOOL (WINAPI *init_attr_smoke_t)(void *, DWORD, DWORD, SIZE_T *);
+        typedef void (WINAPI *del_attr_smoke_t)(void *);
+        upd_attr_smoke_t up_kit = (upd_attr_smoke_t)(void *)GetProcAddress(fixups, "UpdateProcThreadAttribute");
+        upd_attr_smoke_t up_real = (upd_attr_smoke_t)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "UpdateProcThreadAttribute");
+        init_attr_smoke_t init_a = (init_attr_smoke_t)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "InitializeProcThreadAttributeList");
+        del_attr_smoke_t del_a = (del_attr_smoke_t)(void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "DeleteProcThreadAttributeList");
+        SIZE_T sz = 0, sz2;
+        void *list;
+        HANDLE job, ev;
+        SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+        HANDLE hl[1];
+        int realSupportsJobList;
+        int jobListFailed50OnWin = 0;
+
+        if (!up_kit || !up_real || !init_a || !del_a) {
+            fprintf(stderr, "FAIL: missing thread attribute exports for kit test\n");
+            return 1;
+        }
+        job = CreateJobObjectA(NULL, NULL);
+        ev = CreateEventW(&sa, TRUE, FALSE, NULL);
+        hl[0] = ev;
+
+        /* Probe real OS support for JOB_LIST (0x2000d) on its own scratch list. */
+        {
+            SIZE_T ssz = 0, ssz2;
+            init_a(NULL, 1, 0, &ssz);
+            void *slist = HeapAlloc(GetProcessHeap(), 0, ssz);
+            ssz2 = ssz;
+            init_a(slist, 1, 0, &ssz2);
+            SetLastError(0);
+            if (!up_real(slist, 0, 0x2000dUL, &job, sizeof(HANDLE), NULL, NULL)) {
+                if (GetLastError() == ERROR_NOT_SUPPORTED) jobListFailed50OnWin = 1;
+            }
+            realSupportsJobList = jobListFailed50OnWin ? 0 : 1;
+            del_a(slist);
+            HeapFree(GetProcessHeap(), 0, slist);
+        }
+        (void)realSupportsJobList;
+
+        init_a(NULL, 4, 0, &sz);
+        list = HeapAlloc(GetProcessHeap(), 0, sz);
+        sz2 = sz;
+        init_a(list, 4, 0, &sz2);
+
+        if (!up_kit(list, 0, 0x20002UL /* HANDLE_LIST */, hl, sizeof(HANDLE), NULL, NULL)) {
+            fprintf(stderr, "FAIL: kit UpdateProcThreadAttribute failed for supported HANDLE_LIST\n");
+            return 1;
+        }
+
+        if (jobListFailed50OnWin) {
+            /* Real OS lacks JOB_LIST (Win7 or forced path): kit must omit it and return TRUE. */
+            SetLastError(0);
+            if (!up_kit(list, 0, 0x2000dUL, &job, sizeof(HANDLE), NULL, NULL) || GetLastError() != ERROR_SUCCESS) {
+                fprintf(stderr, "FAIL: kit UpdateProcThreadAttribute did not tolerate unsupported JOB_LIST\n");
+                return 1;
+            }
+            /* Also SECURITY_CAPABILITIES (0x20009) unsupported on Win7. */
+            {
+                unsigned char scbuf[24];
+                int zi;
+                for (zi = 0; zi < 24; zi++) scbuf[zi] = 0;
+                if (!up_kit(list, 0, 0x20009UL, scbuf, sizeof(scbuf), NULL, NULL)) {
+                    fprintf(stderr, "FAIL: kit UpdateProcThreadAttribute did not tolerate unsupported SECURITY_CAPABILITIES\n");
+                    return 1;
+                }
+            }
+
+            /* Prove the resulting partial list really spawns a child via CreateProcess on this OS. */
+            {
+                STARTUPINFOEXW siex;
+                PROCESS_INFORMATION pi;
+                wchar_t cmdline[] = L"C:\\Windows\\System32\\cmd.exe /c exit 42";
+                DWORD ec = 0;
+                memset(&siex, 0, sizeof(siex));
+                siex.StartupInfo.cb = sizeof(siex);
+                siex.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)list;
+                memset(&pi, 0, sizeof(pi));
+                SetLastError(0);
+                if (!CreateProcessW(NULL, cmdline, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, NULL, NULL, (LPSTARTUPINFOW)&siex, &pi)) {
+                    fprintf(stderr, "FAIL: CreateProcess after kit skipped attributes failed err=%lu\n", GetLastError());
+                    return 1;
+                }
+                WaitForSingleObject(pi.hProcess, 5000);
+                GetExitCodeProcess(pi.hProcess, &ec);
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+                if (ec != 42) {
+                    fprintf(stderr, "FAIL: child from partial attribute list exited %lu, expected 42\n", ec);
+                    return 1;
+                }
+            }
+        } else {
+            /* Newer OS with real JOB_LIST support: kit must delegate and accept valid job handle. */
+            if (!up_kit(list, 0, 0x2000dUL, &job, sizeof(HANDLE), NULL, NULL)) {
+                fprintf(stderr, "FAIL: kit UpdateProcThreadAttribute delegation for JOB_LIST failed err=%lu\n", GetLastError());
+                return 1;
+            }
+        }
+
+        del_a((LPPROC_THREAD_ATTRIBUTE_LIST)list);
+        HeapFree(GetProcessHeap(), 0, list);
+        CloseHandle(ev);
+        CloseHandle(job);
+    }
+
+    {
+        typedef BOOL (WINAPI *set_mit_smoke_t)(int, const void *, SIZE_T);
+        set_mit_smoke_t sm = (set_mit_smoke_t)(void *)GetProcAddress(fixups, "SetProcessMitigationPolicy");
+        DWORD polVal = 1;
+        if (sm == NULL) {
+            fprintf(stderr, "FAIL: missing SetProcessMitigationPolicy export\n");
+            return 1;
+        }
+        if (GetProcAddress(GetModuleHandleA("kernel32.dll"), "SetProcessMitigationPolicy") == NULL || getenv("KIMI_KIT_EMULATE_ONLY") != NULL) {
+            if (!sm(2 /* ProcessDynamicCodePolicy */, &polVal, 4)) {
+                fprintf(stderr, "FAIL: SetProcessMitigationPolicy Win7 fallback returned FALSE\n");
+                return 1;
+            }
+        }
+    }
+
+    {
+        typedef long (NTAPI *qip_smoke_t)(HANDLE, unsigned long, void *, unsigned long, unsigned long *);
+        qip_smoke_t qip = (qip_smoke_t)(void *)GetProcAddress(fixups, "NtQueryInformationProcess");
+        unsigned long retLen = 0, ret2 = 0;
+        long st1, st2;
+        unsigned char *buf;
+        unsigned long n, i, foundEv = 0, foundMap = 0;
+        HANDLE ev = CreateEventW(NULL, TRUE, FALSE, NULL);
+        HANDLE mp = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, 4096, NULL);
+        unsigned long hEv = (unsigned long)(ULONG_PTR)ev, hMap = (unsigned long)(ULONG_PTR)mp;
+        unsigned long class20Cnt = 0, realHc = 0;
+
+        if (!qip || !ev || !mp) {
+            fprintf(stderr, "FAIL: missing NtQueryInformationProcess export\n");
+            return 1;
+        }
+        /* Allocate a generous buffer up front: both Win7 emulation and native Win11 class 58 write
+         * the uint32 handle array into it and report byte count in ret2. */
+        {
+            unsigned long cap = 4UL * 1024UL * 1024UL;
+            buf = (unsigned char *)HeapAlloc(GetProcessHeap(), 0, cap);
+            if (!buf) return 1;
+            st2 = qip(GetCurrentProcess(), 58, buf, cap, &ret2);
+            if (st2 != 0 || ret2 == 0 || ret2 > cap || (ret2 % 4) != 0) {
+                fprintf(stderr, "FAIL: class 58 query st=0x%lx ret2=%lu cap=%lu\n", (unsigned long)st2, ret2, cap);
+                HeapFree(GetProcessHeap(), 0, buf);
+                return 1;
+            }
+        }
+        (void)st1; (void)retLen;
+        n = ret2 / 4;
+        for (i = 0; i < n; i++) {
+            unsigned long v = ((unsigned long *)buf)[i];
+            if (v == hEv) foundEv = 1;
+            if (v == hMap) foundMap = 1;
+        }
+        HeapFree(GetProcessHeap(), 0, buf);
+        if (!foundEv || !foundMap) {
+            fprintf(stderr, "FAIL: class 58 list missing known handles ev=%lu(%lu) map=%lu(%lu) n=%lu\n", hEv, foundEv, hMap, foundMap, n);
+            return 1;
+        }
+        GetProcessHandleCount(GetCurrentProcess(), &realHc);
+        if (qip(GetCurrentProcess(), 20 /* ProcessHandleCount */, &class20Cnt, 4, &retLen) != 0 || class20Cnt != realHc) {
+            fprintf(stderr, "FAIL: non-58 class 20 passthrough mismatch class20=%lu real=%lu\n", class20Cnt, realHc);
+            return 1;
+        }
+        CloseHandle(ev);
+        CloseHandle(mp);
+    }
+
+    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng, stack limits, HSTRING/RoInitialize, GetHostNameW, GetProcessMitigationPolicy, DuplicateHandle read-only guard, UpdateProcThreadAttribute, ProcessHandleTable class 58)\n");
     return 0;
 }

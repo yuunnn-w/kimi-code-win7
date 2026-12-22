@@ -1,6 +1,38 @@
 # Windows 7 结论（当前状态在最前；下面是按时间的测量记录）
 
-## 当前结论（2026-12-22 04:1x）
+## 当前结论（2026-12-22 19:4x）：干净安装包在裸 Windows 7 SP1 x64 上端到端跑通（无 VxKex、零手工替换）
+
+测试机 `azusa@192.168.0.107`（Windows 7 SP1 x64，`6.1.7601`）上，官方 `C:\Program Files\Kimi Code\` 与社区版完全分开、同时共存。社区版全程**未使用 VxKex**（所有 `probe.cmd` 步骤前置 `PRECONDITIONS_OK`；GUI 7 个进程模块表实测 `kexdll=0`、`verifier=0`、`kxcryp=0`），安装后**没有替换过任何文件**（已装 `KimiCodeCommunity.exe` sha256 `304e2869cee65ef3fefe36becefd534f6416f29f4ff84d5bae6edabc3c76c52a` == 构建目录 `win-unpacked` 里的同名字节）。
+
+本次验证的安装包：`kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`
+- size：`148,620,784` 字节；sha256：`1fb055be3da914fd1b1817f5d5987de52c89794d8dce63b4e5ce4b6efc059240`。
+- 注意：这是**本工作站**干净 `build package` 并通过全部构建门禁与下述真机测试的安装包。CI `app` job 全绿后会发布它自己构建的同配方安装包到 `v0.1.0`（同一配方在不同机器上因 PE 时间戳/node-pty 中间文件等会有字节差异）；当前线上资产请以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 的 `size`/`digest` 为准，线上资产的下载复核结果在 release 正文核对步骤单独确认。
+
+逐条对照本项目完成判据：
+
+1. **导入链可满足（已成立）**：`win7 graph` 沿完整导入链（含 delay-load 与 forwarder）验证 `KimiCodeCommunity.exe` 与内置 `resources/windows-bash/usr/bin/bash.exe` 两条链均 **0 unresolved**；`win7 imports` 0 未覆盖、0 UCRT 导入者；YY.Depends.Analyzer `win7 depends` **254 个二进制 0 failing**；`package-check` **668 项断言全过**（`win-unpacked` 与 `install-check` 静默安装后的树都 668/668）；`win7 runcheck` **5/5**（含真起 pty `PTY_OK` 与 `NATIVE_OK 3/8`）；`check-bundle` **4/4**。
+2. **真机 shell、终端与文件/shell 工具（已成立）**（原始报告 `win7-hostprobe-2026-12-22T11-33-06Z.md`、`win7-gui-clean-2026-12-22T11-36Z.md`）：
+   - 静默安装 `installer_exit=0`，`win7fixups.dll` 随包安装。
+   - `probe.cmd shell`：bash `5.3.20(2)-release`、`SHELL_OK`、`MSYS_NT-6.1-7601 3.6.11-00eb8435.x86_64`（msys2-runtime 3.6.11 未降版本）、`ALL_HELPER_TOOLS_OK`（bash 内部启动 ls/grep/sed/tar 等辅助工具全过），exit 0。
+   - 文件工具往返：bash `--noprofile --norc` 下写文件、读回校验、删除临时文件成功（`FILE_ROUNDTRIP_OK`，exit 0）。
+   - `probe.cmd terminal`：包内 node-pty 在包内运行时里通过 winpty（0.4.4-dev）真起 `cmd` 并读到输出（`TERM_OK`，exit 0）；本平台全部原生 addon 在发布运行时中加载成功（`NATIVE_OK 3/8`，exit 0）。
+   - `kit-smoke` 在 Win7 全项 PASS：地址等待超时/唤醒、单调时钟、ProcessPrng、栈边界、HSTRING/RoInitialize、GetHostNameW、GetProcessMitigationPolicy、DuplicateHandle 只读句柄守卫、UpdateProcThreadAttribute、NtQueryInformationProcess 类 58 本进程句柄枚举。
+3. **真机应用进程启动、窗口与日志（已成立，不再是 0xC0000005）**：默认参数（仅 `--enable-logging`，无 `--user-data-dir` 覆盖）在 Session 1 启动 45 秒后：
+   - **7 个社区进程在 Session 1 全部存活**（主进程、crashpad-handler、gpu-process、network utility、3 个 renderer），主进程 `Responding=True`；`win7fixups.dll` 在 **7/7** 进程加载。
+   - **主窗口真实可见**：Session 1 内 `EnumWindows` 实测 `hwnd=262650`、类 `Chrome_WidgetWin_1`、标题 **`Kimi Code`**、`IsWindowVisible=1`、非最小化、最大化矩形 `-11,0-1931,1035`。
+   - **完整启动日志**：`os=win32 6.1.7601 (kernel 6.1.7601) electron=45.1.0 chrome=156.0.8078.49` → `[win7-compat] degraded for Windows 6.1 ... needsCompatKit:true`（Win7 降级开关生效）→ `window-created` → `embedded server listening on http://127.0.0.1:50731` 与 `connected to` → `app://renderer/index.html` 加载完成 → `ui-mounted` → renderer 启动检查 `auth.check ok`、`server.health ok`、`server.models ok`、`server.server-meta ok`、`config.load ok`、`sessions.first-page ok`、`sessions.workspaces.list ok`、`sessions.workspaces.home ok`、`sessions.initial ok` → **`ui-ready at=+3077ms`**。无 `renderer gone`、无 `FATAL`、无 `0xC0000005`。GPU 使用 `gpu_compositing:disabled_software` 降级路径正常运行。
+   - `os.hostname()` 在包内运行时（`ELECTRON_RUN_AS_NODE=1`）返回 `azusa-PC`（exit 0）。
+4. **社区版与官方完全分离（真机已证实）**：社区写 `~/.kimi-code-community`（日志、crashpad）与 `%APPDATA%\KimiCodeCommunity`（userData），AppUserModelID `dev.kimi-code-win7.community`，卸载项 `KimiCodeCommunity`；官方 `~/.kimi-code` 未被社区写入。测试窗内官方主日志 `731,971 → 731,971` 字节（`appendedLines=0`，无社区 PID 混入），官方 `Kimi Code.exe` 进程始终 **7** 个。唯一交叉现象是官方占用了两个全局快捷键（`Shift+CommandOrControl+Space`、`Shift+CommandOrControl+S`），社区仅记 `already taken` 警告继续运行。
+5. **门禁与测试（已成立）**：`make check` 7/7 PASS，`node --test "tests/**/*.test.mjs"` 29/29 PASS，`kit build` 与 `kit smoke`（默认委托 + `KIMI_KIT_EMULATE_ONLY=1`）PASS，series 顺序 `git am --3way` 13/13 干净落地。CI 与线上 release 资产的最新核对状态以 GitHub Actions 记录与线上 asset `digest` 复核为准。
+
+**仍然成立的边界（如实声明，不算已完成）**：
+- 未给社区版配置模型 provider / BYOK 凭据（也未借用官方凭据），因此**未实测真实 LLM 对话 turn**；已验证的是到 `ui-ready` 的完整应用启动链、内嵌 server 健康/模型列表/配置/会话接口与 shell/终端/文件往返。
+- GUI 日志里 `Windows Bash selected bundled=false source=system path="C:\Program Files\Git\bin\bash.exe"` 是上游 `resolveWindowsBashEnv` 在系统 Git Bash 通过检查时的优先策略；内置自带 shell 已由 `probe.cmd shell` 单独证明在 Win7 可用。
+- 去商业化：`plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry` 为 `implemented`（有构建/打包断言证据）；`account-oauth`、`business-membership`、`feedback-survey`、`remote-control` 仍为 `declared`（已建模、已列入清单，**尚未接线**）。
+- 安装包与应用未做代码签名（SmartScreen 提示属于未签名应用的常见现象；兼容层自身不使用注入/hook，不依赖 VxKex）。
+
+
+## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 
 **「在 Windows 7 上可用」仍未有结论**（真机自 02:5x 起关机）。这一节变化的是**发布物本身的可信度**：
 

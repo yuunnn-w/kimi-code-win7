@@ -34,6 +34,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fail, log } from '../lib/fsx.mjs';
 import { PeFile } from '../lib/pe.mjs';
+import { isKitDynamicLookupSite } from './lookup.mjs';
 
 const IMAGE_SCN_MEM_EXECUTE = 0x20000000;
 
@@ -190,11 +191,21 @@ export function retargetProcessPrng(buf, options = {}) {
     return xrefs.length;
   };
 
+  // `alreadyOccurrences` are strings that ALREADY say `win7fixups.dll` — this tool never rewrites their
+  // bytes (only `source` occurrences are overwritten, and those still require 100% ProcessPrng xrefs).
+  // Alongside checked ProcessPrng lookups, an existing kit string may also be referenced by verified
+  // `win7 lookup` sites (module-handle call + GetProcAddress of a name this kit actually exports), which
+  // is intentional and safe because the string already names the kit.
+  const kitExports = options.kitExports ? new Set(options.kitExports) : null;
   for (const occ of alreadyOccurrences) {
     if ((refs.get(occ.rva) ?? []).length === 0) continue;
-    const n = checkOcc(occ, 'already');
-    if (typeof n === 'string') return { ok: false, sites: siteCount, changed: 0, reason: n };
-    siteCount += n;
+    const xrefs = refs.get(occ.rva) ?? [];
+    const isPrng = (x) => isCheckedProcessPrngLookup(buf, secs, slotNames, refs, x.src, occ.rva, procRvas);
+    const bad = xrefs.filter((x) => !isPrng(x) && !(kitExports && isKitDynamicLookupSite(buf, secs, slotNames, x.src, occ.rva, kitExports)));
+    if (bad.length) {
+      return { ok: false, sites: siteCount, changed: 0, reason: `refusing: kit string at RVA 0x${occ.rva.toString(16)} has ${bad.length} xref(s) that are neither checked ProcessPrng lookups nor verified kit-export lookups (${bad.map((b) => '0x' + b.src.toString(16)).join(', ')})` };
+    }
+    siteCount += xrefs.filter(isPrng).length;
   }
   for (const occ of stringOccurrences) {
     const xrefs = refs.get(occ.rva) ?? [];
@@ -259,7 +270,13 @@ export async function run(argv) {
         fail(`win7 procprng: ${kitFile} does not export ProcessPrng`);
       }
     }
-    const result = retargetProcessPrng(buf, { moduleName });
+    let kitExports;
+    try {
+      kitExports = new PeFile(await readFile(path.join(path.dirname(file), moduleName))).exports();
+    } catch {
+      kitExports = undefined;
+    }
+    const result = retargetProcessPrng(buf, { moduleName, kitExports });
     if (!result.ok) fail(`win7 procprng: ${file}: ${result.reason}`);
     sites += result.sites;
     changed += result.changed;

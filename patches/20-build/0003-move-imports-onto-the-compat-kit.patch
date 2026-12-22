@@ -1,7 +1,7 @@
-From 8473b99f11658c8ed9614f39ebbcf6d8b838db87 Mon Sep 17 00:00:00 2001
+From 19b858ef3437eb3fa4ea641091b51acb29060342 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 23:18:52 +0800
-Subject: [PATCH 07/11] 20-build/0003: move unresolvable imports onto the
+Subject: [PATCH 07/13] 20-build/0003: move unresolvable imports onto the
  compat kit
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

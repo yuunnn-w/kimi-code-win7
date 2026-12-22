@@ -1,7 +1,7 @@
-From e636ba575ca2accfcc61aef17fceaadac95263bc Mon Sep 17 00:00:00 2001
+From 2f5b9e825614330047ddbf11bb8e4c797f264b49 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:26:11 +0800
-Subject: [PATCH 02/11] 00-edition/0002: apply the edition plugin to both
+Subject: [PATCH 02/13] 00-edition/0002: apply the edition plugin to both
  desktop bundles
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>
@@ -22,12 +22,12 @@ Risk: medium
 Anchors: apps/desktop/tsdown.config.ts#plugins, apps/desktop/vite.renderer.config.ts#defineConfig
 Verified: 2026-12-21 9d2c7ea
 ---
- apps/desktop/tsdown.config.ts        | 5 ++++-
+ apps/desktop/tsdown.config.ts        | 8 +++++++-
  apps/desktop/vite.renderer.config.ts | 5 +++++
- 2 files changed, 9 insertions(+), 1 deletion(-)
+ 2 files changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/apps/desktop/tsdown.config.ts b/apps/desktop/tsdown.config.ts
-index af80999..4b4dedf 100644
+index af80999..b4d0d7d 100644
 --- a/apps/desktop/tsdown.config.ts
 +++ b/apps/desktop/tsdown.config.ts
 @@ -1,4 +1,6 @@
@@ -37,12 +37,22 @@ index af80999..4b4dedf 100644
  import { esmEntryAlias } from '../../build/esm-entry-alias.mjs';
  import { browserAotPlugin } from './scripts/browser-aot-plugin.mjs';
  import { rawTextPlugin } from './scripts/raw-text-plugin.mjs';
-@@ -33,11 +35,12 @@ export default defineConfig(Object.entries(entries).map(([name, entry]): UserCon
+@@ -25,6 +27,9 @@ export default defineConfig(Object.entries(entries).map(([name, entry]): UserCon
+   platform: 'node',
+   target: 'node20',
+   outDir: 'out',
++  // kimi-code-win7: CJS output hoists chunk require() calls above module statements, so identity and
++  // Win7 command-line switches live in win7-bootstrap.cjs loaded from banner before any chunk runs.
++  banner: name === 'main' ? 'require("./win7-bootstrap.cjs");' : undefined,
+   clean: name === 'main',
+   dts: false,
+   minify: !isDev,
+@@ -33,11 +38,12 @@ export default defineConfig(Object.entries(entries).map(([name, entry]): UserCon
      ...(name === 'main' ? {} : { codeSplitting: false }),
      ...(isPreviewBundle ? { dynamicImportInCjs: false } : {}),
    },
 -  plugins: [rawTextPlugin(), ...(name.includes('preload') ? [browserAotPlugin()] : [])],
-+  plugins: [rawTextPlugin(), editionPlugin({ workspaceRoot: join(import.meta.dirname, '..', '..') }), ...(name.includes('preload') ? [browserAotPlugin()] : [])],
++  plugins: [rawTextPlugin(), editionPlugin({ workspaceRoot: join(import.meta.dirname, '..', '..'), bootstrap: name === 'main' }), ...(name.includes('preload') ? [browserAotPlugin()] : [])],
    alias: esmEntryAlias,
    define: {
      __KIMI_CORE_VERSION__: JSON.stringify(KIMI_CORE_VERSION),

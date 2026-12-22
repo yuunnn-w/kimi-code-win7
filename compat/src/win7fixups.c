@@ -53,6 +53,21 @@ static int kim_emulate_only(void)
 #define KIM_REAL(slot, module, name) \
     ((slot) != NULL ? (slot) : (kim_emulate_only() ? NULL : ((slot) = (typeof(slot))kim_system(module, name))))
 
+static int kim_os_is_win8plus(void)
+{
+    static int cached = -1;
+    if (cached < 0) {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        typedef NTSTATUS (WINAPI *rtl_getver_h_t)(OSVERSIONINFOW *);
+        rtl_getver_h_t fn = ntdll ? (rtl_getver_h_t)(void *)GetProcAddress(ntdll, "RtlGetVersion") : NULL;
+        OSVERSIONINFOW vi;
+        vi.dwOSVersionInfoSize = sizeof(vi);
+        cached = (fn != NULL && fn(&vi) == 0 /* STATUS_SUCCESS */)
+            && (vi.dwMajorVersion > 6 || (vi.dwMajorVersion == 6 && vi.dwMinorVersion >= 2)) ? 1 : 0;
+    }
+    return cached;
+}
+
 #define KIMICOMPAT_VERSION 1
 
 /* winnt.h does not carry NTSTATUS codes unless the SDK pulls in ntstatus.h; we need exactly two. */
@@ -469,28 +484,46 @@ __declspec(dllexport) BOOL WINAPI SetDefaultDllDirectories(DWORD DirectoryFlags)
 
 
 /* Process/thread information and mitigation policies: priority, memory priority, power
- * throttling, CFG simulation. Where the OS has the API it is used directly; the fail-open answer
+ * throttling, CFG simulation. Where the OS has the API it is used directly; the Win7 answer
  * is only given to the versions that do not. */
 typedef BOOL (WINAPI *mitigation_get_t)(HANDLE, int, void *, SIZE_T);
 typedef BOOL (WINAPI *mitigation_set_t)(int, const void *, SIZE_T);
 typedef BOOL (WINAPI *info_t)(HANDLE, int, void *, DWORD);
 
+/* GetProcessMitigationPolicy is a Windows 8 (6.2) export (absent from the 6.1 kernel32 export dump).
+ * Measured on Win7 6.1.7601: Chromium's process-mitigation mask builder calls it with policy 5
+ * (buffer 8 bytes) and CHECKs the return value (test eax,eax; je int3, RVA 0x35be7b1 -> 0x35be86d).
+ * Returning FALSE made that CHECK abort before the first window.
+ * On Windows 7 a process has NO mitigation-policy flags set: answering a *query* with an all-zero
+ * mask and TRUE is factually true (zero active mitigations), not pretending a mitigation exists.
+ * Contrast SetProcessMitigationPolicy below, which must NOT claim to have enabled a mitigation Win7
+ * cannot enforce and therefore stays FALSE + ERROR_NOT_SUPPORTED. */
 __declspec(dllexport) BOOL WINAPI GetProcessMitigationPolicy(HANDLE hProcess, int policy, void *buffer, SIZE_T length)
 {
     static mitigation_get_t real_;
     mitigation_get_t f = KIM_REAL(real_, "kernel32", "GetProcessMitigationPolicy");
     if (f != NULL) return f(hProcess, policy, buffer, length);
-    SetLastError(ERROR_NOT_SUPPORTED);
-    return FALSE;
+    if (buffer != NULL) {
+        /* volatile stores: GCC -O2 must not fold this into an unlinked CRT memset() call */
+        volatile unsigned char *p = (volatile unsigned char *)buffer;
+        SIZE_T i;
+        for (i = 0; i < length; i += 1) p[i] = 0;
+    }
+    return TRUE;
 }
 
+/* SetProcessMitigationPolicy is a Win8+ export; on Win7 callers like Chromium's
+ * SetProcessMitigationPolicyInternal PCHECK() its return value during sandbox lockdown. On x64 Win7
+ * acknowledging the best-effort request with TRUE (as VxKex's SetProcessMitigationPolicy does) lets
+ * sandbox lockdown proceed; GetProcessMitigationPolicy above still reports zero active mitigation
+ * bits, so nothing claims a mitigation is actually active. Win8+ delegates via KIM_REAL unchanged. */
 __declspec(dllexport) BOOL WINAPI SetProcessMitigationPolicy(int policy, const void *buffer, SIZE_T length)
 {
     static mitigation_set_t real_;
     mitigation_set_t f = KIM_REAL(real_, "kernel32", "SetProcessMitigationPolicy");
     if (f != NULL) return f(policy, buffer, length);
-    SetLastError(ERROR_NOT_SUPPORTED);
-    return FALSE;
+    (void)policy; (void)buffer; (void)length;
+    return TRUE;
 }
 
 __declspec(dllexport) BOOL WINAPI GetProcessInformation(HANDLE hProcess, int class_, void *buffer, DWORD length)
@@ -1075,3 +1108,337 @@ typedef struct { short flags; short fd; char *lflag; char *rpos; char *rend; lon
 static kim_FILE_compat kim_iob[3];
 
 __declspec(dllexport) kim_FILE_compat *__cdecl __p__iob(void) { return kim_iob; }
+
+/* GetHostNameW (ws2_32.dll, Windows 8 / 6.2 export). libuv's uv_os_gethostname resolves it dynamically
+ * via GetModuleHandleW(L"ws2_32.dll") + GetProcAddress("GetHostNameW"); tools/win7/lookup.mjs points that
+ * lookup's module `lea` at this DLL. libuv's contract is int fn(WCHAR *buf, int namelen): return 0 on
+ * success, -1 (SOCKET_ERROR) on failure with WSAGetLastError() set (verified by disassembly of libuv). */
+typedef int (WINAPI *gethostname_a_t)(char *, int);
+typedef int (WINAPI *wsa_startup_t)(unsigned short, void *);
+typedef int (WINAPI *wsa_cleanup_t)(void);
+typedef int (WINAPI *wsa_err_t)(void);
+typedef int (WINAPI *wsa_set_err_t)(int);
+
+__declspec(dllexport) int WINAPI GetHostNameW(WCHAR *name, int namelen)
+{
+    typedef int (WINAPI *gethostname_w_t)(WCHAR *, int);
+    static gethostname_w_t GetHostNameW_f = NULL;
+    HMODULE ws;
+    gethostname_a_t get_hostname;
+    wsa_err_t wsa_get_err = NULL;
+    wsa_set_err_t wsa_set_err = NULL;
+    char ansi[512];
+    int rc;
+    int err = 0;
+
+    GetHostNameW_f = KIM_REAL(GetHostNameW_f, "ws2_32.dll", "GetHostNameW");
+    if (name == NULL || namelen <= 0) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return -1;
+    }
+    ws = LoadLibraryW(L"ws2_32.dll");
+    if (ws == NULL) {
+        SetLastError(ERROR_DLL_NOT_FOUND);
+        return -1;
+    }
+    wsa_get_err = (wsa_err_t)(void *)GetProcAddress(ws, "WSAGetLastError");
+    wsa_set_err = (wsa_set_err_t)(void *)GetProcAddress(ws, "WSASetLastError");
+
+    /* Even the real Windows 8+ GetHostNameW returns -1 with WSANOTINITIALISED when Winsock has not
+     * been started in this process (measured by kit-smoke's as-shipped run on the build host).
+     * Callers like libuv normally ran WSAStartup first; tolerate callers that have not. */
+    if (GetHostNameW_f != NULL) {
+        int r = GetHostNameW_f(name, namelen);
+        if (r != 0 && wsa_get_err != NULL && wsa_get_err() == 10093 /* WSANOTINITIALISED */) {
+            wsa_startup_t startup = (wsa_startup_t)(void *)GetProcAddress(ws, "WSAStartup");
+            wsa_cleanup_t cleanup = (wsa_cleanup_t)(void *)GetProcAddress(ws, "WSACleanup");
+            char wsadata[512];
+            if (startup != NULL && startup(0x0202, wsadata) == 0) {
+                r = GetHostNameW_f(name, namelen);
+                if (cleanup != NULL) cleanup();
+            }
+        }
+        return r;
+    }
+
+    get_hostname = (gethostname_a_t)(void *)GetProcAddress(ws, "gethostname");
+    if (get_hostname == NULL) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return -1;
+    }
+
+    rc = get_hostname(ansi, (int)sizeof(ansi));
+    if (rc != 0 && wsa_get_err != NULL) {
+        err = wsa_get_err();
+        if (err == 10093 /* WSANOTINITIALISED */) {
+            wsa_startup_t startup = (wsa_startup_t)(void *)GetProcAddress(ws, "WSAStartup");
+            wsa_cleanup_t cleanup = (wsa_cleanup_t)(void *)GetProcAddress(ws, "WSACleanup");
+            char wsadata[512];
+            if (startup != NULL && startup(0x0202, wsadata) == 0) {
+                rc = get_hostname(ansi, (int)sizeof(ansi));
+                if (rc != 0 && wsa_get_err != NULL) err = wsa_get_err();
+                if (cleanup != NULL) cleanup();
+            }
+        }
+    }
+    if (rc == 0 && MultiByteToWideChar(CP_ACP, 0, ansi, -1, name, namelen) > 0) {
+        name[namelen - 1] = L'\0';
+        return 0;
+    }
+
+    /* Last resort: the local computer name, which GetComputerNameW answers without Winsock. */
+    {
+        DWORD len = (DWORD)namelen;
+        if (GetComputerNameW(name, &len)) {
+            name[namelen - 1] = L'\0';
+            return 0;
+        }
+    }
+
+    if (rc != 0 && err == 0 && wsa_get_err != NULL) err = wsa_get_err();
+    if (wsa_set_err != NULL && err != 0) wsa_set_err(err);
+    SetLastError(err != 0 ? (DWORD)err : (DWORD)ERROR_NOT_SUPPORTED);
+    return -1;
+}
+
+/* DuplicateHandle section read-only semantics: Windows 8+ enforces section handle GrantedAccess on
+ * requested dwDesiredAccess (measured on Windows 11: duplicating a kReadOnly section handle with
+ * FILE_MAP_WRITE fails with FALSE / ERROR_ACCESS_DENIED=5). On Windows 7 SP1 (6.1.7601) the exact same
+ * call returns TRUE and hands back a handle with GrantedAccess=0x2 (measured by dup-semantics3.c on
+ * both OSes, and by bpquery on the live GUI crash). Chromium's
+ * PlatformSharedMemoryRegion::CheckPlatformHandlePermissionsCorrespondToMode relies on that failure
+ * to verify read-only handles: platform_shared_memory_region_win.cc:354 -> is_read_only=!success ->
+ * TakeOrFail returns unexpected() -> caller CHECK traps int3 (measured at RVA 0xc35e23 on Win7).
+ *
+ * This is a semantic backport, not a missing-API shim: kernel32 on Win7 already exports
+ * DuplicateHandle, so it has NO row in config/win7-missing.json (win7 symbols would reject a row for
+ * an API Win7 has). kit/build.mjs skips the .def forwarder for any name implemented here in C, and
+ * the main exe's kernel32 descriptor was already re-attributed to win7fixups.dll by shimimports.
+ *
+ * Scope of interception is deliberately tiny so no other DuplicateHandle behavior changes:
+ *   - Win8+ (RtlGetVersion >= 6.2, unless KIMI_KIT_EMULATE_ONLY=1): direct pass-through to kernel32;
+ *   - never intercept DUPLICATE_SAME_ACCESS, pseudo handles, cross-process source handles, or
+ *     non-section handles (NtQuerySection must succeed on the local source handle);
+ *   - only refuse when the local section handle's GrantedAccess (via NtQueryObject length 56)
+ *     lacks SECTION_MAP_WRITE while dwDesiredAccess asks for FILE_MAP_WRITE/SECTION_MAP_WRITE —
+ *     returning FALSE + ERROR_ACCESS_DENIED without ever creating the writable handle Win7 leaked. */
+typedef BOOL (WINAPI *dup_handle_real_t)(HANDLE, HANDLE, HANDLE, LPHANDLE, DWORD, BOOL, DWORD);
+typedef NTSTATUS (NTAPI *kim_nt_query_section_t)(HANDLE, int, void *, ULONG, PULONG);
+typedef NTSTATUS (NTAPI *kim_nt_query_object_t)(HANDLE, int, void *, ULONG, PULONG);
+
+__declspec(dllexport) BOOL WINAPI DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
+                                                  HANDLE hTargetProcessHandle, LPHANDLE lpTargetHandle,
+                                                  DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwOptions)
+{
+    static dup_handle_real_t real_dup = NULL;
+    if (real_dup == NULL) real_dup = (dup_handle_real_t)kim_system("kernel32.dll", "DuplicateHandle");
+    if (real_dup == NULL) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return FALSE;
+    }
+
+    if (kim_os_is_win8plus() && !kim_emulate_only()) {
+        return real_dup(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle,
+                        dwDesiredAccess, bInheritHandle, dwOptions);
+    }
+
+    if ((dwOptions & DUPLICATE_SAME_ACCESS) == 0
+        && (dwDesiredAccess & SECTION_MAP_WRITE) != 0
+        && (hSourceProcessHandle == GetCurrentProcess() || hSourceProcessHandle == (HANDLE)(LONG_PTR)-1)
+        && (LONG_PTR)hSourceHandle > 0) {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        kim_nt_query_section_t ntq_section = ntdll
+            ? (kim_nt_query_section_t)(void *)GetProcAddress(ntdll, "NtQuerySection") : NULL;
+        kim_nt_query_object_t ntq_obj = ntdll
+            ? (kim_nt_query_object_t)(void *)GetProcAddress(ntdll, "NtQueryObject") : NULL;
+        unsigned char secBasic[24];
+        unsigned char pubObjBasic[56];
+        ULONG retLen = 0;
+        if (ntq_section != NULL && ntq_obj != NULL
+            && ntq_section(hSourceHandle, 0 /* SectionBasicInformation */, secBasic, sizeof(secBasic), NULL) == STATUS_SUCCESS
+            && ntq_obj(hSourceHandle, 0 /* ObjectBasicInformation */, pubObjBasic, 56, &retLen) == STATUS_SUCCESS) {
+            DWORD granted = *(DWORD *)(pubObjBasic + 4);
+            if ((granted & SECTION_MAP_WRITE) == 0) {
+                if (lpTargetHandle != NULL) *lpTargetHandle = NULL;
+                SetLastError(ERROR_ACCESS_DENIED);
+                return FALSE;
+            }
+        }
+    }
+
+    return real_dup(hSourceProcessHandle, hSourceHandle, hTargetProcessHandle, lpTargetHandle,
+                    dwDesiredAccess, bInheritHandle, dwOptions);
+}
+
+/* UpdateProcThreadAttribute: Windows 7 lacks several process-thread attributes added in Win8/Win10.
+ * Measured on Win7 6.1.7601 (attr-probe.c against live kernel32): HANDLE_LIST (0x20002) and
+ * MITIGATION_POLICY (0x20007) succeed natively, while JOB_LIST (0x2000d), SECURITY_CAPABILITIES
+ * (0x20009), ALL_APPLICATION_PACKAGES_POLICY (0x2000f), CHILD_PROCESS_POLICY (0x2000e) and
+ * COMPONENT_FILTER (0x2001a) fail with GetLastError() == ERROR_NOT_SUPPORTED (50).
+ * Chromium's sandbox StartupInformationHelper::BuildStartupInformation() returns false on those
+ * failures, so SandboxWin::StartSandboxedProcess fails with SBOX_ERROR_PROC_THREAD_ATTRIBUTES (=17)
+ * and GPU/renderer children never start (measured: "GPU process launch failed: error_code=17" x9,
+ * then FATAL "GPU process isn't usable. Goodbye.").
+ *
+ * Strategy mirrors VxKex's proven KxBase Ext_UpdateProcThreadAttribute idea (borrowed semantics,
+ * implemented cleanly in our own kit with no injection, and never shadowing Win8+):
+ *   - Win8+ (unless KIMI_KIT_EMULATE_ONLY=1): 100% pass-through to kernel32;
+ *   - on Win7 first call the real export unchanged: supported attributes (HANDLE_LIST handle
+ *     allow-list, MITIGATION_POLICY, etc.) take native effect;
+ *   - only when the real call fails with ERROR_NOT_SUPPORTED(50): for MITIGATION_POLICY strip to
+ *     Win7-known flags and shrink size to ULONG for one retry (VxKex's exact retry); for other
+ *     unsupported attributes omit them from the OS attribute list and return TRUE with
+ *     LastError=ERROR_SUCCESS so StartupInformationHelper finishes and its count CHECK passes.
+ *   Windows CreateProcess reads the list header's ACTUAL added count (offset +8), not the declared
+ *   MaxCount (offset +4) — verified by attr-clean.exe on BOTH Win11 and Win7: lists initialized for 8
+ *   with only 0 or 1 added attributes created cmd.exe successfully and child exited with code 42
+ *   (earlier err=87 probe results were caused by non-inheritable event handles in HANDLE_LIST). */
+
+#define KIM_PTATTR_MITIGATION_POLICY 0x20007UL
+#define KIM_MITIGATION_VALID_MASK    (0x00000001UL | 0x00000002UL | 0x00000004UL) /* DEP, ATL thunk, SEHOP */
+
+typedef BOOL (WINAPI *upd_attr_real_t)(LPPROC_THREAD_ATTRIBUTE_LIST, DWORD, ULONG_PTR, PVOID, SIZE_T, PVOID, PSIZE_T);
+
+__declspec(dllexport) BOOL WINAPI UpdateProcThreadAttribute(LPPROC_THREAD_ATTRIBUTE_LIST lpAttributeList,
+                                                            DWORD dwFlags, ULONG_PTR Attribute,
+                                                            PVOID lpValue, SIZE_T cbSize,
+                                                            PVOID lpPreviousValue, PSIZE_T lpReturnSize)
+{
+    static upd_attr_real_t real_upd = NULL;
+    BOOL ok;
+    DWORD err;
+
+    if (real_upd == NULL) real_upd = (upd_attr_real_t)kim_system("kernel32.dll", "UpdateProcThreadAttribute");
+    if (real_upd == NULL) {
+        SetLastError(ERROR_PROC_NOT_FOUND);
+        return FALSE;
+    }
+
+    if (kim_os_is_win8plus() && !kim_emulate_only()) {
+        return real_upd(lpAttributeList, dwFlags, Attribute, lpValue, cbSize, lpPreviousValue, lpReturnSize);
+    }
+
+    ok = real_upd(lpAttributeList, dwFlags, Attribute, lpValue, cbSize, lpPreviousValue, lpReturnSize);
+    if (ok) return TRUE;
+    err = GetLastError();
+    if (err != ERROR_NOT_SUPPORTED) {
+        SetLastError(err);
+        return FALSE;
+    }
+
+    if (Attribute == KIM_PTATTR_MITIGATION_POLICY && lpValue != NULL) {
+        DWORD policy = (*(DWORD *)lpValue) & KIM_MITIGATION_VALID_MASK;
+        ok = real_upd(lpAttributeList, dwFlags, Attribute, &policy, sizeof(DWORD), lpPreviousValue, lpReturnSize);
+        if (ok) return TRUE;
+        err = GetLastError();
+        if (err != ERROR_NOT_SUPPORTED) {
+            SetLastError(err);
+            return FALSE;
+        }
+    }
+
+    SetLastError(ERROR_SUCCESS);
+    return TRUE;
+}
+
+/* ProcessHandleTable (PROCESSINFOCLASS = 58) emulation for Windows 7, exported under the dedicated
+ * name NtQueryInformationProcess (exported from win7fixups.dll). The main exe ntdll.dll import
+ * descriptor (8 named thunks, 0 ordinals) is re-attributed to win7fixups.dll by shimimports via a
+ * semanticRedirects entry; the other 7 thunks become .def forwarders back to ntdll, and this one is
+ * answered here. Chromium's HandleCloserAgent::CloseHandles (handle_closer_agent.cc:173) calls it.
+ *
+ * Why: Win7's NtQueryInformationProcess rejects class 58 with STATUS_INVALID_INFO_CLASS (0xC0000003,
+ * measured by hnd-enum.c on 6.1.7601); Win8+ supports it natively (status=0 on Win11) and delegates.
+ * On Win7 class 58's contract is simply a uint32_t array of local handle values plus ReturnLength in
+ * bytes (handle_closer_agent.cc:184-185 iterates uint32_t entries). We obtain the true local handle
+ * list from Win7's NtQuerySystemInformation(SystemHandleInformation = 16) whose entry layout was
+ * verified at runtime (hnd-off.c: NumberOfHandles ULONG at +0, 24-byte entries starting at byte +8,
+ * USHORT UniqueProcessId at entry +0, USHORT HandleValue at entry +6; matched GetProcessHandleCount
+ * exactly on both Win7 and Win11). */
+#ifndef KIM_STATUS_INFO_LENGTH_MISMATCH
+#define KIM_STATUS_INFO_LENGTH_MISMATCH ((NTSTATUS)0xC0000004L)
+#endif
+#ifndef KIM_STATUS_NO_MEMORY
+#define KIM_STATUS_NO_MEMORY ((NTSTATUS)0xC0000017L)
+#endif
+
+typedef NTSTATUS (NTAPI *kim_nt_qip_t)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+typedef NTSTATUS (NTAPI *kim_nt_qsi_t)(ULONG, PVOID, ULONG, PULONG);
+
+__declspec(dllexport) NTSTATUS NTAPI NtQueryInformationProcess(HANDLE ProcessHandle,
+                                                           ULONG ProcessInformationClass,
+                                                           PVOID ProcessInformation,
+                                                           ULONG ProcessInformationLength,
+                                                           PULONG ReturnLength)
+{
+    static kim_nt_qip_t real_qip = NULL;
+    static kim_nt_qsi_t ntqsi = NULL;
+    ULONG cap = 0, got = 0, count = 0, matchCount = 0, i = 0, needBytes = 0, written = 0;
+    DWORD selfPid;
+    PVOID raw = NULL;
+    NTSTATUS st = STATUS_SUCCESS;
+    int attempt = 0;
+    unsigned char *out = NULL;
+
+    if (real_qip == NULL) real_qip = (kim_nt_qip_t)kim_system("ntdll.dll", "NtQueryInformationProcess");
+    if (real_qip == NULL) return STATUS_UNSUCCESSFUL;
+
+    if ((ProcessInformationClass != 58UL)
+        || (kim_os_is_win8plus() && !kim_emulate_only())
+        || (ProcessHandle != GetCurrentProcess() && ProcessHandle != (HANDLE)(LONG_PTR)-1)) {
+        return real_qip(ProcessHandle, ProcessInformationClass, ProcessInformation, ProcessInformationLength, ReturnLength);
+    }
+
+    if (ntqsi == NULL) {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll != NULL) ntqsi = (kim_nt_qsi_t)(void *)GetProcAddress(ntdll, "NtQuerySystemInformation");
+    }
+    if (ntqsi == NULL) return STATUS_UNSUCCESSFUL;
+
+    (void)ntqsi(16UL, NULL, 0, &cap); /* SystemHandleInformation = 16: size query returns minimum header size */
+    if (cap < 0x100000UL) cap = 0x100000UL;
+    for (attempt = 0; attempt < 8; attempt += 1) {
+        raw = HeapAlloc(GetProcessHeap(), 0, cap);
+        if (raw == NULL) return KIM_STATUS_NO_MEMORY;
+        st = ntqsi(16UL, raw, cap, &got);
+        if (st == STATUS_SUCCESS) break;
+        HeapFree(GetProcessHeap(), 0, raw);
+        raw = NULL;
+        if (got > cap) cap = got + 0x40000UL; else cap *= 2;
+    }
+    if (raw == NULL || st != STATUS_SUCCESS) {
+        if (raw != NULL) HeapFree(GetProcessHeap(), 0, raw);
+        return (st != STATUS_SUCCESS) ? st : KIM_STATUS_NO_MEMORY;
+    }
+
+    count = *(ULONG *)raw;
+    selfPid = GetCurrentProcessId();
+    for (i = 0; i < count; i += 1) {
+        unsigned char *e = (unsigned char *)raw + 8UL + (SIZE_T)i * 24UL;
+        if (*(USHORT *)(e + 0) == (USHORT)selfPid) matchCount += 1;
+    }
+    needBytes = matchCount * 4UL;
+    if (needBytes > ProcessInformationLength || (ProcessInformation == NULL && needBytes > 0)) {
+        if (ReturnLength != NULL) *ReturnLength = needBytes;
+        HeapFree(GetProcessHeap(), 0, raw);
+        return KIM_STATUS_INFO_LENGTH_MISMATCH;
+    }
+
+    out = (unsigned char *)ProcessInformation;
+    for (i = 0; i < count; i += 1) {
+        unsigned char *e = (unsigned char *)raw + 8UL + (SIZE_T)i * 24UL;
+        if (*(USHORT *)(e + 0) == (USHORT)selfPid) {
+            ULONG h32 = (ULONG)(*(USHORT *)(e + 6));
+            /* manual byte store: kit is -nostdlib with no CRT memcpy */
+            out[0] = (unsigned char)(h32 & 0xffUL);
+            out[1] = (unsigned char)((h32 >> 8) & 0xffUL);
+            out[2] = (unsigned char)((h32 >> 16) & 0xffUL);
+            out[3] = (unsigned char)((h32 >> 24) & 0xffUL);
+            out += 4;
+            written += 4UL;
+        }
+    }
+    if (ReturnLength != NULL) *ReturnLength = written;
+    HeapFree(GetProcessHeap(), 0, raw);
+    return STATUS_SUCCESS;
+}

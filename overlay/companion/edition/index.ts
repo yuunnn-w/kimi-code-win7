@@ -72,7 +72,10 @@ const FALLBACK: EditionManifest = {
 };
 
 export function edition(): EditionManifest {
-  return globalThis.__KIMI_EDITION__ ?? FALLBACK;
+  // Bare identifier, never globalThis.__KIMI_EDITION__: bundler `define` replaces bare identifiers,
+  // not property accesses on globalThis (reading globalThis shipped FALLBACK — upstream identity and
+  // empty features — in every community bundle). `typeof` is ReferenceError-safe without a define.
+  return typeof __KIMI_EDITION__ === 'object' && __KIMI_EDITION__ !== null ? __KIMI_EDITION__ : FALLBACK;
 }
 
 /** True when the surface exists in this edition. Unknown keys are false: a typo must hide UI, not show it. */

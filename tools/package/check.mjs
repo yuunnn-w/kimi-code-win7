@@ -17,6 +17,8 @@ import { CONFIG } from '../lib/paths.mjs';
 import { findAsar, readAsarFile, readAsarIndex } from '../lib/asar.mjs';
 import { PeFile } from '../lib/pe.mjs';
 import { retargetProcessPrng } from '../win7/procprng.mjs';
+import { lookupImage } from '../win7/lookup.mjs';
+import { patchUserAgentPlatformHint } from '../win7/useragent.mjs';
 
 const MAX_SCAN_BYTES = 32 * 1024 * 1024;
 
@@ -73,11 +75,95 @@ export async function run(argv) {
     } else {
       log(`  kit exports ProcessPrng: ${modName}`);
     }
-    const probe = retargetProcessPrng(Buffer.from(readFileSync(target)), { moduleName: modName });
+    const probe = retargetProcessPrng(Buffer.from(readFileSync(target)), { moduleName: modName, kitExports: kit.exports() });
     if (!probe.ok || probe.sites < 1 || probe.changed !== 0) {
       problems.push(`${entry.path} does not route checked ProcessPrng lookups to ${modName} (${probe.ok ? `sites=${probe.sites}, wouldRewrite=${probe.changed}` : probe.reason}) — ${entry.why}`);
     } else {
       log(`  ${entry.path}: ${probe.sites} checked ProcessPrng lookup site(s) already target ${modName}`);
+    }
+  }
+
+  for (const entry of spec.mustRouteLookup ?? []) {
+    checked += 2;
+    const target = path.join(dir, entry.path);
+    const modName = entry.module ?? 'win7fixups.dll';
+    const procName = entry.proc ?? 'GetHostNameW';
+    const sourceModule = entry.sourceModule ?? 'ws2_32.dll';
+    const kitPath = path.join(path.dirname(target), modName);
+    if (!existsSync(target) || !existsSync(kitPath)) {
+      problems.push(`${entry.path} or ${modName} missing for ${procName} lookup routing check (${entry.why})`);
+      continue;
+    }
+    const kit = new PeFile(readFileSync(kitPath));
+    if (!kit.exports().includes(procName)) {
+      problems.push(`${modName} next to ${entry.path} does not export ${procName} (${entry.why})`);
+    } else {
+      log(`  kit exports ${procName}: ${modName}`);
+    }
+    const probe = lookupImage(Buffer.from(readFileSync(target)), { moduleName: modName, sourceModule, procName, verify: true });
+    if (!probe.ok || probe.sites < 1) {
+      problems.push(`${entry.path} does not route dynamic ${sourceModule}!${procName} lookups to ${modName} (${probe.reason ?? `sites=${probe.sites}`}) — ${entry.why}`);
+    } else {
+      log(`  ${entry.path}: ${probe.sites} dynamic ${procName} lookup site(s) already target ${modName}`);
+    }
+  }
+
+  for (const entry of spec.mustImportFromKit ?? []) {
+    checked += 2;
+    const target = path.join(dir, entry.path);
+    const modName = (entry.module ?? 'win7fixups.dll').toLowerCase();
+    const kitPath = path.join(path.dirname(target), entry.module ?? 'win7fixups.dll');
+    if (!existsSync(target) || !existsSync(kitPath)) {
+      problems.push(`${entry.path} or ${entry.module} missing for mustImportFromKit check (${entry.why})`);
+      continue;
+    }
+    const kitExp = new PeFile(readFileSync(kitPath)).exportTable().find((e) => e.name === entry.symbol);
+    if (!kitExp || kitExp.forward) {
+      problems.push(`${entry.module} does not export ${entry.symbol} as a real implementation (${entry.why})`);
+    } else {
+      log(`  kit exports ${entry.symbol} (implementation): ${entry.module}`);
+    }
+    const pe = new PeFile(readFileSync(target));
+    const fromKit = pe.imports().some((d) => d.dll.toLowerCase() === modName && d.functions.some((f) => f.name === entry.symbol));
+    const stillOnOrig = entry.host && pe.imports().some((d) => d.dll.toLowerCase() === String(entry.host).toLowerCase() && d.functions.some((f) => f.name === entry.symbol));
+    if (!fromKit || stillOnOrig) {
+      problems.push(`${entry.path}: ${entry.symbol} importedFromKit=${fromKit} stillOnHost(${entry.host})=${stillOnOrig} (${entry.why})`);
+    } else {
+      log(`  ${entry.path}: ${entry.symbol} bound from ${entry.module} (and no longer on ${entry.host})`);
+    }
+  }
+
+  for (const entry of spec.mustPatchUserAgentHint ?? []) {
+    checked += 1;
+    const target = path.join(dir, entry.path);
+    if (!existsSync(target)) {
+      problems.push(`${entry.path} missing for User-Agent contract hint check (${entry.why})`);
+      continue;
+    }
+    const probe = patchUserAgentPlatformHint(Buffer.from(readFileSync(target)), { verify: true });
+    if (!probe.ok || probe.sites < 1) {
+      problems.push(`${entry.path} User-Agent contract hint pre-WIN10 branch is not patched (${probe.reason ?? 'sites=0'}) — ${entry.why}`);
+    } else {
+      log(`  ${entry.path}: ${probe.sites} User-Agent contract hint pre-WIN10 branch(es) patched`);
+    }
+  }
+
+  for (const entry of spec.mustRequireFirstInArchive ?? []) {
+    checked += 1;
+    if (!index) continue;
+    const hits = findAsar(index, entry.path);
+    if (!hits.length) {
+      problems.push(`${entry.path} is not inside ${spec.asar} (${entry.why})`);
+      continue;
+    }
+    for (const h of hits) {
+      const text = safeText(readAsarFile(archive, index, h, MAX_SCAN_BYTES));
+      const m = /require\(\s*["'](\.\/[^"']+)["']\s*\)/.exec(text);
+      if (!m || m[1] !== entry.module) {
+        problems.push(`${h}: first local chunk require is ${m ? m[1] : 'none'}, expected ${entry.module} — ${entry.why}`);
+      } else {
+        log(`  ${h}: first local require is ${entry.module} (at char ${m.index})`);
+      }
     }
   }
 
@@ -120,6 +206,22 @@ export async function run(argv) {
       checked += 1;
     }
     log(`  scanned ${sources.length} file(s) under ${group.where} for ${group.strings.length} forbidden string(s): ${hits ? `${hits} hit(s)` : 'clean'}`);
+  }
+
+  for (const group of spec.mustContain ?? []) {
+    const [kind, needle] = splitWhere(group.where);
+    const rawSources = kind === 'archive' ? archiveSources(archive, index, needle, group.extensions) : dirSources(dir, needle, group.extensions);
+    const sources = group.exclude?.length ? rawSources.filter((s) => !group.exclude.some((e) => s.name.endsWith(e))) : rawSources;
+    if (!sources.length) {
+      problems.push(`${group.where}: nothing to scan for mustContain (${group.why})`);
+      continue;
+    }
+    for (const needleText of group.strings) {
+      checked += 1;
+      const hit = sources.find((s) => s.text.includes(needleText));
+      if (!hit) problems.push(`${group.where}: none of the ${sources.length} file(s) contain "${needleText}" (${group.why})`);
+      else log(`  contains "${needleText}": ${hit.name} under ${group.where}`);
+    }
   }
 
   log(`package-check: ${checked} assertion(s) over ${dir.replace(/\\/g, '/')}`);

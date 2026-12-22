@@ -48,17 +48,17 @@ Win7 没有的函数**，加载器只会在 kernel32 里找它，应用目录放
 `kernel32!GetSystemTimePreciseAsFileTime` 与 `user32!SetProcessDpiAwarenessContext`，
 命中 4 个文件：`Kimi Code.exe`、`resources/screenshot-window-list/screenshot-window-list.exe`、
 `resources/windows-bash/usr/bin/msys-2.0.dll`（内置 shell 运行时！）、以及 node-pty 的 conpty.node。
-其中 msys-2.0.dll 那条属于「上游内置 shell 自身的 Win7 问题」，见 `docs/adr/0005-*`：
-导入表重写让它能加载，但整套 msys2 运行库是否还有别的 Win7 行为问题，必须真机确认。
+其中 msys-2.0.dll 那条属于「上游内置 shell 自身的 Win7 原语缺口」，见 `docs/adr/0005-*`：
+导入表重写配合 kit 实现后，其运行时行为（bash、辅助工具、文件往返）已在裸 Win7 真机验证通过。
 
 ## 第三层的另一半：把整条导入描述符改归属（`make win7-shimimports`）
 
 有的名字 Win7 的任何系统模块都没有（内置 shell 运行时的 `ntdll!RtlWaitOnAddress`、
 `RtlWakeAddressSingle`、`kernel32!PrefetchVirtualMemory`），原位改名解决不了，只能让**另一个模块**
 来回答这条导入。加载器按描述符归属的模块查找名字，而描述符只有一个名字字段 —— 所以
-`tools/win7/shimimports.mjs` 改的是描述符的 Name：让它指向我们模块的名字字符串。字符串写在导入节里
-**证明是死空间**的位置：`usedRanges()` 把每一个 data directory、每一条导入结构自身、以及每一个
-base-relocation 目标都标成在用，剩下的洞才可以占用（放不下就带原因拒绝）。
+`tools/win7/shimimports.mjs` 改的是描述符的 Name：让它指向我们模块的名字字符串。字符串写在节里
+**证明是死空间**的位置：只占用 `VirtualSize` 之外、所有字节为 0、且扩展后 `VirtualSize`（按 8 对齐）不超过该节 `rawSize` 与下一节 VA 上限的空间（`findSafeSlot`；新增或重写段名时也优先非可执行节），
+写完把该节 header 的 `VirtualSize` 更新为新占用末尾并逐槽重算校验（放不下就带原因拒绝，绝不碰 live 数据区或 IAT/INT 数组）。
 
 为什么是整条描述符而不是一条 thunk：代码通过 IAT 里的**固定地址**调用（`__imp_X`），搬动或拆分
 ILT/IAT 数组都会改变调用点够到的函数。在内置 shell 的 msys-2.0.dll（3.6.11）上实测过：
@@ -84,8 +84,9 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 兼容层的测试必须两种模式都跑：`KIMI_KIT_EMULATE_ONLY=1` 强制走我们自己的实现（这才是 Win7 上唯一的路径），
 默认模式验证「延迟到系统」这条路在新系统上不破坏行为。只跑默认模式的话，冒烟测试测的其实是操作系统。
 
-不能改归属的情况（一律带原因拒绝，不静默通过）：描述符含按序号导入（序号属于原模块 ——
-`ws2_32!GetAddrInfoExCancel` 因此走 relink 原位改名）、含 delay-load 描述符、没有足够死空间，
+不能改归属的情况（一律带原因拒绝，不静默通过）：静态描述符含按序号导入（序号属于原模块 ——
+`ws2_32!GetAddrInfoExCancel` 因此走 relink 原位改名；delay-load 描述符另有专门处理，见下文「延迟加载」小节，
+Win7 已能满足的 delay-load 描述符也原样保留）、没有足够可声明的节尾死空间，
 或者同一个名字在别的镜像里来自另一个模块（一个导出只能有一个转发目标）。每次改写后都重新解析并
 逐槽比较：地址→名字必须与改写前一致，否则构建失败（`tests/tools.test.mjs` 守着这条不变量）。
 
@@ -142,6 +143,9 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
 `tools/win7/procprng.mjs`（`win7 procprng`，由 afterPack `20-build/0008` 调用）定位上述 `GetProcessPrng` 站点，
 要求该模块字符串的**每一处**引用都经 IAT 证实是 `LoadLibraryW`→`GetProcAddress("ProcessPrng")`→条件跳转→`int3` 序列，
 才把这个 UTF-16 模块字符串原位改为 `win7fixups.dll`（已随主程序加载，且 `ProcessPrng` 已用 `advapi32!SystemFunction036` 正确实现）。
+补充不变量：`procprng` 只会原位改写源 `bcryptprimitives` 字符串，从不改写已写着 `win7fixups.dll` 的字符串字节；对已存在的
+`win7fixups.dll` 字符串，允许额外的 xref 是经 IAT 核实模块句柄调用 + `GetProcAddress` 且函数名属于 kit 实际导出的动态查找站点
+（`win7 lookup` 引入的站点），其它引用仍拒绝；`procprng` 的 `sites` 计数仍只统计 checked ProcessPrng 站点。
 `package-check`（`config/package-assertions.json` 的 `mustTargetKitProcessPrng`）在每次打包后断言：模块字符串已全部指向
 `win7fixups.dll`、且旁边的 `win7fixups.dll` 导出 `ProcessPrng`。
 
@@ -222,26 +226,142 @@ D3D12/DirectComposition/MediaFoundation DXGI 互操作（`D3D12CreateDevice`、`
   它的 `version` 与钉住的依赖一致 —— 改的是字节的来源，不是字节本身。本机可用的一份来自 `npm install electron` 的缓存：
   `tar -xf %LOCALAPPDATA%/electron/Cache/<hash>/electron-v<version>-win32-x64.zip -C .cache/electron-dist`。
 
-## 尚未验证的部分（必须真机做）
+## 动态查找与语义回退（Win7 已导出但行为/参数子集不同，或运行期 GetProcAddress 解析）
 
-到这里为止，两件事的**性质不同**，不要合并成一句「Win7 上跑不起来」：
+这一层缺口**静态 `win7 graph`/`win7 imports` 看不到**：它们要么不进导入表（运行期 `GetProcAddress`），要么 Win7 系统 DLL
+本身导出该函数名（只是参数子集/信息类/语义不同）。因此除了导入表闭合门禁，我们把每一处都固化成 afterPack 改写 + `package-check`
+读发布物的断言 + `kit-smoke` 运行时语义测试。决策与 VxKex 源码对照细节见 `docs/adr/0009` 与 `docs/adr/0010`。
 
-1. **内置 POSIX shell**：缺口已经在二进制层闭合 —— `win7 relink` 换掉同模块内的可替名字，
-   `win7 shimimports` 把需要 Win8+ 原语的两条描述符改归属到 `win7fixups.dll`，其余名字由 `make kit`
-   生成的转发导出补足（每个转发目标都对照真实 6.1 导出表校验）。构建主机上：打包链路 0 unresolved，
-   `bash.exe` 报出 5.3.15 并执行文件/管道/sleep 通过。**这还只在构建主机（Win11）上成立。**
-   真机上必须跑 `make win7-hostprobe` 的 `shell` 步骤（期望 `SHELL_OK`）与 `start`/`launch`，
-   因为 Win7 的加载器对前转件、对镜像基址、对等待原语的行为都可能不同。
+### 1. `GetHostNameW`（libuv `uv_os_gethostname` → `UV_ENOSYS`，`win7 lookup`）
 
-2. **应用本体（Electron 45 / Chromium 14x）**：仍未判定。2026-12-21 那次真机 `0xC0000005` 不能算它的证据 ——
-   那个包用的是会把 ImportAddressTable 搬走的导入改写策略，而我们已经在构建主机上证明「逐字节一致的导入目录
-   换个地址」就足以让一个镜像拒绝加载。判定顺序因此是：先用当前策略重新打包，在构建主机上跑
-   `win7 runcheck`（GUI 用 `alive` 探针）——它在任何 Windows 上都能暴露我们自己的补丁造成的问题；
-   通过之后再到真机。只有真机上仍然崩，ADR-0004 的第 3 档（换运行时）才有被考虑的理由。
+- **实测**：修过 `ProcessPrng` 与栈边界后，node 模式 `-e`/脚本/`-p` 已在裸 Win7 上 exit 0；但 GUI 主进程写 `[launch]` 日志后立即
+  `unhandledRejection`：`SystemError [ERR_SYSTEM_ERROR]: uv_os_gethostname returned ENOSYS`，随后只剩主进程+crashpad 空转、无窗口。
+  根因：libuv `uv_os_gethostname` 在运行期做 `GetModuleHandleW(L"ws2_32.dll")` + `GetProcAddress("GetHostNameW")`
+  （Electron 45 主程序里 UTF-16 `L"ws2_32.dll"` 唯一的 `lea` 引用在 RVA `0x36146a0`），而 `GetHostNameW` 是 **Windows 8（6.2）** 才有的导出
+  （6.1 导出转储无、6.2 有、Win7 真机 `GetProcAddress` 为 NULL，而 Win7 `gethostname` 正常返回主机名）。libuv 在指针为 NULL 时返回 `-4054`
+  （`UV_ENOSYS`），桌面 controller 模块顶层调用 `os.hostname()` 直接 rejection。
+- **为什么不用 `procprng` 原位改模块字符串**：`L"ws2_32.dll"` 还有其它潜在调用者，原位覆盖会把别人也指到 kit。
+- **修法**（`tools/win7/lookup.mjs`，CLI `win7 lookup`；afterPack 对主 exe 执行）：
+  只把匹配「`lea` 模块字符串 → IAT 证实 `call GetModuleHandleW/LoadLibraryW` → 窗口内 `lea "<procName>"` → IAT 证实 `call GetProcAddress`」
+  站点的 `lea disp32` 改指到**另起一段**写入非可执行节尾的 UTF-16 `L"win7fixups.dll\0"`，原字符串字节和其它 `lea` 一律不动；
+  重跑复用已有槽位，二次运行 `changed=0` 且字节完全一致（已在真实 250MB exe 内存副本验证只命中 1 处且幂等）。
+  `procprng` 同步允许已存在的 kit 字符串槽上有「已核实 kit 导出函数」的动态查找 xref（源字符串仍严格全查），互验 `changed=0`。
+  kit 的 `GetHostNameW` 先 `KIM_REAL` 委托，Win7 回退用 `ws2_32!gethostname`（未初始化 Winsock 报 `WSANOTINITIALISED` 时临时 `WSAStartup` 并配对 `WSACleanup`）
+  + `MultiByteToWideChar`（兜底 `GetComputerNameW`），返回 `0` 成功 / `-1` 失败并设 `WSASetLastError`；连 Win11 真 `GetHostNameW` 在未初始化 Winsock 时
+  也返回 `-1`（`kit-smoke` 实测抓到），所以委托分支同样加了 `WSANOTINITIALISED` 重试。
+- **门禁与真机结果**：`win7-missing.json` `functions` 第 85 行 `GetHostNameW`（`appliedBy: "lookup"`，`win7 symbols` 85 行零矛盾）；
+  `package-check` `mustRouteLookup` 断言主 exe 该动态查找全部指向 kit 且 kit 导出 `GetHostNameW`；`kit-smoke` 双模式测它。
+  **真 Win7 实测**：干净安装包（sha256 `c34d6277…`）在 `ELECTRON_RUN_AS_NODE` 下执行脚本调用 `os.hostname()` 返回 `azusa-PC`、退出码 0。
 
-另外两条与运行有关的先验风险（清单见 `config/win7-surface.json`）：GPU/ANGLE 与 DWM 合成功能在
-Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须走 winpty 路径。这些不是导入问题，
-需要真机结论才能定级。
+### 2. 进程 mitigation 查询与设置（`GetProcessMitigationPolicy` / `SetProcessMitigationPolicy`，均 Win8 新增）
+
+- `GetProcessMitigationPolicy`：Win7 `kernel32` 不导出（已移到 kit）。Chromium mitigation 掩码构建在 RVA `0x35be7a9` 调用 policy 5 后
+  `test eax,eax; je int3`（`0x35be86d`）。原 `fail-open` 返回 FALSE 使主进程在 `app-ready` 前 int3。现 Win7 回退把调用方缓冲用 volatile
+  字节循环清零并返回 `TRUE`——Win7 进程本来就没有这些 mitigation 标志，全 0 活动掩码是如实答案；表行 `strategy: "emulate"`。
+  `process_mitigations.cc` 的 `CanSetProcessMitigationsPostStartup` 只看静态白名单常量，不受该查询掩码影响（已核对源码）。
+- `SetProcessMitigationPolicy`：同为 Win8 导出。Chromium 沙盒 `process_mitigations.cc:88` 的 `SetProcessMitigationPolicyInternal` 用
+  `PCHECK` 检查返回值，在 GPU 子进程 `LockDownSecurityMitigations` 阶段调用（二进制包装 RVA `0x34b1030`），返回 FALSE 会触发 fatal `NOTREACHED`。
+  现 Win7 回退按 VxKex x64 Win7 的已验证做法返回 `TRUE` 确认设置请求（查询接口仍报零活动位，不声称底层原语存在）；两者在 Win8+ 均经 `KIM_REAL` 走真 kernel32。
+- `kit-smoke` 覆盖两者（强制模拟走回退，默认模式测委托不崩/符合平台行为），本地双模式与真 Win7 均 PASS。
+
+### 3. `DuplicateHandle` 段句柄只读语义（Win7 已有导出，行为比 Win8+ 宽松）
+
+- **跨系统对照实验**（`dup-semantics3.c`，严格按 `base/memory/platform_shared_memory_region_win.cc` 创建步骤）：
+  空 DACL 创建 `PAGE_READWRITE` 段 → 缩减权限复制 → `ConvertToReadOnly`（`FILE_MAP_READ|SECTION_QUERY`，`GrantedAccess=0x5`）→
+  再用 `DuplicateHandle(..., FILE_MAP_WRITE, FALSE, 0)` 检查只读性：**Win11 返回 `FALSE`（`err=5` `ERROR_ACCESS_DENIED`）；Win7 返回 `TRUE` 且能 `MapViewOfFile` 出可写视图**。
+  因此 Chromium `CheckPlatformHandlePermissionsCorrespondToMode`（`is_read_only = !success`）在 Win7 把只读句柄误判为可写，
+  `TakeOrFail` 返回错误使上层 `CHECK` 在 RVA `0xc35e23` `int3`（`[env]` 日志后、`window-created` 前）。
+- **修法**（kit C `DuplicateHandle`；因 Win7 已导出它，不进 `functions`，靠 `kit/build.mjs` 的「C 源 `__declspec(dllexport)` 名字跳过 `.def` 前转」规则自动接管已搬到 kit 的 IAT 槽）：
+  Win8+ 直调真函数；Win7 下只拦截「非 `DUPLICATE_SAME_ACCESS`、请求写位 `0x2`、源进程为本进程、非伪句柄、`NtQuerySection` 确认是段句柄、
+  `NtQueryObject(ObjectBasicInformation, len=56)` 读到源 `GrantedAccess` 不含写位」的情形——不调用会漏出写权限的真函数，直接返回
+  `FALSE` + `ERROR_ACCESS_DENIED`（与 Win8+ 行为一致，且不在 Win7 上留下可被滥用的可写复制句柄）；其余全部原样透传。
+- **验证**：`kit-smoke` 测拒绝写复制 + 正常只读复制与 `SAME_ACCESS` 不受影响，真 Win7 PASS；真机 GUI 已越过 `0xc35e23` 并写出 `window-created`。
+
+### 4. User-Agent client hint 的 pre-WIN10 `NOTREACHED`（`win7 useragent` PE 分支补丁）
+
+- Chromium `components/embedder_support/user_agent_utils.cc` 的 `GetUniversalApiContractVersion()` 只用于 `Sec-CH-UA-Platform-Version` /
+  `userAgentData.platformVersion`（源码注释明写不用于运行环境检测，函数注释写「Otherwise, returns 0」）。它在 `Kernel32Version() <= WIN10_RS4` 时调用
+  `GetPreRS5UniversalApiContractVersion()`，后者把 `WIN10(7)..WIN10_RS4(12)` 映射为 1..6，其余直接 `NOTREACHED()`。
+  Win7 的 `Kernel32Version` 枚举为 4，导致真机在 `[env]` 日志后于 RVA `0x352d592` `int3`（minidbg2 抓到 `rbx=4`）。
+- `tools/win7/useragent.mjs`（afterPack `20-build/0008` 对主 exe 执行）只改可执行节内唯一匹配的 25 字节块：原 `call` 字节不动，
+  `eax < 7`（pre-WIN10）时令 `major_version = 0`、`minor_version = 0`（输出 `"0.0.0"`——如实报告 Win7 无 Win10 UAP 契约，不伪装成 Win10），
+  `eax` 在 7..12 时保持原 `eax-6` 映射不变；重算 `jmp` 的 `rel32` 跳回原格式化代码。已用 `objdump` 核对每条跳转落在指令边界且后续指令完好。
+- `package-check` 的 `mustPatchUserAgentHint` 在发布物上复核；单测覆盖幂等与拒绝误改非可执行节。真机已越过该点并写出 `window-created`、`server-start`。
+
+### 5. 沙盒子进程创建与早期沙盒锁定（借鉴 VxKex，但不注入、不伪造 verifier）
+
+VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它的 `Ext_UpdateProcThreadAttribute` 跳过 `ERROR_NOT_SUPPORTED` 属性，
+`SetProcessMitigationPolicy` 在 x64 Win7 返回 `TRUE`；而它**不实现** `ProcessHandleTable`（类 58）枚举，官方进程之所以不报句柄清理失败，
+是因为 VxKex 的 IFEO `VerifierDlls` 把 `verifier.dll` 装进了进程，碰巧触发 Chromium `HandleCloserAgent` 开头「加载了 Application Verifier 就跳过清理」的分支。
+我们不装/伪造 `verifier.dll`，而是让 Win7 原生清理逻辑真正工作：
+
+1. **沙盒 `STARTUPINFOEX` 属性（`SBOX_ERROR_PROC_THREAD_ATTRIBUTES = 17`）**：
+   子进程 `StartSandboxedProcess` 返回 17 时 GPU/renderer 直接 `launch-failed`（连子进程都没创建成功），GPU 失败 9 次后主进程
+   `FATAL gpu_data_manager_impl_private.cc:389 GPU process isn't usable. Goodbye.`。源码根因在 `StartupInformationHelper::BuildStartupInformation`
+   遇到 `JOB_LIST`、`SECURITY_CAPABILITIES`、`ALL_APPLICATION_PACKAGES_POLICY`、`CHILD_PROCESS_POLICY` 失败直接 `return false`。
+   Win7 实测这 4 项加 `COMPONENT_FILTER` 的 `Update` 都返回 `ERROR_NOT_SUPPORTED(50)`，而 `HANDLE_LIST` 与 `MITIGATION_POLICY` **在 Win7 原生成功**。
+   kit `UpdateProcThreadAttribute`（C 实现自动替代 kit 前转）先真调（保留原生 `HANDLE_LIST` 等属性），仅在 `ERROR_NOT_SUPPORTED(50)` 时按 VxKex 规则跳过返回 `TRUE`
+   （`MITIGATION_POLICY` 额外做掩码/size 重试一次），非 `ERROR_NOT_SUPPORTED` 错误原样报错。部分列表交给 `CreateProcess` 的有效性已用可继承句柄实验在 Win11 与 Win7 双双证实
+   （`init(8)` 只填 1 项或 0 项都能起 `cmd` 并拿到退出码 42；早期 `err=87` 是测试放进不可继承句柄造成的假失败）。真 Win7 `kit-smoke` 与真机子进程创建均已验证越过 `17`。
+2. **`ProcessHandleTable`（`PROCESSINFOCLASS = 58`）→ renderer `SBOX_FATAL_CLOSEHANDLES = 7010`**：
+   子进程能创建后，renderer 进入 `TargetServicesBase` 的 `CloseOpenHandles` 时，`HandleCloserAgent` 调 `NtQueryInformationProcess(类 58)`；
+   Win7 `ntdll` 实测返回 `0xC0000003`（`STATUS_INVALID_INFO_CLASS`），Chromium 随即 `TerminateProcess(7010)` 自杀（`childdbg` 捕获 `exitCode=7010`、无 `int3`）。
+   - 落点：`config/win7-missing.json` 顶层 `"semanticRedirects"` 声明 `NtQueryInformationProcess`（host `ntdll.dll`，kit `win7fixups`，`win7table.mjs` 校验）；
+     `shimimports` 的 `shimPlan()` 并入它，把主 exe 的 `ntdll.dll` 静态描述符（实测仅 8 个按名导入、0 个序数导入）整条 `szName` 改指到 `win7fixups.dll`
+     （`pIAT`/`pINT`/槽位地址不动），其余 7 个槽由 kit `.def` 前转回 `ntdll` 并对照 6.1 导出表校验；`NtQueryInformationProcess` 由 kit C 实现导出（非前转）。
+   - kit C 实现只在「Win7（或模拟模式）+ 本进程句柄 + 类 58」时用 Win7 原生 `NtQuerySystemInformation(SystemHandleInformation=16)` 枚举句柄表
+     （布局经运行时验证：条数 ULONG 在 `+0`、条目从字节 `+8` 起每条 24 字节、`UniqueProcessId` USHORT 在条目 `+0`、`HandleValue` USHORT 在 `+6`；
+     实测枚举出的本进程句柄数与 `GetProcessHandleCount` 完全相等），筛出本进程句柄输出 `uint32_t` 数组与字节长度；其它 info class 和 Win8+ 原样调真 `ntdll` 函数。
+     这样 Chromium 的沙盒句柄清理**真实执行**（不靠伪造 verifier 跳过清理），清理动作本身用的 `SetHandleInformation`/`CloseHandle` 等都是 Win7 原生 API。
+   - `package-check` 的 `mustImportFromKit` 在发布物断言 `NtQueryInformationProcess` 已从 `win7fixups.dll` 导入且不再从 `ntdll.dll` 导入、kit 以非前转实现导出它；
+     `kit-smoke` 测类 58 枚举能找到刚创建的两个已知句柄且类 20 透传准确。
+   - **排错教训（已废弃并删除的工具）**：曾尝试写 `importname.mjs` 只把 `ntdll.dll` 描述符里该槽的名字改成 kit 的另一个导出名，结果 Win7 报
+     `0xC0000139`（`STATUS_ENTRYPOINT_NOT_FOUND`）——因为导入项的名字必须到**所属描述符声明的模块**（`ntdll.dll`）里去找，只改函数名不改模块归属必然找不到。
+     该工具与其接线、单测已全部删除，改用上文复用 `shimimports` 的整条描述符归属方案。
+
+### 6. edition 运行期内联与首行 bootstrap（与 Win7 启动链的交互，详见 `docs/adr/0009`）
+
+除了原生 API 缺口，桌面启动还在模块顶层调 `os.hostname()`、读 `KIMI_CODE_HOME` 与 `userData`，因此身份/特性矩阵必须在任何 chunk 求值前就位。
+已修复两处 bundler 行为差异（均有发布物断言）：
+- `define` 只替换裸标识符：`edition()` 与 `injectedPlan()` 改读裸 `__KIMI_EDITION__` / `__KIMI_WIN7__`（不再读 `globalThis.`），
+  `detectHost` 的 `maxWindowsVersion` 改为包含上界；否则 `autoUpdateEnabled()` 曾因 `FALLBACK.id === 'unspecified'` 返回 `true` 使 `00-edition/0004` 守卫失效。
+  `package-check` `mustContain` 在主进程非 bootstrap 代码与 renderer 代码里断言内联了社区身份与 Win7 开关。
+- rolldown CJS 输出把 chunk `require()` 提升到模块语句之前：进程身份与 Win7 命令行开关由 `companion/build` 生成的自包含
+  `out/win7-bootstrap.cjs` 承担，经 `tsdown` 的 main `banner` 输出 `require("./win7-bootstrap.cjs");` 放在 `main.cjs` 最顶端；
+  `package-check` `mustRequireFirstInArchive` 断言它是 `main.cjs` 的第一个本地 `require`。真机已证实社区日志写入 `~/.kimi-code-community`、
+  `userData` 用 `%APPDATA%\KimiCodeCommunity`、Win7 降级开关已应用，且官方主日志零社区 PID 写入（完全分离实测成立）。
+
+## 真机验证结论与剩余边界（2026-12-22 最终干净安装包复核后更新）
+
+以下结论全部来自最终干净 `build package` 产出的安装包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261221034113.9d2c7ea-win-x64.exe`
+（148,620,784 字节，sha256 `1fb055be3da914fd1b1817f5d5987de52c89794d8dce63b4e5ce4b6efc059240`）在 `192.168.0.107`（Windows 7 SP1 x64，`6.1.7601`）上的实测：
+**无 VxKex**（所有 `probe.cmd` 步骤 `PRECONDITIONS_OK`；GUI 7 个进程 `kexdll`/`verifier`/`kxcryp` 模块数均为 0），
+**安装后零手工替换文件**（已装 `KimiCodeCommunity.exe` sha256 `304e2869cee65ef3fefe36becefd534f6416f29f4ff84d5bae6edabc3c76c52a` 与构建目录 `win-unpacked` 完全一致）。
+
+1. **内置 POSIX shell 与文件工具（真机已验证）**：`probe.cmd shell` 通过——bash `5.3.20(2)-release`、`SHELL_OK`、
+   `MSYS_NT-6.1-7601 3.6.11-00eb8435.x86_64`（保持上游 msys2-runtime 3.6.11 不降版本）、`ALL_HELPER_TOOLS_OK`（bash 内部启动 ls/grep/sed/tar 等全过），exit 0。
+   另测 bash `--noprofile --norc` 下文件写入→读回校验→删除往返通过（`FILE_ROUNDTRIP_OK`，exit 0）。上游 lock 里 msys 运行时的 Win8 原语缺口
+   由 relink + shimimports + kit 前转/实现吸收（见 `docs/adr/0005`）。
+2. **终端与原生 addon（真机已验证）**：`probe.cmd terminal` 在干净安装包上 `TERM_OK`（包内 node-pty 在包内运行时里通过 winpty 0.4.4-dev 真起 `cmd` 读到输出，exit 0）
+   与 `NATIVE_OK 3/8`（所有本平台 win32-x64 `.node` addon 在发布运行时里加载成功，exit 0）。`os.hostname()` 在 `ELECTRON_RUN_AS_NODE=1` 下返回 `azusa-PC`（exit 0）。
+   这同时推翻了早期「Win7 上 `ELECTRON_RUN_AS_NODE` 一律 exit 3、不进入 node 求值」的误判（当时读数来自文件路径不存在或 `ProcessPrng` 未修复的旧包）。
+3. **GUI 产品路径（真机已验证通过）**：不带 `--user-data-dir` 覆盖、参数仅 `--enable-logging`，经一次性计划任务在交互 Session 1 启动 45 秒后采样
+   （完整证据：`reports/manual/win7-gui-clean-2026-12-22T11-36Z.md`；A 组 hostprobe 报告：`reports/manual/win7-hostprobe-2026-12-22T11-33-06Z.md`）：
+   - **7 个社区进程在 Session 1 全部存活**（主进程、crashpad-handler、gpu-process、network utility、3 个 renderer），主进程 `Responding=True`；
+     `win7fixups.dll` 在 **7/7** 进程加载。ConPTY 在 Win7 不存在，按 `plan.json` 降级到 winpty，产品终端路径实测可用。
+   - **GPU/合成降级生效**：`--disable-gpu-compositing --disable-direct-composition` 被应用（`[win7-compat] degraded for Windows 6.1 ... needsCompatKit:true`），
+     GPU 进程存活，日志报 `gpu_compositing:disabled_software`，窗口与页面正常绘制（未再触发 GPU 崩溃或白屏看门狗重载）。DPI 按系统级处理（`devicePixelRatio=1.5` 正常）。
+   - **主窗口真实可见**：在 Session 1 内 `EnumWindows` 实测 `hwnd=262650`、`Chrome_WidgetWin_1`、标题 `Kimi Code`、`IsWindowVisible=1`、最大化（`-11,0-1931,1035`）。
+     （SSH 位于 Session 0，跨会话直接查 `EnumWindows`/`MainWindowHandle` 会看不到该窗口，属会话隔离而非无窗口。）
+   - **日志与启动检查全过**：`window-created` → `embedded server listening on http://127.0.0.1:50731` 与 `connected` → `app://renderer/index.html` 加载完成 →
+     `ui-mounted` → `auth.check ok` / `server.health ok` / `server.models ok` / `server.server-meta ok` / `config.load ok` / `sessions.* ok` → **`ui-ready at=+3077ms`**；
+     无 `0xC0000005`、无 `renderer gone`、无 `FATAL`。
+   - **与官方完全分离**：社区只写 `~/.kimi-code-community` 与 `%APPDATA%\KimiCodeCommunity`；官方主日志前后均 731,971 字节（0 行追加），官方 `Kimi Code.exe` 保持 7 个进程。
+4. **仍然保留的边界（如实写明，未写成已完成）**：
+   - 未给社区版配置模型 provider / BYOK 凭据（也未借用官方凭据），因此未实测真实 LLM 对话 turn；已验证到 `ui-ready` 的启动链、内嵌 server 各启动接口与 shell/终端/文件工具。
+   - 社区日志里 `Windows Bash selected bundled=false source=system path="C:\Program Files\Git\bin\bash.exe"` 是上游 `resolveWindowsBashEnv` 在系统 Git Bash 通过 `checkSystemBash` 时的正常优先选择；内置 shell 本身已由 `probe.cmd shell` 单独证明在裸 Win7 可用。
+   - 两个全局快捷键 `Shift+CommandOrControl+Space`/`S` 在测试时被同机运行的官方实例占用，社区日志记 `already taken` 警告并继续运行（多实例共存时的正常表现）。
+   - 产物未做代码签名。
 
 写终端探针时踩到的一个**方法错误**（第一次判断是错的，留在这里作为记录）：
 
@@ -252,34 +372,12 @@ Win7 驱动上经常是失败点；ConPTY 在 Win7 上不存在，终端必须�
 - 结论：runcheck 不探测它（Win7 上没有 ConPTY，走的是 winpty-agent —— 那条**确实**被探测并通过）。
   这条记录留着，是因为它示范了同一个陷阱：把「我的测试方法不成立」误报成「被测对象有缺陷」。
 
-- 包里的 node-pty ConPTY 辅助程序
-  `resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe`
-  从自己的目录启动会 **STATUS_DLL_NOT_FOUND**：它需要的一份 DLL 只在应用根目录。把那批根目录 DLL
-  （d3dcompiler_47 / ffmpeg / libEGL / libGLESv2 之一）复制到它旁边后它能正常启动。
-- 为什么这不阻塞 Windows 7：Win7 没有 ConPTY，终端走的是 winpty 路径；
-  `winpty-agent.exe --version` 是 runcheck 的探针之一。更强的那条也是：**用包内可执行文件以
-  `ELECTRON_RUN_AS_NODE=1` 加载包内的 node-pty，并真的 spawn 一个 pty 读到输出（`PTY_OK`）** ——
-  这才是在发布物里测「终端能力」，而不是测一个 `--version` 横幅；`.node` addon 用的 ABI、解析路径
-  都和应用运行时一致。真机侧同一个动作在 `tests/smoke/win7/probe.cmd` 的 `terminal` 步骤里
-  （`make win7-hostprobe` 会跑；批处理写法已在构建主机上用同样的引号干跑过，只差目标机没开机）。
-  同一步骤里还有第二条探针：**把包里所有本平台会用到的 `.node` addon 逐个 `require`**
-  **但这两条真机探针已被实测否证为无效**（2026-12-22 晚，写在 `reports/manual/win7-verdict.md`）：
-  对**正在发布的产物**在 Win7 上跑 `ELECTRON_RUN_AS_NODE=1 … -e "…"` 与 `… script.js` 都是 `exit 3`、
-  没有任何输出，连一个 `fs.writeFileSync` 都没执行；换成工作站产物则是 `0x80000003` 的断言。
-  也就是说在 Win7 上这条路径根本不进入 node 求值，**谈不上**加载插件或起 pty。
-  ⇒ 终端能力在 Win7 上的有效证据只能来自产品路径（应用在桌面会话里启动、内嵌 server 走 node-pty/winpty），
-  即 `make win7-hostprobe`；`config/win7-run-probes.json` 里这两条已明确标注为**只在构建主机成立**的证据。（从 `process.execPath` 解析，
-  其它平台的 prebuild 明确跳过）。ABI 不对、缺 VC 运行库、或导入表被我们改坏，都会在这里失败并**指名那个模块**。
-  构建主机实测 `win7 runcheck` 5/5，其中 `NATIVE_OK 3/8`（这棵树里 8 个 `.node`，本平台 3 个，全部加载）；
-  批处理形式也在构建主机干跑通过（同样 `NATIVE_OK 3/8`，exit 0）。
-- 为什么仍然记下来：这说明上游包里的 ConPTY 辅助程序在任何 Windows 上都可能起不来，
-  属于上游打包问题；要把它纳入门禁，必须先修打包（把需要的 DLL 放到它旁边），否则只会得到一个恒红的探针。
+## 其它真实风险（清单见 `config/win7-surface.json`）
 
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 
-- **内置 POSIX shell**：上游用 `apps/desktop/build/windows-bash-packages.lock.json` 钉住一整套 msys2 包
-  （`msys2-runtime` 5.x）。msys2 运行库自身有 OS 下限，必须实测后换一个 Win7 可用的版本组合，
-  并把 lock 文件的变化做成 `20-build` 补丁（见 `docs/adr/0005-bundled-shell-floor.md`）。
+- **内置 POSIX shell**：上游用 `apps/desktop/build/windows-bash-packages.lock.json` 钉住 msys2 包（当前 `msys2-runtime` 3.6.11、`bash` 5.3.20）。
+  实测不需要降 msys2 版本：其导入的 Win8 原语缺口由 PE relink/shimimports + `win7fixups.dll` 吸收后，bash 与全部辅助工具、文件往返已在裸 Win7 通过（见 `docs/adr/0005-bundled-shell-floor.md`）。上游未来若升级 msys2 引入新缺口，优先在兼容层补齐，只有原语无法在用户态实现时才评估 override。
 - **终端**：ConPTY 是 Win10 1809+；Win7 上走传统管道路径（`plan.json` 的 `terminal.conpty=legacy`），
   `win7fixups.dll` 让 `CreatePseudoConsole` 明确返回 `ERROR_NOT_SUPPORTED`，调用方因此选择降级而不是崩溃。
 - **GPU/合成**：Win7 的 DWM/ANGLE 组合与驱动黑名单很常见，默认加 `--disable-gpu-compositing`、

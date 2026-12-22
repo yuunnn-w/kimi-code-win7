@@ -62,32 +62,36 @@ make bump-next APPLY=1                  # 通过后移动 pin 并回写 patches/
 
 ## 当前状态
 
-**v0.1.0 已发布**：安装包里内置兼容层；打包产物的静态导入表门禁全绿（`win7 imports` 251 个 PE → 0 缺口，
-`win7 depends` 253 个二进制 → 0 failing），在构建主机上能启动。**没有**在真实 Windows 7 上验证过 ——
-这是这个版本唯一真正未知的事，判定与后备路径写在 `docs/adr/0004-electron-floor-ladder.md`，
-真机清单在 `tests/smoke/win7/checklist.md`。
+**v0.1.0**：安装包内置自研兼容层（不要求用户安装 VxKex 或任何第三方组件，不注入、不 hook、不写系统目录）。
+在真实 Windows 7 SP1 x64（`6.1.7601`）真机上，干净安装包在**裸 Win7（无 VxKex）且安装后零手工替换文件**的条件下已端到端跑通：
 
-CI：`ci.yml`（本仓库每次 push/PR 跑一遍完整检查与门禁）；`upstream-sync.yml`（只在上游发布了
-更新版本时跑，并且上一次失败而本仓库至今没有新提交时跳过 —— 判断在 `tools/ci/upstream-gate.mjs`）。
+- **导入与打包门禁**：`package-check` 668 项全过（`win-unpacked` 与 `install-check` 装出的树各 668/668），`win7 imports` 0 未覆盖、0 UCRT，
+  `win7 depends` 254 个二进制 0 failing，`win7 graph` 对主程序 `KimiCodeCommunity.exe` 与内置 `bash.exe` 均 **0 unresolved**，`win7 runcheck` 5/5，`check-bundle` 4/4。
+- **内置 POSIX shell 与文件工具**：`probe.cmd shell` 实测 `SHELL_OK`（bash `5.3.20(2)`，msys 运行时保持上游 `3.6.11-00eb8435` 不降版本，`MSYS_NT-6.1-7601`）与
+  `ALL_HELPER_TOOLS_OK`；bash 下写/读/删文件往返通过（`FILE_ROUNDTRIP_OK`）。上游 lock 的 msys 运行时 Win8 原语缺口由导入重写 + kit 吸收（ADR-0005），
+  不需要换低版本 msys2。
+- **终端与原生 addon**：`probe.cmd terminal` 实测 `TERM_OK`（node-pty 经 winpty 真起 shell，exit 0）与 `NATIVE_OK 3/8`（本平台全部原生 addon 在发布运行时中加载成功，exit 0）。
+  `kit-smoke` 在 Win7 全项 PASS；`os.hostname()` 在 `ELECTRON_RUN_AS_NODE=1` 下返回真实主机名（exit 0）。
+- **GUI 默认启动**：不带 `--user-data-dir` 覆盖、仅传 `--enable-logging` 在交互会话（Session 1）启动，45 秒后 7 个 `KimiCodeCommunity.exe` 进程（主进程、crashpad、GPU、
+  网络服务、3 个 renderer）全部存活；`win7fixups.dll` 在 7/7 进程加载，`kexdll`/`verifier`/`kxcryp` 均为 0。主窗口标题 `Kimi Code`（`Chrome_WidgetWin_1`）
+  `IsWindowVisible=1`、最大化可见。主日志在 `electron=45.1.0 chrome=156.0.8078.49` 下依次到达 `window-created`、内嵌 server `listening` 与 `connected`、
+  renderer 的 `auth.check`/`server.health`/`server.models`/`server.server-meta`/`config.load`/`sessions.*` 全部 `ok`，最终到达 **`ui-ready at=+3077ms`**，无 `0xC0000005`。
+- **官方共存与分离实测**：官方 `C:\Program Files\Kimi Code\`（它自己在该机上靠 VxKex 运行）全程保持 7 个进程，官方主日志测试前后字节数不变（0 行追加、无社区 PID 泄漏）；
+  社区只写 `~/.kimi-code-community` 与 `%APPDATA%\KimiCodeCommunity`。仅有两个全局快捷键因被同时运行的官方实例占用而记录 `already taken` 警告。
 
-已验证的部分（命令与数字见 `CHANGELOG.md`）：
+原始证据见 `reports/manual/win7-verdict.md`、`reports/manual/win7-hostprobe-2026-12-22T11-33-06Z.md` 与
+`reports/manual/win7-gui-clean-2026-12-22T11-36Z.md`。
 
-- 工具链与打包链路：`sync → work → series(git am --3way) → check → kit → build dist → 两道门禁`，CI 绿。
-- 三态漂移分级：对三个不同上游 tag（含几个月前的 `1.4.0`）series **0 冲突**。
-- 兼容层：编译、导入表自检、运行时冒烟；前转件按真实导入表生成（包括 Win7 根本不存在的
-  `bcryptprimitives.dll`），并对「直接从 kernel32/user32 请求」的缺口做导入表原地重写。
-- 去商业化机制：特性矩阵 + 两条整模块替换；导出面一致性校验，以及「替换是否真的生效」的
-  构建期证明（`make check-bundle`）。
-- 清单与基线：11 个商业面信号、7 个 Win7 风险面信号；声称「已实现」必须带证据，否则 `make check` 失败。
-- 对照真实 Windows 导出表校验 API 清单，纠正了 4 处关于版本下限的错误认知。
+CI：`ci.yml` 的 `series` 在每次 push/PR 跑补丁契约、kit、导入与单测；`app` job 在提交信息含 `[build-app]`、pin 升级或手动触发时构建安装包、跑全部门禁并发布到 release。
+`upstream-sync.yml` 只在上游发布了更新版本时跑，并且上一次失败而本仓库至今没有新提交时跳过（`tools/ci/upstream-gate.mjs`）。
 
-尚未做（按影响排序）：
+尚未做 / 边界（按影响排序，如实列出）：
 
-1. 真机 Windows 7 SP1 x64 验证（静态导入表干净 ≠ 运行时行为正确）。
-2. 其余商业面的接线：账户/OAuth 门禁、遥测 sink、反馈上传、企业成员、自动更新
-   （逐项状态在 `docs/decommercialization.md`）。
-3. 内置 POSIX shell 的 msys2 版本下限选定（`docs/adr/0005-bundled-shell-floor.md`）。
-4. 产物代码签名（未签名的自有 DLL 是杀软误报的主要来源）。
+1. **真实模型对话 turn**：测试机未给社区版配置模型 provider / BYOK 凭据（也未借用官方凭据），已验证到 `ui-ready` 的完整启动链、内嵌 server 健康/模型/配置/会话接口以及 shell/终端/文件工具，但未跑真实 LLM 对话。
+2. **其余 4 项商业面的接线**：`account-oauth`、`business-membership`、`feedback-survey`、`remote-control` 目前为 `declared`（已建模、列入清单但尚未接线；逐项落点见 `docs/decommercialization.md`）。
+   `plan-usage-quota`、`upgrade-prompts`、`commercial-branding`、`auto-update-channel`、`telemetry` 已实现并带证据。
+3. **系统 Git Bash 优先现象（非缺陷）**：GUI 日志里 `Windows Bash selected bundled=false source=system` 是上游在系统 Git Bash 可用时的优先策略；包内自带 shell 已由 `probe.cmd shell` 独立证明可用。
+4. **产物代码签名**：安装包、`KimiCodeCommunity.exe` 与兼容层 DLL 尚未签名。
 
 社区版与官方 desktop **不共享任何状态**：产品名、可执行文件名、AppUserModelID、`%APPDATA%` 目录、
 引擎主目录（`~/.kimi-code-community`）、URL scheme、卸载条目都独立。不做隐式迁移，需要自己的

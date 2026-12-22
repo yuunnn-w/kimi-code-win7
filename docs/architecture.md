@@ -30,11 +30,11 @@ Makefile           稳定动词；所有实现都在 tools/
 
 | 层 | 机制 | 位置 | 什么时候用 |
 | --- | --- | --- | --- |
-| L0 | 声明式特性矩阵（`__KIMI_EDITION__` define） | `overlay/companion/edition/edition.json` | 隐藏/替换一个界面入口 |
+| L0 | 声明式特性矩阵（`__KIMI_EDITION__` define，代码里读裸标识符） | `overlay/companion/edition/edition.json`（进程身份/KIMI_CODE_HOME 由 `companion/build` 生成的 `win7-bootstrap.cjs` 经 main `banner` 首行加载） | 隐藏/替换一个界面入口、产品身份与特性开关 |
 | L1 | 构建期整模块替换（别名） | `overlay/companion/build/{index.mjs,aliases.json,stubs/}` | 上游一个模块整体属于商业功能 |
 | L2 | 叠加文件 | `overlay/**` | 我们自己的代码、配置、脚本 |
 | L3 | 行级补丁 | `patches/` | 上游的注册点/配置点（workspace、build config、打包） |
-| L4 | 二进制与依赖层 | `compat/`（前转件+实现）、`tools/win7/relink.mjs`（同名模块内换导入名）、`tools/win7/shimimports.mjs`（把整条 import descriptor 改归属到 kit）、`vendor/`、workspace `overrides` | 预编译 PE、native addon、第三方库 |
+| L4 | 二进制与依赖层 | `compat/`（前转件+实现）、`tools/win7/relink.mjs`（同名模块内换导入名）、`tools/win7/shimimports.mjs`（把静态与 delay-load import descriptor 改归属到 kit）、`tools/win7/procprng.mjs` 与 `tools/win7/lookup.mjs`（运行期 `GetProcAddress` 动态查找改指向 kit）、`vendor/`、workspace `overrides` | 预编译 PE、native addon、第三方库、运行期动态符号解析 |
 
 排序就是优先级：**能用 L0/L1 就不用 L3**。L3 每条都有存在成本（漂移、审阅、回归），
 而 L1 的一条别名规则在上游重写模块内部之后仍然有效。
@@ -72,6 +72,12 @@ reports/ ◀── tools/audit + tools/win7（清单与门禁）
    装出来的应用却没有窗口（2026-12-22 真实发生过，是 `edition check-bundle` 报两条规则未触发才暴露的）。
 9. **对发布物的断言读发布物本身**：`package check` 用自己的 asar 读取器打开 `resources/app.asar`，断言 UI 文档、
    主进程入口、两处兼容层 DLL 都在，商业更新渠道文件不在，并在打包好的字节里搜索被替换模块的指纹（`startPeriodicFlush` 等）。
+10. **bundler 的 `define` 与 CJS 提升规则由产物断言守住**：`define` 只替换裸标识符（`__KIMI_EDITION__`），不替换 `globalThis.__KIMI_EDITION__`；
+   rolldown 的 CJS 输出把 chunk `require()` 提升到模块语句之前。因此 `package-check` 断言 `main.cjs` 的第一个本地 require 是
+   `./win7-bootstrap.cjs`（`mustRequireFirstInArchive`）、主进程与 renderer 代码里真的内联了社区身份与 Win7 开关（`mustContain`）。
+11. **静态导入图闭合不等于运行期动态查找成功**：`win7 graph`（含 delay-load 与转发）只证明导入表可满足；`ProcessPrng` 与
+   `ws2_32!GetHostNameW` 都是运行期 `GetModuleHandleW`/`LoadLibraryW` + `GetProcAddress` 查找，不进任何导入表。这类缺口由
+   `procprng`/`lookup` 在 afterPack 改写命中站点的模块参数指向 kit，并由 `package-check`（`mustTargetKitProcessPrng`、`mustRouteLookup`）在发布物上复核。
    `package install-check` 更进一步：**静默跑一次真正的安装包**，再对装出来的目录树跑同一套断言（并核对装出来的可执行文件
    与构建出来的字节大小一致），最后卸载。理由与第 8 条同源——交付物是那个 .exe，不是 `win-unpacked/`。
    `reports/` 与构建目录只证明「我们要求过」，不证明「发出去的是这个」。断言清单在 `config/package-assertions.json`（数据）。

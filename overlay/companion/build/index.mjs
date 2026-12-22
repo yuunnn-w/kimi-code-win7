@@ -54,8 +54,48 @@ function readWin7Plan() {
   return existsSync(file) ? JSON.parse(stripComments(readFileSync(file, 'utf8'))) : { floor: null, degrade: {} };
 }
 
+export const BOOTSTRAP_FILE = 'win7-bootstrap.cjs';
+
 /**
- * @param {{workspaceRoot?: string, log?: (msg: string) => void}} [options]
+ * Self-contained CommonJS executed by main.cjs's `banner` BEFORE any chunk `require()`:
+ * rolldown hoists `require("./…chunk")` above module body statements in CJS output, so an `import`
+ * at line 1 of app/index.ts still ran its identity code AFTER ui-state/controller top-level code
+ * (which reads KIMI_CODE_HOME and userData at import time). A separate file loaded from `banner`
+ * has no chunk dependencies and therefore cannot be hoisted behind another chunk's top-level code.
+ *
+ * The ceiling comparison must match companion/win7/index.ts detectHost() (inclusive maxWindowsVersion);
+ * tests/tools.test.mjs runs both against a mocked Electron app and asserts identical switches/paths.
+ */
+export function bootstrapSource(edition, win7Plan) {
+  return [
+    "'use strict';",
+    "const { app } = require('electron');",
+    "const { homedir, release } = require('node:os');",
+    "const { join } = require('node:path');",
+    `const edition = ${JSON.stringify(edition)};`,
+    `const plan = ${JSON.stringify(win7Plan)};`,
+    'const id = (edition && edition.identity) || {};',
+    "if (id.homeDirName && !process.env['KIMI_CODE_HOME']) process.env['KIMI_CODE_HOME'] = join(homedir(), id.homeDirName);",
+    'if (id.productName) app.setName(id.productName);',
+    "if (id.userDataDirName) app.setPath('userData', join(app.getPath('appData'), id.userDataDirName));",
+    'if (id.windowsAppId) app.setAppUserModelId(id.windowsAppId);',
+    "const parseVer = (s) => { const m = /^(\\d+)\\.(\\d+)\\.(\\d+)/.exec(String(s || '')); return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null; };",
+    'const rank = (v) => v[0] * 1e10 + v[1] * 1e6 + v[2];',
+    "const cur = process.platform === 'win32' ? parseVer(release()) : null;",
+    "const ceil = parseVer((plan && plan.applyWhen && plan.applyWhen.maxWindowsVersion) || '0.0.0');",
+    'if (cur && ceil && rank(cur) <= rank(ceil)) {',
+    '  for (const entry of (plan.commandLineSwitches || [])) {',
+    "    const body = String(entry).replace(/^--/, '');",
+    '    const eq = body.indexOf(\'=\');',
+    '    if (eq === -1) app.commandLine.appendSwitch(body); else app.commandLine.appendSwitch(body.slice(0, eq), body.slice(eq + 1));',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+}
+
+/**
+ * @param {{workspaceRoot?: string, log?: (msg: string) => void, bootstrap?: boolean}} [options]
  * @returns a Rollup/Rolldown/Vite plugin
  */
 export function editionPlugin(options = {}) {
@@ -102,7 +142,14 @@ export function editionPlugin(options = {}) {
     // Proof, not intention: every substitution is recorded and written out so `make check-bundle`
     // can assert that each configured rule actually fired against this build. A renamed import path
     // or a config that stopped loading the plugin shows up as a missing entry there.
-    writeBundle() {
+    writeBundle(outputOptions) {
+      if (options.bootstrap === true) {
+        const dir = outputOptions?.dir
+          ? path.resolve(outputOptions.dir)
+          : path.dirname(path.resolve(outputOptions?.file ?? 'out/main.cjs'));
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(path.join(dir, BOOTSTRAP_FILE), bootstrapSource(readEdition(), readWin7Plan()), 'utf8');
+      }
       const target = process.env.KIMI_EDITION_REPORT ?? path.join(workspaceRoot, '..', 'dist', 'edition-applied.json');
       // Several builds (main, preload workers, renderer) write the same report: merge, so the check
       // can require every rule to have fired in at least one of them and see which.

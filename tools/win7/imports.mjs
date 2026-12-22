@@ -54,6 +54,7 @@ export async function collectImports(dir, tableArg, options = {}) {
   const allMachines = options.allMachines === true;
   const table = tableArg ?? (await loadWin7Table());
   const byFunction = new Map(table.functions.map((f) => [f.name, f]));
+  const semanticKitNames = new Set((table.semanticRedirects ?? []).filter((r) => r.kit === 'win7fixups').map((r) => r.name));
   const byDelayOrdinal = new Map(table.functions.filter((f) => f.delayOrdinal).map((f) => [String(f.delayOrdinal), f.name]));
   const absentSets = new Set([
     ...table.apiSetsNotOnWin7.map((s) => s.name.toLowerCase()),
@@ -114,6 +115,7 @@ export async function collectImports(dir, tableArg, options = {}) {
             if (String(name).startsWith('#') && byDelayOrdinal.has(String(name).slice(1))) continue;
             const row = byFunction.get(name);
             if (row && row.kit === 'win7fixups') continue;
+            if (semanticKitNames.has(name)) continue; // declared in semanticRedirects: implemented by kit C (covered by mustImportFromKit)
             findings.push({ kind: 'kit-name-unexplained', dll, name });
             record(missing, { name, host: dll, strategy: 'undefined', kit: 'win7fixups', confidence: 'assumed' });
           }

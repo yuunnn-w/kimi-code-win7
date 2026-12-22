@@ -31,6 +31,10 @@ export async function loadWin7Table() {
     if (!/\.dll$/.test(dll.name)) fail(`config/win7-missing.json: dllsNotOnWin7 entry ${dll.name} must name a .dll`);
     if (!CONFIDENCE.has(dll.confidence)) fail(`config/win7-missing.json: ${dll.name} needs confidence verified|assumed`);
   }
+  for (const r of table.semanticRedirects ?? []) {
+    if (!r.name || !r.host || r.kit !== 'win7fixups') fail('config/win7-missing.json: semanticRedirects entries require name, host and kit="win7fixups"');
+    if (r.confidence && !CONFIDENCE.has(r.confidence)) fail(`config/win7-missing.json: semanticRedirects ${r.name} confidence must be verified|assumed`);
+  }
   return table;
 }
 

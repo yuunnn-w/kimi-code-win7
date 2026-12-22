@@ -401,11 +401,11 @@ function forwardsOf(hits) {
   return out;
 }
 
-/** Rows the kit implements, imported from a system DLL that exists but does not export the name. */
+/** Rows the kit implements, imported from a system DLL that exists but does not export the name, plus explicit semanticRedirects. */
 export async function shimPlan() {
   const table = await loadWin7Table();
   const byTarget = new Map();
-  for (const row of table.functions) {
+  for (const row of [...table.functions, ...(table.semanticRedirects ?? [])]) {
     if (row.kit !== 'win7fixups' || row.strategy === 'present') continue;
     // `win7 relink` substitutes the name inside the same module, which leaves the image alone; that
     // runs first, so a row it has reviewed as safe to rewrite in place must not pull a whole

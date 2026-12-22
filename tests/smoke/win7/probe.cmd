@@ -21,6 +21,7 @@ if /i "%~1"=="collect" goto collect
 if /i "%~1"=="events" goto events
 if /i "%~1"=="shell" goto shell
 if /i "%~1"=="terminal" goto terminal
+if /i "%~1"=="gui" goto gui
 if /i "%~1"=="cleanup" goto cleanup
 goto usage
 
@@ -146,6 +147,29 @@ set ELECTRON_RUN_AS_NODE=
 echo native addon probe exit=%EC2% (0 = every win32-x64 addon loaded)
 exit /b 0
 
+:gui
+echo == [gui] start the app the way a user does, and look for evidence it ran ==
+REM Nothing here assumes the node-mode trick: the product path is the GUI process, its own
+REM --enable-logging file, and its engine home. A missing log is a fact to report, not an error.
+set APP=%INSTALLDIR%\KimiCodeCommunity.exe
+set UD=%ROOT%userdata
+if not exist "%UD%" mkdir "%UD%"
+start "" /b "%APP%" --enable-logging --user-data-dir="%UD%" > "%ROOT%gui.out" 2>&1
+ping -n 25 127.0.0.1 >nul
+echo -- processes --
+tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /nh 2>&1
+echo -- renderer/gpu children --
+tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /nh 2>&1 | find /c "KimiCodeCommunity.exe"
+echo -- what it wrote --
+if exist "%UD%\chrome_debug.log" (echo chrome_debug.log: & for %%F in ("%UD%\chrome_debug.log") do echo   size=%%~zF & powershell -NoProfile -Command "Get-Content -Tail 20 '%UD%\chrome_debug.log'" 2>nul) else (echo NO chrome_debug.log)
+if exist "%COMMUNITY_HOME%" (echo engine home: & dir /b /s "%COMMUNITY_HOME%" 2>nul | findstr /i "\.log$") else (echo NO engine home %COMMUNITY_HOME%)
+echo -- stdout/stderr captured --
+type "%ROOT%gui.out" 2>nul
+echo -- crash dumps (WER LocalDumps, if enabled) --
+dir /b /o-d "%ROOT%dumps" 2>nul
+taskkill /im KimiCodeCommunity.exe /f /t >nul 2>&1
+exit /b 0
+
 :collect
 echo == [collect] crash evidence ==
 if not exist "%ROOT%dumps" (echo no LocalDumps folder - the app did not crash, or WER did not write)
@@ -169,7 +193,7 @@ echo done
 goto end
 
 :usage
-echo usage: probe.cmd snapshot | shell ^| terminal ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
+echo usage: probe.cmd snapshot | shell ^| terminal ^| gui ^| install ^| launch ^| fingerprint ^| collect ^| cleanup
 exit /b 1
 
 :end

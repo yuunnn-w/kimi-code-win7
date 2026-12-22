@@ -487,3 +487,8 @@ ours  .../win-unpacked/KimiCodeCommunity.exe  file off 187797: 完全相同
 - `reg add HKLM\...\Windows Error Reporting\LocalDumps\KimiCodeCommunity.exe`（DumpFolder / DumpType=1 / DumpCount=3）三次都返回 `The operation completed successfully.` ⇒ **不需要额外权限**，我之前那句「需要管理员」是错的，已在仓库里撤回（commit 8b26d38）。
 - 打开 LocalDumps 后重跑那两条 node 模式探针：`terminal probe exit=3`、`native addon probe exit=3`，**没有生成 dump**（因为 exit 3 不是崩溃）。同一条探针在更早的机器状态下返回过 `0x80000003`：两种都不是终端能力的证据，而且结果随机器状态变化 ⇒ 更说明它们不能被当作结论。
 - 现在有效的取证路径已经打通：应用一旦在桌面会话里崩溃，dump 会落在真机 `D:\Code\kimi-code-win7\dumps`，由 `probe.cmd collect` 列出来。
+
+### 新增按产品路径取证的 `[gui]` 步骤；本轮它的结果说明缺的是可交互桌面
+- 已在 `tests/smoke/win7/probe.cmd` 加 `[gui]` 步骤（hostprobe STEPS 也加了）：以用户的方式启动应用（不带 `ELECTRON_RUN_AS_NODE`），等 25 秒，然后检查进程、`--enable-logging` 写的 `chrome_debug.log`、引擎主目录、stdout/stderr、以及 WER dump 目录。这是判据 (3) 的正确取证形式。
+- 真机第一次跑它的结果：`processes_alive=0`、`NO chrome_debug.log`、`NO engine home`、无任何输出、无 dump。结合 `ssh` 会话属于服务/非交互窗口站这一事实，这**不能**读成「应用崩溃」，只能读成「我的自动化没有可交互桌面可用」。
+- 因此 (3) 的下一步是环境条件：需要那台 Win7 上有一个**已登录、有桌面（explorer 运行）的会话**；`query session` 显示 console 会话存在，但 `explorer.exe` 查询没有返回。之前我说「需要管理员权限」是错的（已撤回）：HKLM 写入成功、管理员组启用。

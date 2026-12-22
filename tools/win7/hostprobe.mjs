@@ -37,7 +37,7 @@ function probe(step) {
   return sh(`"${DEST}\\probe.cmd" ${step}`);
 }
 
-const STEPS = ['snapshot', 'install', 'kit', 'shell', 'terminal', 'start', 'launch', 'fingerprint', 'events', 'collect', 'cleanup'];
+const STEPS = ['snapshot', 'install', 'kit', 'shell', 'terminal', 'gui', 'start', 'launch', 'fingerprint', 'events', 'collect', 'cleanup'];
 
 export async function run(argv) {
   const action = argv._?.[0] ?? 'all';

@@ -84,20 +84,21 @@ goto end
 
 :start
 call :pre || exit /b 90
-echo == [start] direct launch with file logging (session-0 safe) ==
-if exist "%ROOT%launch.out" del "%ROOT%launch.out"
-reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpFolder /t REG_EXPAND_SZ /d "%ROOT%dumps" /f >nul
-reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpType /t REG_DWORD /d 2 /f >nul
-reg add "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps" /v DumpCount /t REG_DWORD /d 6 /f >nul
-if not exist "%ROOT%dumps" mkdir "%ROOT%dumps"
-del /q "%ROOT%dumps\*.dmp" 2>nul
+echo == [start] direct launch with file logging (session-0 safe, no registry edits, no deleting others' dumps) ==
+set "STARTUD=%ROOT%start-userdata"
+if not exist "%STARTUD%" mkdir "%STARTUD%"
+if exist "%STARTUD%\chrome_debug.log" del /q "%STARTUD%\chrome_debug.log" 2>nul
 
-start "" "%INSTALLDIR%\KimiCodeCommunity.exe" --enable-logging --disable-gpu --no-sandbox
+start "" "%INSTALLDIR%\KimiCodeCommunity.exe" --enable-logging --user-data-dir="%STARTUD%"
 ping -n 50 127.0.0.1 >nul
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv
-tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups api-ms-win-core-synch bcryptprimitives d3dcompiler"
+tasklist /m /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo list 2>nul | findstr /i "win7fixups d3dcompiler"
 echo -- renderer/gpu child processes --
 tasklist /fi "IMAGENAME eq KimiCodeCommunity.exe" /fo csv | find /c "KimiCodeCommunity.exe"
+if exist "%STARTUD%\chrome_debug.log" (
+  echo chrome_debug.log written: & for %%F in ("%STARTUD%\chrome_debug.log") do echo   size=%%~zF
+  powershell -NoProfile -Command "Get-Content -Tail 25 '%STARTUD%\chrome_debug.log'" 2>nul
+) else (echo NO chrome_debug.log in %STARTUD%)
 goto end
 
 :fingerprint

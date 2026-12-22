@@ -173,6 +173,47 @@ int main(int argc, char **argv)
         }
     }
 
-    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng, stack limits)\n");
+    {
+        typedef long (WINAPI *str_create_t)(const WCHAR *, unsigned int, void **);
+        typedef long (WINAPI *str_del_t)(void *);
+        typedef const WCHAR * (WINAPI *str_buf_t)(void *, unsigned int *);
+        typedef long (WINAPI *ro_init_t)(int);
+        typedef void (WINAPI *ro_uninit_t)(void);
+        str_create_t s_create = (str_create_t)(void *)GetProcAddress(fixups, "WindowsCreateString");
+        str_del_t s_del = (str_del_t)(void *)GetProcAddress(fixups, "WindowsDeleteString");
+        str_buf_t s_buf = (str_buf_t)(void *)GetProcAddress(fixups, "WindowsGetStringRawBuffer");
+        ro_init_t ro_init = (ro_init_t)(void *)GetProcAddress(fixups, "RoInitialize");
+        ro_uninit_t ro_uninit = (ro_uninit_t)(void *)GetProcAddress(fixups, "RoUninitialize");
+        void *hstr = NULL;
+        unsigned int len = 0;
+        const WCHAR *raw;
+        long hr;
+        if (!s_create || !s_del || !s_buf || !ro_init || !ro_uninit) {
+            fprintf(stderr, "FAIL: kit missing WinRT string / RoInitialize symbols\n");
+            return 1;
+        }
+        hr = s_create(L"Win7", 4, &hstr);
+        if (hr != 0 || hstr == NULL) {
+            fprintf(stderr, "FAIL: WindowsCreateString failed hr=%lx\n", (unsigned long)hr);
+            return 1;
+        }
+        raw = s_buf(hstr, &len);
+        if (len != 4 || raw == NULL || wcscmp(raw, L"Win7") != 0) {
+            fprintf(stderr, "FAIL: HSTRING raw buffer mismatch len=%u\n", len);
+            return 1;
+        }
+        if (s_del(hstr) != 0) {
+            fprintf(stderr, "FAIL: WindowsDeleteString did not return S_OK\n");
+            return 1;
+        }
+        hr = ro_init(1);
+        if (hr < 0) {
+            fprintf(stderr, "FAIL: RoInitialize failed hr=%lx\n", (unsigned long)hr);
+            return 1;
+        }
+        ro_uninit();
+    }
+
+    printf("PASS kit-smoke: win7fixups semantics correct (address-wait timeout+wakeup, clocks monotonic, ProcessPrng, stack limits, HSTRING/RoInitialize)\n");
     return 0;
 }

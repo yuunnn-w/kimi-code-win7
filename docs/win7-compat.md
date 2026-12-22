@@ -167,9 +167,13 @@ relink → shimimports（3 个缺口、377 条转发）→ kit build → `bash.e
    `imports.mjs` 对导入模块名为 `.exe`（如 `.node` 插件延迟导入 `node.exe` 的 `napi_*`）的项不再算作系统库缺口——那是宿主进程可执行文件在运行期提供的符号，
    由加载器/宿主解析，不是 Windows 7 系统库的责任。
 
-为这批 Win8+ 延迟导入函数新增了策略行（`config/win7-missing.json` 的 `functions`）与实现（`compat/src/win7fixups.c`）：
-WinRT 激活与字符串（`RoInitialize`/`RoGetActivationFactory`/`RoActivateInstance`/`RoUninitialize`/`RoGetAgileReference`、`WindowsCreateString*` 等）
-在无 WinRT 运行时的 Win7 上 `fail-open` 返回 `E_NOTIMPL`（或安全的空串 `L""`），让调用方走非 WinRT 回退；
+为这批 Win8+ 延迟导入函数新增了策略行（`config/win7-missing.json` 的 `functions`）与实现（`compat/src/win7fixups.c`）。
+**所有 35 个实现都先经 `KIM_REAL` 委托真实系统导出，只在系统没有时才走 Win7 回退**（教训：第一版写成了无条件 `fail-open`，在 Win11 构建主机上
+把原本存在的 `EventSetInformation` 和 `RoInitialize` 也搞失败，导致 `Provider resistration failure` 日志后线程 int3、`win7 runcheck` 挂掉——
+正是 `win7fixups.c` 注释里早就写过的教训）。Win7 回退分支里：`RoInitialize`/`RoUninitialize` 委托给真实 `ole32` 的 `CoInitializeEx`/`CoUninitialize`
+（调用方检查 `RoInitialize` 的 HRESULT，返回 `E_NOTIMPL` 会在后续初始化处 `int3`）；`WindowsCreateString*`/`GetStringRawBuffer`/`DeleteString` 用 `HeapAlloc`
+实现一套自洽的最小 `HSTRING`（自己创建自己释放，调用方不会拿到悬空指针；`kit-smoke` 在模拟模式下实测了创建→读字符串→释放与 `RoInitialize` 回退）；
+WinRT 类激活本身（`RoGetActivationFactory`/`RoActivateInstance`）和 `RoGetAgileReference` 在无 WinRT 运行时的 Win7 上返回 `E_NOTIMPL` 让调用方走非 WinRT 分支；
 指针输入/挂起通知/UWP 排列（`GetPointer*`、`RegisterPointerDeviceNotifications`、`RegisterSuspendResumeNotification` 等）返回 `FALSE`/`NULL`；
 D3D12/DirectComposition/MediaFoundation DXGI 互操作（`D3D12CreateDevice`、`DCompositionCreate*`、`MF*DXGIDeviceManager` 等）返回 `E_NOTIMPL`；
 `AppContainer` SID/TPM claim/`Tbsi_GetDeviceInfo`/`NCryptCreateClaim`/`EventSetInformation`/`UiaDisconnect*` 返回明确错误码（不碰调用方内存）。

@@ -1,6 +1,6 @@
 {
-  "$comment": [      "Rule for every row the kit implements (kit: win7fixups): the implementation answers only where the system does not export the name. compat/src/win7fixups.c defers to the system export when one exists (kim_system / KIM_REAL), which keeps behaviour identical on newer Windows; KIMI_KIT_EMULATE_ONLY=1 forces our code so the smoke test still measures the emulation on any host.",
-
+  "$comment": [
+    "Rule for every row the kit implements (kit: win7fixups): the implementation answers only where the system does not export the name. compat/src/win7fixups.c defers to the system export when one exists (kim_system / KIM_REAL), which keeps behaviour identical on newer Windows; KIMI_KIT_EMULATE_ONLY=1 forces our code so the smoke test still measures the emulation on any host.",
     "Windows 7 (6.1) API floor table. It drives tools/win7/imports.mjs, which reads the import",
     "tables of every PE file we ship and fails the build on anything not resolvable on Win7.",
     "",
@@ -567,7 +567,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT UiaDisconnectAllProviders(void); returns E_NOTIMPL (Win8+ UIA API), touches no memory."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns E_NOTIMPL without touching memory."
     },
     {
       "name": "UiaDisconnectProvider",
@@ -577,7 +577,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT UiaDisconnectProvider(IRawElementProviderSimple*); returns E_NOTIMPL without dereferencing the provider."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns E_NOTIMPL without dereferencing provider."
     },
     {
       "name": "EventSetInformation",
@@ -587,7 +587,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). ULONG EventSetInformation(REGHANDLE, EVENT_INFO_CLASS, PVOID, ULONG); returns ERROR_CALL_NOT_IMPLEMENTED so ETW callers skip optional event metadata."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns ERROR_CALL_NOT_IMPLEMENTED (120); caller logs a non-fatal ERROR line and continues without binary-track provider info."
     },
     {
       "name": "GetPointerDevice",
@@ -597,7 +597,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerDevice(HANDLE, POINTER_DEVICE_INFO*); returns FALSE (Win8 pointer API absent on Win7; legacy mouse path stays)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns FALSE (legacy mouse path remains)."
     },
     {
       "name": "GetPointerDevices",
@@ -607,7 +607,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerDevices(UINT32* count, POINTER_DEVICE_INFO*); sets *count=0 if non-null and returns FALSE."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *count=0 if non-null and returns FALSE."
     },
     {
       "name": "GetPointerPenInfo",
@@ -617,7 +617,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerPenInfo(UINT32, POINTER_PEN_INFO*); returns FALSE (no Win8 pen info on Win7)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns FALSE."
     },
     {
       "name": "GetPointerType",
@@ -627,7 +627,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL GetPointerType(UINT32, POINTER_INPUT_TYPE*); returns FALSE so callers fall back to legacy mouse handling."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns FALSE so callers fall back to legacy mouse handling."
     },
     {
       "name": "IsWindowArranged",
@@ -637,7 +637,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL IsWindowArranged(HWND); returns FALSE. Export dumps first show it in 10.0 user32."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns FALSE (10.0 dump first shows it)."
     },
     {
       "name": "RegisterPointerDeviceNotifications",
@@ -647,7 +647,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL RegisterPointerDeviceNotifications(HWND, BOOL); returns FALSE (optional registration; mouse path stays active)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns FALSE (optional registration; mouse path stays)."
     },
     {
       "name": "RegisterSuspendResumeNotification",
@@ -657,7 +657,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HPOWERNOTIFY RegisterSuspendResumeNotification(HANDLE, DWORD); returns NULL handle on Win7."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns NULL HPOWERNOTIFY handle."
     },
     {
       "name": "UnregisterSuspendResumeNotification",
@@ -667,7 +667,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). BOOL UnregisterSuspendResumeNotification(HPOWERNOTIFY); returns FALSE, touches nothing."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns FALSE."
     },
     {
       "name": "RoGetAgileReference",
@@ -677,7 +677,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoGetAgileReference(AgileReferenceOptions, REFIID, IUnknown*, IAgileReference**); sets *out=NULL, returns E_NOTIMPL. WinRT agile refs do not exist on Win7."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *outRef=NULL and returns E_NOTIMPL (COM WinRT agile ref not available)."
     },
     {
       "name": "WindowsCreateString",
@@ -688,7 +688,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT WindowsCreateString(LPCWSTR, UINT32, HSTRING*); sets *string=NULL, returns E_NOTIMPL (no WinRT HSTRING runtime on Win7)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: allocates a self-consistent minimal HSTRING (HeapAlloc {length, WCHAR[]} owned copy of the UTF-16 chars, *out set on success), S_OK. Round-trip Create->GetStringRawBuffer->Delete verified in kit-smoke."
     },
     {
       "name": "WindowsCreateStringReference",
@@ -699,7 +699,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT WindowsCreateStringReference(PCWSTR, UINT32, HSTRING_HEADER*, HSTRING*); sets *string=NULL, returns E_NOTIMPL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: creates an owned HSTRING copy via our WindowsCreateString (never writes unknown HSTRING_HEADER layout), so WindowsDeleteString can safely HeapFree it. Returns S_OK."
     },
     {
       "name": "WindowsDeleteString",
@@ -710,7 +710,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT WindowsDeleteString(HSTRING); no-op returning S_OK (kit never creates HSTRINGs)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: HeapFree(GetProcessHeap()) for strings our kit created (all non-null HSTRINGs on Win7 come from our kit since no WinRT runtime exists), returns S_OK (NULL safe)."
     },
     {
       "name": "WindowsGetStringRawBuffer",
@@ -721,7 +721,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-string-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). PCWSTR WindowsGetStringRawBuffer(HSTRING, UINT32*); returns a static L\"\" with *length=0 so callers never dereference NULL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns our HSTRING buffer and *length=its length (L\"\" and *length=0 for NULL HSTRING) - never returns a dangling pointer."
     },
     {
       "name": "RoActivateInstance",
@@ -732,7 +732,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoActivateInstance(HSTRING, IInspectable**); sets *instance=NULL, returns E_NOTIMPL (caller takes non-WinRT fallback)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *instance=NULL and returns E_NOTIMPL (no WinRT class activation; caller takes non-WinRT path)."
     },
     {
       "name": "RoGetActivationFactory",
@@ -743,7 +743,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoGetActivationFactory(HSTRING, REFIID, void**); sets *factory=NULL, returns E_NOTIMPL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *factory=NULL and returns E_NOTIMPL."
     },
     {
       "name": "RoInitialize",
@@ -754,7 +754,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT RoInitialize(RO_INIT_TYPE); returns E_NOTIMPL so WinRT-only features gracefully skip on Win7."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7 (export absent): delegates to ole32!CoInitializeEx(NULL, SINGLETHREADED->COINIT_APARTMENTTHREADED(2) else COINIT_MULTITHREADED(0)) so COM/WinRT-thread apartment init genuinely succeeds (measured: Chromium checks RoInitialize HRESULT and traps on E_NOTIMPL)."
     },
     {
       "name": "RoUninitialize",
@@ -765,7 +765,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-winrt-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). void RoUninitialize(void); no-op."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: delegates to ole32!CoUninitialize (matching CoInitializeEx in RoInitialize)."
     },
     {
       "name": "GetDpiForMonitor",
@@ -776,7 +776,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-shcore-scaling-l1-1-1.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT GetDpiForMonitor(HMONITOR, MONITOR_DPI_TYPE, UINT*, UINT*); Win7 has only system-wide DPI so returns system LOGPIXELSX/Y via GetDC(0), S_OK. since=10.0 per export dumps (6.2 dump lacks shcore)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns system DPI via GetDC(0)+GetDeviceCaps(LOGPIXELSX/Y) (Win7 only has system DPI), S_OK. since=10.0 per dumps (6.2 dump lacks shcore)."
     },
     {
       "name": "GetScaleFactorForMonitor",
@@ -787,7 +787,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-shcore-scaling-l1-1-1.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT GetScaleFactorForMonitor(HMONITOR, DEVICE_SCALE_FACTOR*); maps system DPI to standard DEVICE_SCALE_FACTOR and writes pScale, S_OK."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: maps system DPI to standard DEVICE_SCALE_FACTOR and writes pScale, S_OK."
     },
     {
       "name": "SetProcessDpiAwareness",
@@ -798,7 +798,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-shcore-scaling-l1-1-1.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT SetProcessDpiAwareness(PROCESS_DPI_AWARENESS); maps non-UNAWARE to Win7 user32!SetProcessDPIAware(), S_OK on success."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: non-UNAWARE maps to user32!SetProcessDPIAware(), S_OK on success."
     },
     {
       "name": "PowerDeterminePlatformRoleEx",
@@ -809,7 +809,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-power-base-l1-1-0.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). POWER_PLATFORM_ROLE PowerDeterminePlatformRoleEx(ULONG Version); delegates to Win7 powrprof!PowerDeterminePlatformRole via LoadLibrary/GetProcAddress (fallback PlatformRoleDesktop=1)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: delegates to powrprof!PowerDeterminePlatformRole via dynamic lookup (fallback PlatformRoleDesktop=1)."
     },
     {
       "name": "QueryUnbiasedInterruptTimePrecise",
@@ -820,7 +820,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "set": "api-ms-win-core-realtime-l1-1-1.dll",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). void QueryUnbiasedInterruptTimePrecise(PULONGLONG); delegates to Win7 kernel32!QueryUnbiasedInterruptTime (host=kernelbase.dll per 10.0 export dump)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: delegates to kernel32!QueryUnbiasedInterruptTime via GetProcAddress."
     },
     {
       "name": "DeriveAppContainerSidFromAppContainerName",
@@ -830,7 +830,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT DeriveAppContainerSidFromAppContainerName(PCWSTR, PSID*); sets *ppsid=NULL, returns E_NOTIMPL (no AppContainer SIDs on Win7)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *ppsid=NULL and returns E_NOTIMPL."
     },
     {
       "name": "NCryptCreateClaim",
@@ -840,7 +840,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). SECURITY_STATUS NCryptCreateClaim(..., DWORD* pcbResult, DWORD); sets *pcbResult=0 if non-null, returns NTE_NOT_SUPPORTED (0x80090029)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *pcbResult=0 if non-null and returns NTE_NOT_SUPPORTED (0x80090029)."
     },
     {
       "name": "Tbsi_GetDeviceInfo",
@@ -850,7 +850,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). TBS_RESULT Tbsi_GetDeviceInfo(UINT32, PVOID); returns non-zero TBS error 0x80284002 (caller checks TBS_SUCCESS=0), never writes output buffer."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: returns non-zero TBS error 0x80284002 without touching output buffer."
     },
     {
       "name": "DCompositionCreateDevice",
@@ -860,7 +860,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT DCompositionCreateDevice(IDXGIDevice*, REFIID, void**); sets *out=NULL, returns E_NOTIMPL (no DirectComposition on Win7)."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *out=NULL and returns E_NOTIMPL."
     },
     {
       "name": "DCompositionCreateSurfaceHandle",
@@ -870,7 +870,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT DCompositionCreateSurfaceHandle(DWORD, SECURITY_ATTRIBUTES*, HANDLE*); sets *out=NULL, returns E_NOTIMPL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *out=NULL and returns E_NOTIMPL."
     },
     {
       "name": "MFCreateDXGIDeviceManager",
@@ -880,7 +880,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT MFCreateDXGIDeviceManager(UINT* resetToken, IMFDXGIDeviceManager**); zeroes *resetToken and sets *out=NULL, returns E_NOTIMPL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: zeroes *resetToken and sets *out=NULL, returns E_NOTIMPL."
     },
     {
       "name": "MFCreateDXGISurfaceBuffer",
@@ -890,7 +890,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT MFCreateDXGISurfaceBuffer(REFIID, IUnknown*, UINT, BOOL, IMFMediaBuffer**); sets *ppBuffer=NULL, returns E_NOTIMPL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *ppBuffer=NULL and returns E_NOTIMPL."
     },
     {
       "name": "MFLockDXGIDeviceManager",
@@ -900,7 +900,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT MFLockDXGIDeviceManager(UINT* pResetToken, IMFDXGIDeviceManager**); sets outputs 0/NULL, returns E_NOTIMPL."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets outputs 0/NULL and returns E_NOTIMPL."
     },
     {
       "name": "MFUnlockDXGIDeviceManager",
@@ -910,7 +910,7 @@
       "kit": "win7fixups",
       "confidence": "verified",
       "appliedBy": "shimimports",
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). void MFUnlockDXGIDeviceManager(void); no-op."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: no-op."
     },
     {
       "name": "D3D12CreateDevice",
@@ -921,7 +921,7 @@
       "confidence": "verified",
       "appliedBy": "shimimports",
       "delayOrdinal": 101,
-      "notes": "Delay-load import in Electron 45 main exe (was invisible while delayImports() returned [] and shimimports skipped delay descriptors). HRESULT D3D12CreateDevice(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**); sets *ppDevice=NULL, returns E_NOTIMPL. Chromium delay-imports it BY ORDINAL 101 (delayOrdinal=101): kit exports it at ordinal 101 via .def so delay-load resolves without d3d12.dll."
+      "notes": "Delay-load import in Electron 45 main exe (was hidden while delayImports() returned []). KIM_REAL delegates to the real system export whenever the OS provides it (never shadows a working OS API - verified by runcheck on Win11 and kit-smoke in both modes). On Win7: sets *ppDevice=NULL and returns E_NOTIMPL. delayOrdinal=101 because Chromium delay-imports it by ordinal 101 (d3d12.dll); kit exports it at ordinal 101 via .def."
     }
   ],
   "dllsNotOnWin7": [

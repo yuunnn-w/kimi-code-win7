@@ -14,7 +14,7 @@
 - **Git 版本逻辑由 Git 安装包自己处理**：主包只调起内嵌 Git 安装包，不再自行比较 `git --version`；独立 Git 安装包与主包捆绑共用 `installer.nsi` 同一份决策代码，每次把 `LastInstallAction` 写入 `HKLM\Software\GitForWindowsWin7`（`installed`/`upgraded`/`skipped-same`/`kept-newer`/`reinstalled`/`replaced-inno`）。
 - **默认维持相等跳过**：未装安装、低版本升级、**相等默认跳过**（实测 `skipped-same` 且文件 mtime 不变、运行中进程不动）、高版本 `kept-newer` 不降级。相等跳过还要求卸载注册项与 `Uninstall.exe` 完整指向目标目录，否则自动 `reinstalled` 修复注册避免孤儿安装。
 - **可选强制重装/修复**：`/KIMI_REINSTALL_PS72`（MSI `REINSTALL=ALL REINSTALLMODE=vamus`）、`/KIMI_REINSTALL_GIT`、`/KIMI_REINSTALL_BUNDLES` 实测互不干扰——单给 PS 开关时 PS `reinstalled` 而 Git 仍 `skipped-same`，`BUNDLES` 时两者都 `reinstalled` 且版本正确可用；高版本即使传重装也不降级。
-- 线上 `v0.2.1` 资产发布与下载复核状态将在 CI 发布并实测后同步更新（不把本地构建哈希静态当作线上资产哈希）。
+- **线上 `v0.2.1` 资产下载复核（线上包本身在 Win7 实测 `allOk=true`）**：线上 `v0.2.1` 两个资产已下载并核对与 GitHub API `digest` 一致（本次复核记录的主包 sha256 `23d3387ec1ee2358ee19260937d286a39ce6e2afefb6da0dce728c19920ea297`、独立 Git sha256 `72b3f84c822025fc4f1a56041fbf43fb4cdc457aca424f5433b48620444585a8`；实时请以本 Release 的 `digest` 字段为准）。线上独立 Git 隔离目录全新装 `installed`、相等默认 `skipped-same` 全过；先装线上 v0.2.0 并运行到 `7` 进程后直接 `/S` 升级线上 v0.2.1：退出码 0、旧进程清零、文件替换，PS 与 Git 都是 `skipped-same` 且 mtime 未变、配置保留；线上 v0.2.1 跑 `/KIMI_REINSTALL_BUNDLES` 两个组件均 `reinstalled` 且版本正常可用；线上 v0.2.1 以 `version=1.8.0` 启动到 `ui-ready`，模型 `192.168.0.112` 两轮对话 + Bash 写文件全过；官方与系统目录未动。证据见 `reports/manual/win7-online-v021-verification-2026-12-23.md` 与 `win7-online-v021-verification-2026-12-23.json`。
 ### 〇、0.2.0 覆盖升级与版本显示修复（同源码本地包在 Win7 SP1 x64 `6.1.7601` 真机实测全部通过）
 
 完整记录见 `reports/manual/win7-upgrade-verification-2026-12-23.md` 与 `win7-upgrade-verification-2026-12-23.json`（本包 `build dist` 全门禁 exit=0，`package-check` 670×2、`check-bundle` 12/12，`npm test` 50/50，`make check` 7/7）：

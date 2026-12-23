@@ -115,6 +115,16 @@ jobs:
           gh release edit "$TAG" --notes-file dist/release-notes.md
           git push origin "HEAD:main"
 
+      - name: keep only the newest two releases
+        # Only after build, asset/notes publish and main push all succeeded; git tags stay intact.
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          node tools/cli.mjs release prune --keep 2 --tag "$TAG"
+
       - name: keep the packaging transcript
         if: always()
         uses: actions/upload-artifact@v4

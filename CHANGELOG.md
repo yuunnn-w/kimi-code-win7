@@ -5,6 +5,11 @@
 
 ## [Unreleased]
 
+### CI Release 保留策略
+
+- **只保留最新两份 GitHub Release**：新增 CLI 子命令 `release prune`（`tools/release/prune.mjs`，`node tools/cli.mjs release prune --keep 2 [--tag ...] [--dry-run]`）与 Makefile 目标 `make release-prune`。它分页拉取全部 Release，排除草稿（普通版与 prerelease 都计入发布数量），按发布时间只保留最新 `keep`（默认 2）份并保护 `currentTag`（本次刚发布的 tag 绝不误删）；删除多余的旧 GitHub Release（**保留对应 git tag**，不影响历史 commit/tag 引用），删除请求对 HTTP 404 幂等容忍（兼容多个 CI 任务并发清理），删完重新拉取 API 校验非草稿 Release 数量不超过上限，否则报错失败。
+- **接入 CI 构建发布之后**：`ci.yml` 的 `app` 在「发布安装包 + 独立 Git 包 + 更新 Release 正文」步骤成功后新增独立步骤 `keep only the newest two releases`（`if: success() && github.event_name != 'pull_request'`）执行清理；`git-upstream-sync.yml` 在「构建通过 → 发布资产与正文 → 推送 `main`」成功后同样执行。构建或发布失败时不触发清理。纯选择逻辑与 CI 接线均有单测覆盖；当前仓库多余的最老 Release（`v0.1.0`）也已被清理至只剩最新两份。
+
 ## [0.2.1] - 2026-12-23
 
 上游 pin 仍为 `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（Electron `45.1.0`、内置 bash `5.3.20` 不降版本）。

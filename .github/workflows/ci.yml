@@ -132,6 +132,15 @@ jobs:
           fi
           node tools/cli.mjs release prepare
           gh release edit "$TAG" --notes-file dist/release-notes.md
+      - name: keep only the newest two releases
+        # Only after build and publish succeeded; prunes older GitHub Releases (git tags stay intact).
+        if: success() && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          node tools/cli.mjs release prune --keep 2 --tag "$TAG"
       - name: fingerprint the packaged tree
         # Two builds of this recipe on one machine differ in exactly four files (a content-hashed
         # renderer chunk, the html that names it, and the PE timestamp inside a native addon) - the

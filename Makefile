@@ -174,6 +174,9 @@ release-upload:
 release-notes:
 	$(CLI) release prepare $(if $(VERSION),--version $(VERSION))
 
+release-prune:
+	$(CLI) release prune --keep $(or $(KEEP),2) $(if $(DRY_RUN),--dry-run)
+
 test:
 	$(NODE) --test "tests/**/*.test.mjs"
 

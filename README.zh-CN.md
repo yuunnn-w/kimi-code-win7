@@ -117,7 +117,7 @@ make bump-next APPLY=1                  # 通过后移动 pin 并回写 patches/
 原始证据见 `reports/manual/win7-verdict.md`、`reports/manual/win7-hostprobe-2026-12-22T11-33-06Z.md` 与
 `reports/manual/win7-gui-clean-2026-12-22T11-36Z.md`。
 
-CI：`ci.yml` 的 `series` 在每次 push/PR 跑补丁契约、kit、导入与单测；`app` job 在提交信息含 `[build-app]`、pin 升级或手动触发时构建安装包、跑全部门禁并发布到 release。
+CI：`ci.yml` 的 `series` 在每次 push/PR 跑补丁契约、kit、导入与单测；`app` job 在提交信息含 `[build-app]`、pin 升级或手动触发时构建安装包、跑全部门禁并发布到 release。**Release 数量保留策略**：`ci.yml`（非 PR 发布成功后）与 `git-upstream-sync.yml`（构建、发布与推送 `main` 成功后）都会运行 `node tools/cli.mjs release prune --keep 2`（CLI 子命令 `tools/release/prune.mjs`），分页读取全部 GitHub Release、排除草稿，按 `published_at`/`created_at` 排序只保留最新两份（`vX.Y.Z` 标签也会保护本次刚发布的 Release 不被误删），删除多余的旧 GitHub Release（不删对应 git tag，保留历史 commit 与标签引用），删除后重新拉取 API 校验非草稿 Release 数量 `<= 2`，不达标则该步骤失败报错。也可本地手动运行 `make release-prune`（`DRY_RUN=1 make release-prune` 只预览不删除）。
 `upstream-sync.yml`（上游 Kimi 新 release）与 `git-upstream-sync.yml`（上游 Git for Windows 新 release）都只在新版本出现时运行，并且上一次失败而本仓库至今没有新提交时跳过（`tools/ci/upstream-gate.mjs`、`tools/ci/git-upstream-gate.mjs`）。Git 同步流程在 runner 上跑完 `build dist` 全部门禁后，才发布 Kimi 安装包、独立 Git 安装包并更新 release 正文、推进 `main` 的 pin 提交；`ci.yml` 的发布步骤在非 PR 事件下同样会上传独立 Git 安装包并同步正文。
 
 尚未做 / 边界（按影响排序，如实列出）：

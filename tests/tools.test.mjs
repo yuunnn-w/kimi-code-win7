@@ -1288,6 +1288,49 @@ test('CI workflows: Git upstream release pipeline gates release on build success
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.ok(ci.includes("if: github.event_name != 'pull_request'"), 'ci.yml publish step does not publish on PRs');
   assert.ok(ci.includes('dist/git/Git-*-Win7-x64.exe'), 'ci.yml uploads standalone Git installer too');
+  for (const wf of [['ci.yml', ci], ['git-upstream-sync.yml', gwf]]) {
+    assert.ok(wf[1].includes('release prune --keep 2'), `${wf[0]} prunes old releases after publish keeping newest two`);
+    assert.ok(wf[1].indexOf('gh release edit') < wf[1].indexOf('release prune --keep 2'), `${wf[0]} prune runs after release notes publish`);
+    assert.ok(wf[1].includes('keep only the newest two releases'), `${wf[0]} has a dedicated release-retention step`);
+  }
+});
+
+test('release prune selection keeps newest two published (non-draft) releases and never over-counts', async () => {
+  const { selectReleasesToPrune } = await import('../tools/release/prune.mjs');
+  const mk = (tag, published_at, extra = {}) => ({ tag_name: tag, published_at, ...extra });
+  const three = [
+    mk('v0.1.0', '2026-12-21T13:00:00Z', { prerelease: true }),
+    mk('v0.2.1', '2026-12-23T06:00:00Z'),
+    mk('v0.2.0', '2026-12-23T05:00:00Z'),
+    mk('v9-draft', '2026-12-24T00:00:00Z', { draft: true }),
+  ];
+  const p = selectReleasesToPrune(three, { keep: 2, currentTag: 'v0.2.1' });
+  assert.equal(p.publishedCountBefore, 3, 'prerelease counts as published release; draft does not');
+  assert.deepEqual(p.keep, ['v0.2.1', 'v0.2.0'], 'keeps the two newest published releases including non-draft prereleases');
+  assert.deepEqual(p.prune.map((x) => x.tag_name), ['v0.1.0'], 'prunes only the oldest published release, never drafts');
+
+  // Deleting from oldest-first leaves newest releases available longest and never exceeds keep on ties
+  const ties = [
+    mk('v3', '2026-12-23T00:00:00Z', { id: 30 }),
+    mk('v2', '2026-12-23T00:00:00Z', { id: 20 }),
+    mk('v1', '2026-12-23T00:00:00Z', { id: 10 }),
+  ];
+  const tp = selectReleasesToPrune(ties, { keep: 2 });
+  assert.deepEqual(tp.keep, ['v3', 'v2'], 'deterministic id tie-break for equal timestamps');
+  assert.deepEqual(tp.prune.map((x) => x.tag_name), ['v1']);
+
+  // currentTag protection swaps out oldest kept rather than exceeding keep
+  const backfill = selectReleasesToPrune(ties, { keep: 2, currentTag: 'v1' });
+  assert.equal(backfill.keep.length, 2);
+  assert.ok(backfill.keep.includes('v1') && backfill.keep.includes('v3'), 'currentTag protected without exceeding keep');
+  assert.deepEqual(backfill.prune.map((x) => x.tag_name), ['v2']);
+
+  // Fewer releases than keep: nothing pruned; invalid keep throws
+  assert.equal(selectReleasesToPrune(ties.slice(0, 1), { keep: 2 }).prune.length, 0);
+  assert.throws(() => selectReleasesToPrune(ties, { keep: 0 }), /positive integer/);
+
+  const cliSrc = readFileSync('tools/cli.mjs', 'utf8');
+  assert.ok(cliSrc.includes("prune: { file: 'release/prune.mjs'"), 'release prune registered in tools/cli.mjs');
 });
 
 test('release render: bundled Git version and zero-declared surface summary render cleanly', async () => {

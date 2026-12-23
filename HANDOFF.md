@@ -2010,3 +2010,11 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   - 独立 Git 包 `Git-2.56.1.2-Win7-x64.exe`：`78,339,557` 字节，sha256 `72b3f84c822025fc4f1a56041fbf43fb4cdc457aca424f5433b48620444585a8`。
 - **线上 `v0.2.1` 包本身在 Win7 真机验收（`allOk=true`）**：线上独立 Git 隔离装/相等跳过/卸载与系统 Git 修复全过；先装线上 `v0.2.0` 并运行到 7 进程，直接 `/S` 升级线上 `v0.2.1` → `rc=0`、旧 PID 清零、`app.asar` 换新、PS 与 Git 均 `skipped-same` 且文件 mtime 不变、配置保留；线上 `v0.2.1` 跑 `/KIMI_REINSTALL_BUNDLES` → PS `reinstalled`（MSI `3010`，`/norestart` 未重启）、Git `reinstalled`，PS `7.2.24` 与 Git `2.56.1.windows.2` 正常；线上 `v0.2.1` 启动到 `ui-ready`、`192.168.0.112` 模型两轮对话 + Bash 写文件全过；官方 exe/日志与 `System32` UCRT 未变。证据在 `reports/manual/win7-online-v021-verification-2026-12-23.{md,json}` 与 `online-v021-release-metadata-2026-12-23.json`。
 - 收尾为纯文档提交（不含 `[build-app]`）+ `gh release edit v0.2.1 --notes-file` 刷新正文（正文已含线上实测段，资产经复核与 CI 上传时逐字节一致）。Win7 当前装有线上正式版 `v0.2.1`（未驻留运行），PS 7.2.24、Git 2.56.1.windows.2 可用，官方版未受影响。
+
+## 追加：CI 发布成功后只保留最新两份 GitHub Release（2026-12-23）
+
+- **用户要求**：只保留最新的两份 release；CI 构建成功后检查当前发布的 release 数量，只保留最近两份。
+- **实现**：新增 `tools/release/prune.mjs`（CLI `node tools/cli.mjs release prune --keep 2 [--tag ...] [--dry-run]`，Makefile 目标 `make release-prune`）。分页拉取 `/releases`，排除 `draft`（prerelease 也算发布 release），按 `published_at`/`created_at`（`id` 次级 tie-break）保留最新 `keep`（默认 2）份，`currentTag` 始终保护（若不在 top-keep 内则替换最老 keep 项而不增加 keep 数量）；删除多余 GitHub Release（**保留 git tag**），`DELETE` 遇 404 幂等容忍（并发 CI 清理不炸），删完重新拉取校验非草稿 Release 数 `<= keep` 且剩余 prune 为空，最多 2 pass 后仍超标则 `fail` 非零退出。
+- **CI 接线**：`ci.yml` `app` 在发布步骤（upload→git 包→notes edit）后新增独立步骤 `keep only the newest two releases`（`if: success() && github.event_name != 'pull_request'`，`shell: bash`，`GH_TOKEN`），`git-upstream-sync.yml` `build-and-release` 在发布与 `git push` 成功后同样新增 `if: success()` 步骤调用 `release prune --keep 2 --tag "$TAG"`。构建/发布失败时不清理。
+- **立即执行结果**：本地 `--dry-run` 预览后跑了一次真实 prune，线上 GitHub Release 已从 3 份（`v0.2.1`/`v0.2.0`/`v0.1.0`）清理为只剩 **`v0.2.1` 与 `v0.2.0`** 两份，两份资产 sha256/size/digest 未变；`v0.1.0` 的 git tag（`refs/tags/v0.1.0`）保留未删。
+- **验证与提交**：`npm test` 52/52（新增 `selectReleasesToPrune` 与双 workflow 接线断言；`tools/cli.mjs` 已注册 `prune`），`make check` 7/7，两个改动 workflow 经 `js-yaml` YAML 1.2 解析与步骤顺序/条件校验通过。提交为纯 CI/工具改动，不含 `[build-app]`（避免为重打包重传安装包），推送后跑 `series` 即可。

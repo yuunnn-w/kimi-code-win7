@@ -84,3 +84,9 @@
      已有 UCRT 路径不误触发覆盖属性）；
   3. 已装旧版本 → 新版本触发升级、已装新版本 → 跳过的真机行为；
   4. 用 `http://192.168.0.112:8080/v1` 在 Win7 社区版上跑通真实 LLM 对话 + Bash 工具调用。
+
+## 后续验证补记（2026-12-23，Win7 SP1 x64 `6.1.7601` 真机已测）
+
+- 上述第 1、3、4 项已全部在 Win7 真机实测通过：默认安装把原 Inno Git `2.46.2` 升级为 `2.56.1.windows.2`（清掉旧 `Git_is1` 卸载键，无双卸载项），`bin\bash.exe` 正常执行 `git` 且 Kimi 主日志 `Windows Bash selected ... C:\Program Files\Git\bin\bash.exe` 优先选用它；假 `2.50.1.1` 升级与假 `9.9.9.9` 跳过均按预期；用 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）完成两轮真实对话与 Bash 写文件实测（`bash-proof.txt` 落盘与工具输出一致，第二轮回复精确为标记串）。
+- 第 2 项中「系统已有 UCRT 不启用」在真机默认安装整机验证（0/16 捆绑文件入 PS 目录、`System32` 哈希不变）；「强制释放」由同一 `KimiDeployUcrtLocal` 宏在 Win7 隔离目录验证 16/16 sha256 匹配。测试机物理上自带 UCRT，未做拆机物理无 UCRT 整机测试。
+- 卸载社区主程序后 PS `7.2.24` 与 Git `2.56.1.windows.2` 均保留，官方主日志零追加。证据见 `reports/manual/win7-verdict.md` 当前结论及同目录 `win7-*-2026-12-23.json`。

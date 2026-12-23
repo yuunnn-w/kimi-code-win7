@@ -413,13 +413,13 @@ VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它
 - **Git 独立安装包**（`tools/git/package.mjs` → `dist/git/Git-<version>-Win7-x64.exe`）：`RequestExecutionLevel admin`、`SetRegView 64`、默认 `$PROGRAMFILES64\Git`。已有官方 Inno Git（`Git_is1`）先调它自己的卸载器 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 再写入；系统 PATH 用纯 `StrCpy` 逐段扫描去重追加 `$INSTDIR\cmd`（`WriteRegExpandStr` 保留 `%VAR%` 原文），卸载时只移除该段并删自身目录与两个注册表键（带 `Program Files`/`Windows` 护栏）。支持 `/KIMI_NO_PATH` 供测试。
 - **与主包捆绑与 Bash 选择关系**：主 NSIS 默认勾选安装它，做 `git --version` 版本比较（低于嵌入版本升级，高于或等于保留），卸载主程序不动它。上游 `resolveWindowsBashEnv` 先 `KIMI_SHELL_PATH`、再 `locateWindowsGitBash`（搜 PATH 中的 `git.exe` 推导 `<root>\bin\bash.exe`，并查 `C:\Program Files\Git` 等固定根）、最后回退包内自带 `windows-bash`。因此装上 Win7 适配 Git 后，只要 `checkSystemBash` 探针在真机通过，Kimi 的 Bash 工具就会优先用这个最新 Git Bash；若探针未过则回退包内 bash。系统 Git 优先策略按用户要求保留。
 
-### Win7 真机待复核清单（用户关闭测试机期间不提前写成已验证）
+### Win7 真机复核结果（2026-12-23，`6.1.7601` 全过）
 
-1. 默认安装后 `C:\Program Files\Git\cmd\git.exe --version` 与 `bin\bash.exe` 在 Win7 `6.1.7601` 真机 exit 0，且 GUI 日志中 `Windows Bash selected` 的选择路径符合预期。
-2. 系统已有 UCRT 分支实测 `KimiDeployUcrtLocal` 跳过、不向 PS 目录释放多余 UCRT DLL。
-3. 预置低版本 Git（如 2.50.x）升级、预置高版本（如伪报 9.0.0 测试脚本验证比较分支）跳过两种安装路径。
-4. 使用 `http://192.168.0.112:8080/v1` 的模型在社区版完成真实对话与 Bash 工具调用。
-
+- 默认 `/S` 安装后 `C:\Program Files\Git\cmd\git.exe --version` 输出 `git version 2.56.1.windows.2`（exit 0），`bin\bash.exe` 运行 `git` 往返成功；原 Inno Git `2.46.2.windows.1` 自动升级且旧 `Git_is1` 键清除。
+- GUI 日志 `Windows Bash selected bundled=false source=system path="C:\Program Files\Git\bin\bash.exe"`——Kimi Bash 工具在 Win7 上通过上游探针后优先选用了适配后的最新 Git Bash。
+- 版本比较升级（假 `2.50.1.1` → 真 `2.56.1.windows.2`）与跳过（假 `9.9.9.9` 保持且 `pwsh.exe` mtime 不变）均实测通过。
+- 系统已有 UCRT 时默认安装未向 PS 目录释放捆绑 UCRT（0/16 匹配，`System32` 哈希不变）；同宏跳过与强制释放（16/16 sha256 一致）在 Win7 实测通过。物理无 UCRT 整机未拆机测试。
+- 用 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）在独立社区配置下完成两轮真实对话与 Bash 工具写文件实测（`bash-proof.txt` 落盘且工具输出/文件内容精确一致，第二轮回复精确为标记串）。证据见 `reports/manual/win7-llm-sideeffect-verification-2026-12-23.json` 与 `win7-verdict.md`。
 ## 其它真实风险（清单见 `config/win7-surface.json`）
 
 - **内置 POSIX shell**：上游用 `apps/desktop/build/windows-bash-packages.lock.json` 钉住 msys2 包（当前 `msys2-runtime` 3.6.11、`bash` 5.3.20）。

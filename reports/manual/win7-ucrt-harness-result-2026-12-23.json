@@ -1,0 +1,9 @@
+{
+  "skipDir": "D:\\Code\\TypeScript\\kimi-code-win7\\kimi-code-win7\\.cache\\ucrt-harness\\ucrt-skip-real-target",
+  "skipDirExists": false,
+  "skipPass": true,
+  "forcedDir": "D:\\Code\\TypeScript\\kimi-code-win7\\kimi-code-win7\\.cache\\ucrt-harness\\ucrt-forced-deploy-target",
+  "forcedCount": 16,
+  "expectedCount": 16,
+  "forcedPass": true
+}

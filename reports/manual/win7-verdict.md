@@ -1,40 +1,49 @@
 # Windows 7 结论（当前状态在最前；下面是按时间的测量记录）
 
-## 当前结论（2026-12-23 更新：严格区分已真机实测事实与待 Win7 复核的新扩展）
+## 当前结论（2026-12-23 更新：本 Goal 四项扩展已完成 Win7 SP1 x64 真机实测）
 
-当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`）。**Electron `45.1.0` / Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)` 均未降版本**。兼容层内置于安装包，不要求用户安装 VxKex 或任何其它组件；运行时不注入、不 hook、不改系统 `System32`。
+当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`）。**Electron `45.1.0` / Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)` 均未降版本**。兼容层内置于安装包，不要求安装 VxKex 或任何第三方运行环境；运行时不注入、不 hook、不改 `C:\Windows\System32`。
 
-**如何核对线上当前资产**：线上 `v0.1.0` 资产的权威名称、大小和 sha256 请读 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 返回的 `assets[].name / size / digest`（`digest` 形如 `sha256:<hex>`）。下文出现的字节数与 sha256 是**特定一次已验证上传的历史测量记录**，不是对未来每次 CI 重新上传后线上资产的静态断言。
+**如何核对线上当前资产**：线上 `v0.1.0` 资产的实时名称、大小与 sha256 以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 返回的 `assets[].name / size / digest` 为准（`release upload` 也会在上传后核对 GitHub 返回的 size/digest/state）。下文出现的本机或某次上传的字节数、sha256 是对应那次测量记录的存档，不是对未来 CI 重传资产的静态断言。
 
-### 一、已在 Windows 7 SP1 x64（`6.1.7601`）真机实测通过的事实（裸 Win7、无 VxKex、零手工替换文件）
+### 一、本 Goal 新增能力在 Windows 7 SP1 x64（`6.1.7601`）真机的实测结果（全部通过）
 
-以下结论来自真机安装与运行实测（其中被下载复核过的线上安装包记录为：`kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`，255,960,858 字节，sha256 `0b3eb242384dc4e1271bfa2abc563c701f677a08d7bfe312e9a0418f14fb861e`，由 CI run `51109220877` 发布；本地同 pin 干净构建包也完成了同等验证）：
+测试机 `azusa-pc`（`6.1.7601`），全程**裸 Win7 条件（不依赖 VxKex 注入我们的社区包）**、默认安装参数（主安装器不带任何 `/KIMI_NO_*` 开关，`/S` 静默）：
 
-- **按机器 UAC 安装与官方完全分离**：安装器 manifest 请求 UAC 管理员权限，默认装到 `C:\Program Files\KimiCodeCommunity`（官方在 `C:\Program Files\Kimi Code`）。社区只写 `~/.kimi-code-community` 与 `%APPDATA%\KimiCodeCommunity`；GUI 启动到 **`ui-ready`**，主窗口 `Kimi Code` 可见，与同时运行的官方实例共存且官方日志 **0 行追加**（测试前后官方主日志保持 732,806 字节）。
-- **PowerShell 7.2.24 默认离线安装且不动系统 2.0**：内嵌官方原版 `PowerShell-7.2.24-win-x64.msi`（sha256 `9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9`）离线安装成功，装后 `pwsh` 版本 `7.2.24` 可正常运行，系统 `powershell.exe` 仍为 `2.0`。
-- **卸载不卸 PowerShell 且卸载耗时已修复**：卸载社区版只删自身（社区主程序消失，`pwsh.exe` 保留且仍为 `7.2.24`）。补丁 `10-win7/0003` 把电源互斥锁脚本改为 PS 2.0 可用的 `New-Object` + `.Close()` 并隔离状态目录（`app.getName()`）后，卸载从原来卡 **185 秒**超时降到约 **2 秒**完成。
-- **内置 shell / 辅助工具 / 文件与终端能力**：`win7 graph` 对主程序和内置 `bash.exe` 均 0 unresolved，`win7 depends`（YY.Depends.Analyzer，目标 6.1）254 个二进制 0 failing。`probe.cmd shell` 在裸 Win7 通过（`SHELL_OK`、bash `5.3.20(2)`、`MSYS_NT-6.1-7601 3.6.11`、`ALL_HELPER_TOOLS_OK`），bash 文件读写删往返 `FILE_ROUNDTRIP_OK`，`os.hostname()` 返回真实主机名 `azusa-PC`。`probe.cmd terminal` 通过 `TERM_OK`（node-pty 经 winpty）与 `NATIVE_OK`（本机全部适用 addon 加载成功），`kit-smoke` 全项 PASS。
-- **PS 2.0 兼容回退实测有效**：补丁 `10-win7/0002` 的后台进程枚举回退（`Get-WmiObject` + `JavaScriptSerializer` + `[Console]::Out.Write`）在 Win7 自带 PowerShell 2.0 下返回完整合法的进程 JSON（实测 91 个进程、无控制台折行破坏 JSON）。之所以保留该回退：在只有 WMF 2.0 的 Win7 上，`pwsh` 7.2 的 `Get-CimInstance` 实测仍报 `CimException`，且 PS7 已移除 `Get-WmiObject`。
-- **Bash 选择机制**：上游 `resolveWindowsBashEnv` 顺序为 `KIMI_SHELL_PATH` → 系统 Git Bash（须通过上游 `checkSystemBash` 探针）→ 包内自带 `windows-bash` fallback。系统 Git Bash 可用时日志 `Windows Bash selected bundled=false source=system` 是上游正常策略；包内自带 bash 已实测通过上游 `checkSystemBash` 探针脚本本身。
+- **PowerShell 7.2.24 全新默认安装与系统 2.0 隔离**：测试前先把机器上已有的 PowerShell 7 用其官方 MSI 卸载干净（实测退出码 `PS_MSI_UNINSTALL_RC=0`，`pwsh.exe` 消失），再跑主安装包默认 `/S` 安装——离线内嵌的官方原版 `PowerShell-7.2.24-win-x64.msi` 全新安装成功，`C:\Program Files\PowerShell\7\pwsh.exe` 实测版本输出 **`7.2.24`**（exit 0），而系统自带 `powershell.exe` 仍为 **`2.0`**（`sysPsVersionOut.stdout = "2.0"`）。
+- **捆绑最新 Git for Windows Win7 适配版（`v2.56.1.windows.2`）全新安装与旧 Inno Git 升级**：测试机原本预装**官方 Inno 版旧 Git `2.46.2.windows.1`**（`Git_is1` 卸载项 `unins000.exe`）。主安装包默认安装自动判定已装版本低于 `2.56.1.2` 触发升级：先调用原 Inno 卸载器 `/VERYSILENT` 静默卸载，再安装我们的 Win7 适配版 Git 到 `C:\Program Files\Git`。实测：
+  - `"C:\Program Files\Git\cmd\git.exe" --version` 输出 **`git version 2.56.1.windows.2`**，exit `0`；
+  - `C:\Program Files\Git\bin\bash.exe -c "git --version && echo GIT_BASH_ROUNDTRIP_OK"` 正常执行，输出 `git version 2.56.1.windows.2` 与 `GIT_BASH_ROUNDTRIP_OK`；
+  - `C:\Program Files\Git\cmd` 已写入系统 `Path`（`REG_EXPAND_SZ` 原变量保留）；
+  - 旧 Inno `Git_is1` 卸载注册表键已不存在（`reg query` 返回码 1），只有新卸载项 `HKLM\...\Uninstall\Git_for_Windows_Win7`（`DisplayVersion=2.56.1.2`），**无双卸载项残留**；
+  - **Kimi Code 的 Bash 工具在 Win7 上优先选用了它**：GUI 主日志实测记录 `Windows Bash selected bundled=false source=system path="C:\Program Files\Git\bin\bash.exe"`，说明这份 Win7 适配 Git Bash 通过了上游 `checkSystemBash` 健康探针，并被选为 Agent 的 Bash 运行时。
+- **捆绑组件按版本比较升级、不降级（真机假版本法实测）**：用预编译打印指定版本字符串的小 `git.exe` 覆盖 `C:\Program Files\Git\cmd\git.exe` 后跑主安装包默认 `/S`：
+  - 放入打印 `git version 2.50.1.1` 的假程序 → 安装后真实 `git.exe --version` 变为 **`git version 2.56.1.windows.2`**（低版本触发升级，exit 0）；
+  - 放入打印 `git version 9.9.9.9` 的假程序 → 安装后仍输出 **`git version 9.9.9.9`**（高版本跳过、不降级覆盖），同时 `C:\Program Files\PowerShell\7\pwsh.exe` 的 `LastWriteTime` 前后完全一致（已装同版 PowerShell 跳过重装）。
+- **Git 卸载器独立边界与独立安装包实测**：直接运行 Git 自带 `Uninstall.exe /S` 后，`C:\Program Files\Git` 目录、`Git_for_Windows_Win7` 卸载键、`HKLM\Software\GitForWindowsWin7` 键和系统 PATH 中的 `Git\cmd` 段全部清除，而系统 PATH 其它条目完整保留；随后用独立 Git 安装包 `Git-2.56.1.2-Win7-x64.exe /S` 全新安装，恢复 `git version 2.56.1.windows.2` 与 Git Bash 可用（`GIT_STANDALONE_OK`）。
+- **离线 UCRT 两种路径逻辑实测（不改 `System32`）**：
+  - **系统已有 UCRT 分支（整机真机默认安装）**：本机系统 `System32\ucrtbase.dll` 存在（sha256 `ce262171…`）。默认安装后检查 `C:\Program Files\PowerShell\7`：属于我们捆绑 KB2999226 的 16 个 UCRT DLL 匹配数为 **0**，`ucrtbase.dll` 哈希为系统/MSI 自带的 `c04daeba…` 而非捆绑的 `4918f2e6…`——证明「系统已有 UCRT 时完全不启用本地 UCRT 机制」；`System32\ucrtbase.dll` 安装前后 sha256 **完全一致**。
+  - **跳过与释放两分支在 Win7 本机同宏实测**：用 `powershell72.nsh` 中原样 `Function KimiDeployUcrtLocal` 编译测试器在 Win7 运行——跳过路径未创建目标目录（`skipPass=true`）；强制释放路径把 **16/16** 个 UCRT DLL 释放到隔离目标目录且 sha256 与 `vendor/ucrt-x64/manifest.json` 逐一匹配（`forcedPass=true`）。如实边界：本测试机物理上已有系统 UCRT，「物理无系统 UCRT 的裸 Win7 整机装 PS」未在拆机物理条件下测，但其安装器跳过判断与同宏释放结果均已在 Win7 运行验证。
+- **真实 LLM 对话 + Bash 工具调用在 Win7 跑通（使用 `http://192.168.0.112:8080/v1`）**：
+  - 在社区版**独立**配置 `C:\Users\azusa\.kimi-code-community\config.toml` 写入 `[providers.local-qwen]` `type = "openai"`、`base_url = "http://192.168.0.112:8080/v1"`、`default_model = "qwen-local"`（模型 `qwen3.8-flash-next-iq3_s`，`max_context_size = 1048576`、`capabilities = ["tool_use"]`）；**未触碰官方 `~/.kimi-code/config.toml`**。
+  - 在桌面会话（Session 1）以普通权限计划任务启动 `KimiCodeCommunity.exe`，主日志到达 **`ui-ready at=+1998ms`**，内嵌 kap-server 正常监听（`http://127.0.0.1:49764`）。
+  - 通过内嵌 kap-server REST 创建会话（`permission_mode: "yolo"`，wire 记录 `permission.set_mode mode="yolo"`）发送两轮真实对话：第 1 轮模型（`provider: "openai"`, `model: "qwen3.8-flash-next-iq3_s"`）发起 Bash 工具调用 `echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt`。
+  - **工具协议与物理磁盘双重证据**：`tool_call` 条目 `outcome = "completed"`、`toolOutputRaw` 精确为 **`"KIMI_WIN7_BASH_FILE_OK\n"`**（`toolOutputExact = true`）；Win7 磁盘上事前不存在的 `D:\Code\kimi-code-win7\llm-work2\bash-proof.txt` 被真实创建且内容精确为 `"KIMI_WIN7_BASH_FILE_OK\n"`（`fileOnDiskExact = true`）。模型第 1 轮回复准确确认「The Bash tool worked」并复述输出；第 2 轮追问回复精确为 **`KIMI_WIN7_BASH_FILE_OK`**（`assistant2Text` 完全一致），两轮 `last_turn_outcome` 均为 `completed`、无 pending 交互。
+  - 诚实备注（一次测试中的小模型口嗨现象，非平台故障）：此前另一次只跑 `echo` 的探针中，该 3-bit 量化小模型在拿到 `wire.jsonl` 明确记录的 `tool.result { output: "KIMI_WIN7_LLM_TOOL_OK\n", isError: false }` 后，第二步 `think` 里自行脑补了「被权限规则 blocked」的 Claude Code 风格提示词并写进文字回复。我们通过会话 `wire.jsonl` 核实了协议层 `isError:false` 与真实 stdout，并改用「磁盘真实文件副作用 + 两轮精确协议输出」重测拿到上述全绿结果（协议证据存 `reports/manual/win7-llm-session-wire-evidence-2026-12-23.jsonl` 与 `win7-llm-sideeffect-verification-2026-12-23.json`）。
+- **卸载边界、系统完整性与官方共存（真机实测）**：卸载社区版后社区主程序 `KimiCodeCommunity.exe` 移除（约秒级），PowerShell 仍为 **`7.2.24`**（`PS_KEPT`）、Git 仍为 **`git version 2.56.1.windows.2`**（`GIT_KEPT`）——卸载不连带卸载两个捆绑组件；`System32\ucrtbase.dll` sha256 全程不变；官方主日志 `%USERPROFILE%\.kimi-code\logs\kimi-code-desktop.log` 测试前后字节数始终为 **`732,806`**（0 追加、0 改动）。
+- **本机打包与静态门禁（与真机测试同源代码构建）**：`build package` 全门禁 exit=0（`package-check` 670/670×2、`check-bundle` **12/12** 别名全触发、`win7 imports` 0 unhandled、`win7 depends` 254 二进制 0 failing、两条 `win7 graph` 0 unresolved、`runcheck` 5/5、`install-check` 通过且构建机零污染）；`make check` 7/7、`npm test` 43/43、`kit-smoke` 双模式 PASS。证据 JSON 位于 `reports/manual/win7-default-install-final-2026-12-23.json`、`win7-final-suite-summary-2026-12-23.json`、`win7-llm-sideeffect-verification-2026-12-23.json`、`local-bundle-build-verification-2026-12-23.json`。
 
-### 二、已在构建机实现并通过构建/打包级验证、但尚未在 Win7 真机复核的扩展（如实区分，不冒充真机结论）
+### 二、保留的通用能力（有意保留，非未完成）
 
-以下改动**尚未随上面那份已真机验证的线上资产一起复核**，须等 Win7 测试机开机后完成真机安装与运行验证，再随下一次 `[build-app]` / 自动 CI 发布上线：
+- **账号 OAuth 登录**：`edition.json` `account.oauth = true`，未替换账号登录模块与 OAuth 流程，用户既可用自己的 BYOK `config.toml` provider，也可选择 Kimi 账号登录；商业套餐/配额/升级推销（`plan-usage-quota`、`upgrade-prompts`）已关闭。
+- **`managed-catalog`（模型目录）与 `marketplace`（插件/技能市场）**：作为通用功能保留（`unchanged`/`watch`）。
+- **商业面其余 9 项已关闭/屏蔽并带构建证据**：`feedback-survey`（网络出口 leaf stub 不调用 `fetch` + 弹窗不渲染）、`remote-control`（隧道恒 `off`、云设备 client 零请求、设置页入口隐藏）、`business-membership`（弹窗不渲染 + 补丁 `00-edition/0005` 阻止静默强制注销）、`telemetry`、`desktop-announcement`、`plan-usage-quota`、`upgrade-prompts`、`auto-update-channel`、`commercial-branding`（身份隔离）。
 
-- **捆绑 Win7 适配版 Git for Windows（模块 `modules/git-for-windows-win7/`，pin `v2.56.1.windows.2`）**：默认勾选安装到 `C:\Program Files\Git` 并加入系统 PATH，同时作为独立 Git 安装包发布；已有官方 Inno Git 先静默卸载避免双卸载项。构建期模块门禁（0 unhandled 导入、6 条入口链 `win7 graph` 0 unresolved）与 NSIS `-WX` 零警告编译、PATH 增删纯函数在 HKCU 隔离测试键下 13 组编译运行断言均已通过；最终 `build package` 全门禁 exit=0（`package-check` 670/670×2、`check-bundle` 12/12 全触发、`depends` 254 二进制 0 failing、`install-check` 通过且构建机自身未装 PS/Git），主安装包本机产物为 `332,273,967 字节（sha256 `bb542e55242786166a04e0d9d918b168b91c0f02aca1acb9752ef5f4a981f15c`），内嵌 Git `etc/gitconfig` 的 GUI helper-selector 已清理；打包级证据汇总见 `reports/manual/local-bundle-build-verification-2026-12-23.json`。**待真机复核**：`git --version` 与 Git Bash 在 Win7 真机运行、Kimi Bash 工具优先选用它的表现。
-- **离线 UCRT 本地旁加载（系统有才不用）**：从微软 KB2999226 `.msu` 提取的 16 个 x64 UCRT DLL 仅在系统无 `ucrtbase.dll` 时释放到 `pwsh.exe` 所在目录（`System32` 绝不写入），系统有 UCRT 时完全不启用。本机已实测 UCRT 提取 sha256 与 PE 架构及 NSIS「系统已有 UCRT 则跳过、不释放文件」分支运行通过。**待真机复核**：Win7 安装流程下的两条分支逻辑。
-- **捆绑组件按版本比较升级**：PowerShell 7.2.24 与 Git 均为已装版本低于嵌入版本才升级、高于或等于则保留（NSIS 版本清洗与比较函数 9 组用例 + 真实 `nsExec` 探测已在 makensis 下编译运行通过）。**待真机复核**：Win7 上预置低版本升级与高版本跳过的端到端表现。
-- **商业面全部按决策接线（9 项 `implemented`、3 项有意保留 `unchanged`、0 项 `declared`）**：
-  - 新增关闭 `feedback-survey`（`managed-feedback.ts` / `managed-feedback-upload.ts` 叶子模块 stub 返回 `{ kind: "error" }` 且不调用 `fetch`，`GlobalFeedbackDialog.vue` 不渲染）；
-  - 新增关闭 `remote-control`（隧道 manager 恒报 `off` 不建连、云设备 client 不发请求、`settingsTabs` 去掉远程控制设置页入口）；
-  - 新增精准屏蔽 `business-membership` 弹窗（`BusinessMembershipRevokedDialog.vue` 不渲染 + 补丁 `00-edition/0005` 阻止上游 `handleBusinessMembershipRevoked` 在关闭商业会员开关时调用 `api.logout` 静默注销用户）。
-  - **账号 OAuth 登录有意保留**（`edition.json` `account.oauth=true`，`account-oauth` 记为 `unchanged`/`watch`），另两项有意保留 `unchanged` 为 `managed-catalog` 与 `marketplace`。
+### 三、仍然保留的边界（有意不做或如实声明）
 
-### 三、仍然保留的边界（有意不做或待条件满足）
-
-- **真实模型对话 + 工具调用 turn（Win7 真机侧待开机实测）**：构建机已实测测试端点 `http://192.168.0.112:8080/v1` 可达，`/models` 返回 `qwen3.8-flash-next-iq3_s`（上下文 1,048,576），OpenAI `/chat/completions` 带 `tools` 请求实测返回合法 `finish_reason: "tool_calls"` 与合法 JSON 参数（Bash 命令 `echo KIMI_WIN7_TOOL_PROBE_OK`）。**Win7 社区版上的真实 LLM 对话与 Bash 工具调用实测**待测试机开机后执行（计划在社区独立 `~/.kimi-code-community/config.toml` 配置 `[providers.*]` `type="openai"` 与该 `default_model`，经桌面内嵌 kap-server REST 创建会话、`permission_mode="yolo"` 跑一轮 Bash 命令并核对工具输出与助手回复）。
-- **代码签名不做**：按项目决策不做代码签名，安装包、主程序与兼容层 DLL 均未签名。旧 per-user 安装（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）升级到此形态前建议先卸载旧的按用户版本。
-- **PowerShell 7 内的 CIM cmdlet**：在只有 WMF 2.0 的 Win7 上，`pwsh` 内 `Get-CimInstance` 不可用属上游/WMF 限制；主程序后台进程查询已通过 `10-win7/0002` 用系统 PowerShell 2.0 回退解决，不依赖 CIM。
+- **代码签名不做**（按项目决策）：安装包、主程序、兼容层 DLL 均未签名。旧 per-user 安装（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）升级到此形态前建议先卸载旧的按用户版本。
+- **PowerShell 7 内 `Get-CimInstance` 限制**：在只有 WMF 2.0 的 Win7 上 `pwsh` 内 CIM 命令仍不可用（上游/WMF 限制），主进程后台进程枚举已通过 `10-win7/0002` 的 PowerShell 2.0 `Get-WmiObject` 回退正常工作（真机实测 91 进程合法 JSON）。
+- **物理无 UCRT 整机**：测试机系统自带 UCRT，缺失分支以同宏跳过/强制释放在 Win7 实测覆盖（见上）。
 
 ## 历史记录（2026-12-22 04:1x，已被上方 19:4x 真机端到端结论取代）
 

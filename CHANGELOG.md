@@ -27,12 +27,12 @@
 
 - 修正 Git 独立安装包 `installer.nsi` 早期 PATH 段的注册表键丢反斜杠、`$INSTDIRcmd` 少路径分隔符、循环 `IntCmp` 漏检最后一项、以及 `WordFind` 覆写 `$R` 寄存器破坏累加器等问题：改为纯 `StrCpy`/`StrCmp` 的 `Function` 实现（已用 HKCU 隔离测试键跑 13 组真实编译运行断言全过），并对旧 Inno `Git_is1` 先静默卸载避免双卸载项；卸载 `RMDir` 加目录护栏；统一 `SetRegView 64`。
 
-### 待 Win7 真机开机后验证（未提前宣称完成）
+### Win7 SP1 x64 真机实测结果（2026-12-23 在 `6.1.7601` 真机全部通过）
 
-- Win7 裸机默认安装后捆绑 Git `git --version`、Git Bash 可用且被 Kimi 按上游策略优先选用；PowerShell 7.2.24 与 Git 旧版升级/新版跳过的真机行为。
-- 系统已有 UCRT 时不启用本地 UCRT 机制的分支复核（无系统 UCRT 分支代码路径已就绪）。
-- 使用 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）在社区版独立 profile 跑真实 LLM 对话与 Bash 工具调用。
-
+- **默认全新安装**：先卸载旧 PS 7 后默认 `/S` 安装，PowerShell `7.2.24` 全新就位且系统 `powershell.exe` 仍为 `2.0`；原本装的官方 Inno Git `2.46.2.windows.1` 被自动升级替换为 `git version 2.56.1.windows.2`（原 Inno `Git_is1` 卸载项已清除、无双卸载项），Git Bash 正常执行 `git` 命令；GUI 日志实测 `Windows Bash selected ... path="C:\Program Files\Git\bin\bash.exe"`——Kimi 的 Bash 工具在 Win7 上优先选用了捆绑的最新 Git Bash。
+- **版本比较升级/跳过与卸载隔离**：假版本法实测 `2.50.1.1` 升级为 `2.56.1.windows.2`，`9.9.9.9` 保持不变（且 `pwsh.exe` mtime 不变未重装）。Git 自带卸载器清空自身目录、键和 PATH 段，独立 Git 安装包全新安装实测可用。卸载社区主程序后 PS 仍为 `7.2.24`、Git 仍为 `2.56.1.windows.2`；`System32\ucrtbase.dll` sha256 与官方日志字节数（`732,806`）前后不变。
+- **UCRT**：系统已有 UCRT 真机默认安装下 PS 目录未释放任何捆绑 UCRT 文件（0/16 匹配）；同宏跳过与强制释放在 Win7 实测 16/16 文件 sha256 匹配（物理无 UCRT 整机未拆机测，如实记录）。
+- **真实模型对话 + Bash 工具**：在社区独立 `~/.kimi-code-community/config.toml` 配置 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`），GUI 到 `ui-ready at=+1998ms`，通过内嵌 kap-server 跑两轮对话：Bash 执行 `echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt`，工具返回精确为 `"KIMI_WIN7_BASH_FILE_OK\n"`、磁盘文件真实创建且内容一致，模型第 1 轮准确确认成功、第 2 轮回复精确为 `KIMI_WIN7_BASH_FILE_OK`。证据 JSON 与 wire 片段在 `reports/manual/`（详见 `win7-verdict.md` 当前结论）。
 ## [0.1.0] - 2026-12-21
 
 上游 / Upstream: `kimi-code-desktop@1.8.0-canary.20261221034113-9d2c7ea`

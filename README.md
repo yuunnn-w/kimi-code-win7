@@ -150,10 +150,14 @@ Newly closed with L1 aliases (plus patch `00-edition/0005` so hiding the modal n
 (`config/package-assertions.json` asserts stub markers in `app.asar` and the absence of the replaced dialog class
 names in the renderer).
 
-Still open (by impact): real-machine Windows 7 verification of the newly bundled Git installer, the missing-system-UCRT
-local deployment branch, and version-compare upgrade paths; running a real conversation + Bash tool turn on Windows 7
-with the test model `http://192.168.0.112:8080/v1` (`qwen3.8-flash-next-iq3_s` — endpoint `/models` and OpenAI
-`tool_calls` already verified reachable from the build host). Code signing is intentionally out of scope.
+Verified on real Windows 7 SP1 x64 (6.1.7601): default install upgraded pre-existing Inno Git 2.46.2 to `2.56.1.windows.2`
+(cleanly removing its old uninstall entry), installed PowerShell 7.2.24 from scratch while system PowerShell stayed 2.0,
+and low/high version-compare upgrade/skip worked as specified. Kimi Code on Win7 selected `C:\Program Files\Git\bin\bash.exe`
+as its Bash runtime (`Windows Bash selected ...` in the main log). With `http://192.168.0.112:8080/v1` (`qwen3.8-flash-next-iq3_s`)
+configured in the isolated community `config.toml`, a real conversation via the embedded server ran a Bash command that
+produced `KIMI_WIN7_BASH_FILE_OK` both in the tool result and in an on-disk `bash-proof.txt` file (`reports/manual/win7-llm-sideeffect-verification-2026-12-23.json`).
+Remaining honest boundaries: code signing is intentionally out of scope; on a machine whose system UCRT is physically absent
+the local deployment path was verified on Win7 with the same NSIS macro (16/16 DLL hashes) rather than by removing system UCRT.
 
 See `docs/architecture.md` for how it fits together and `patches/README.md` for what a patch must
 look like. Contributing notes are in `CONTRIBUTING.md`.

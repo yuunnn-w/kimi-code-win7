@@ -30,7 +30,7 @@ Kimi Code Desktop 的**补丁项目**：把上游 [MoonshotAI/kimi-code](https:/
   - 因同时内嵌 PowerShell MSI（约 105.9 MB）与 Git 安装包（约 78 MB），主安装包体积实测 332,273,967 字节（约 316.9 MiB），换来目标机完全离线零前置。
 - **卸载社区版不卸载 PowerShell 或 Git**：卸载器只移除社区应用本身；PowerShell 7 与 Git 各有自己在 Windows「程序和功能」里的独立卸载项和卸载器，互不连带。
 - **升级提示**：如果之前装过按用户安装的旧版（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`），请先卸载旧的按用户版本，再运行本安装包，避免两个安装目录并存。
-- 注：上述 Git 捆绑、离线 UCRT 旁加载与按版本升级逻辑已完成本机构建与 NSIS 编译运行级测试；Win7 真机安装与运行复核待测试机开机后进行（结果以 `reports/manual/win7-verdict.md` 当前结论为准）。
+- **Win7 真机已验证（2026-12-23）**：在 `6.1.7601` 真机默认 `/S` 安装实测通过——旧 Inno Git `2.46.2` 自动升级为 `2.56.1.windows.2`（无双卸载项），Git Bash 可用并被 Kimi 优先选为 Bash 运行时（`Windows Bash selected ... C:\Program Files\Git\bin\bash.exe`），PowerShell 全新装到 `7.2.24` 且系统 2.0 不变；低版本升级、高版本跳过、卸载不卸 PS/Git 均实测通过；系统已有 UCRT 时未释放本地 UCRT（同宏释放分支 16/16 在 Win7 验证）。完整记录见 `reports/manual/win7-verdict.md` 当前结论。
 - **如实边界与额外修复**：交互终端在装了 PowerShell 7.2 后默认可使用 `pwsh.exe`；但在只有 WMF 2.0 的 Win7 上，`pwsh` 内的 `Get-CimInstance` 实测仍不可用（且 PS7 移除了 `Get-WmiObject`），因此后台进程查询保留 `powershell.exe` 兼容回退（`10-win7/0002`）。此外补丁 `10-win7/0003` 修复了上游卸载时电源设置锁脚本在 PowerShell 2.0 下失败导致每次卸载卡 **185 秒**的问题（修复后实测约 2 秒完成）。完整实测记录见 `reports/manual/win7-installer-ps72-permachine-verification.md`。
 
 ## 快速开始
@@ -102,8 +102,8 @@ CI：`ci.yml` 的 `series` 在每次 push/PR 跑补丁契约、kit、导入与�
 
 尚未做 / 边界（按影响排序，如实列出）：
 
-1. **真实模型对话 turn（Win7 真机侧）**：已在构建机实测 `http://192.168.0.112:8080/v1` 在线且 `qwen3.8-flash-next-iq3_s` 能返回合法 `tool_calls`；下一步待 Win7 真机开机后，在社区版独立 `~/.kimi-code-community/config.toml` 配置该 provider，通过桌面内嵌 server REST 跑通真实对话 + Bash 工具调用。
-2. **商业面已全部按决策落地（9 项 `implemented`、3 项有意保留 `unchanged`、0 项 `declared`）**：新增关闭 `feedback-survey`（`managed-feedback`/`managed-feedback-upload` 网络出口 leaf stub 不调用 `fetch` + `GlobalFeedbackDialog` 不渲染）、`remote-control`（隧道 manager 恒 `off` 不建连、云设备 client 不发请求、`settingsTabs` 去掉入口）、`business-membership`（弹窗组件不渲染 + 补丁 `00-edition/0005` 防止隐藏弹窗后上游 `handleBusinessMembershipRevoked` 静默 `api.logout` 注销账号）。有意保留的 3 项是 `account-oauth`（账号登录保留可用，`edition.json` `account.oauth=true`）、`managed-catalog`、`marketplace`。全部 12 条 alias 由 `check-bundle` 在真实构建中强制验证触发，`package-check` 在发布物 asar 与 renderer 里复核指纹。新增三项的 Win7 真机构建包复核随下次 Win7 开机一并验证。
+1. **真实模型对话 turn（Win7 真机已实测通过）**：社区独立 `~/.kimi-code-community/config.toml` 配置 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）后，经内嵌 server 跑通两轮真实对话，Bash 工具写出 `bash-proof.txt` 并输出 `KIMI_WIN7_BASH_FILE_OK`（工具输出与磁盘文件内容双重一致），模型回复精确为该字符串（证据 `reports/manual/win7-llm-sideeffect-verification-2026-12-23.json`）。
+2. **商业面已全部按决策落地（9 项 `implemented`、3 项有意保留 `unchanged`、0 项 `declared`）**：新增关闭 `feedback-survey`（`managed-feedback`/`managed-feedback-upload` 网络出口 leaf stub 不调用 `fetch` + `GlobalFeedbackDialog` 不渲染）、`remote-control`（隧道 manager 恒 `off` 不建连、云设备 client 不发请求、`settingsTabs` 去掉入口）、`business-membership`（弹窗组件不渲染 + 补丁 `00-edition/0005` 防止隐藏弹窗后上游 `handleBusinessMembershipRevoked` 静默 `api.logout` 注销账号）。有意保留的 3 项是 `account-oauth`（账号登录保留可用，`edition.json` `account.oauth=true`）、`managed-catalog`、`marketplace`。全部 12 条 alias 由 `check-bundle` 在真实构建中强制验证触发，`package-check` 在发布物 asar 与 renderer 里复核指纹。三项的构建/打包证据见 `reports/manual/local-bundle-build-verification-2026-12-23.json`（`check-bundle` 12/12 全触发，`package-check` 670×2 含新断言）。
 3. **系统 Git Bash 优先现象（非缺陷）**：GUI 日志里 `Windows Bash selected bundled=false source=system` 是上游在系统 Git Bash 可用时的优先策略；包内自带 shell 已由 `probe.cmd shell` 独立证明可用。
 4. **产物代码签名**：安装包、`KimiCodeCommunity.exe` 与兼容层 DLL 尚未签名。
 

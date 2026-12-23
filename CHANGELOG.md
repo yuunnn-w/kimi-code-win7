@@ -29,6 +29,10 @@
 
 - **真机复核线上包抓到并修复 CI 工具链差异导致的 Git 前转 DLL 崩溃（重要）**：首次线上 `app` 构建的 `series`/`app` 与静态门禁虽全绿，但我们下载线上独立 Git 安装包到 Win7 非标准目录安装后实测发现 `git.exe` 以 `0xC0000005` 崩溃。根因：CI runner PATH 上的 `x86_64-w64-mingw32-gcc` 是 MSYS2 UCRT64 目标编译器，而工作机 w64devkit 是 msvcrt 目标；Git 模块前转 DLL 原先只加 `-shared -static`（未加 `-nostdlib`/`--entry=0`），把各编译器的 CRT 启动代码链进了前转 DLL——本地版导入 `msvcrt.dll`，CI 版导入 `api-ms-win-crt-heap/runtime/private...` 并与 kit/api-set 产生导入前转交叉，导致 Win7 加载执行 CRT 初始化即访问违例。修复：所有 19 个 Git 前转 DLL 改为 `-shared -static -nostdlib -Wl,--entry=0`（零入口代码、零 CRT 启动），并在编译后清零空导入目录的 `DataDirectory[1]`；kit 同步加时间戳与固定 ImageBase 参数。同时新增**二进制策略硬门禁**（`checkBinaryPolicy`，有单测）：前转 DLL 必须零导入、入口 0、导入目录 RVA=0、全部为前转导出；kit 只能导入具体系统 DLL（禁止 `api-ms-*` 与 CRT，杜绝前转环）——在 `adaptGit` 内强制执行，任何编译器拉进 CRT 都会让构建直接失败。另修正铺设子目录列表里的 `','` 为根目录 `'.'`（此前误生成了名为逗号的目录）。修复后本地 Git 包与全新编译在 Win7 自定义隔离目录实测 `git.exe`/`ucrt64`/`bash` 全部 exit 0 且卸载干净。
 
+### 线上资产下载复核通过（2026-12-23，CI run `51216061790`）
+
+- `series` 与 `app` 全绿发布后，下载线上主安装包（334834128 字节）与独立 Git 安装包（78314469 字节）核对 GitHub API `digest` 完全一致；在 Win7 `6.1.7601` 真机先卸 Git 强制走线上捆绑 Git 安装默认安装全过、线上独立 Git 自定义目录安装/运行/卸载全过、线上包以 `192.168.0.112` 模型完成真实 Bash 写文件两轮对话（第二轮回复精确为 `KIMI_WIN7_BASH_FILE_OK`）；官方日志与系统 `System32` 未改动，release 正文与线上事实一致。证据见 `reports/manual/win7-online-release-verification-2026-12-23.md` 及同目录 `win7-online-*` JSON。
+
 ### Win7 SP1 x64 真机实测结果（2026-12-23 在 `6.1.7601` 真机全部通过）
 
 - **默认全新安装**：先卸载旧 PS 7 后默认 `/S` 安装，PowerShell `7.2.24` 全新就位且系统 `powershell.exe` 仍为 `2.0`；原本装的官方 Inno Git `2.46.2.windows.1` 被自动升级替换为 `git version 2.56.1.windows.2`（原 Inno `Git_is1` 卸载项已清除、无双卸载项），Git Bash 正常执行 `git` 命令；GUI 日志实测 `Windows Bash selected ... path="C:\Program Files\Git\bin\bash.exe"`——Kimi 的 Bash 工具在 Win7 上优先选用了捆绑的最新 Git Bash。

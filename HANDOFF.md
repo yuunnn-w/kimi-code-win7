@@ -1912,3 +1912,55 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   3. 提交全部改动（含新 `modules/`、`tools/`、7 个 stub、2 个 patch、`patches/series`、`reports/baseline/edition-surface.json`、`vendor/lockfile/win7-pnpm-lock.yaml`、`reports/manual/model-endpoint-probe-192.168.0.112.json` 等；`git status` 核对无临时文件）。commit message **不带** `[build-app]` 也不带 `upstream: pin`，用 `env http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890 git -c http.version=HTTP/1.1 push origin main` 推送。
   4. `https_proxy=http://127.0.0.1:7890 gh run list --repo yuunnn-w/kimi-code-win7 --branch main --limit 5` 找到对应 commit 的 `ci` run，等 `series` job `success`（`app` job 因 commit message 不含触发词会被跳过，这是有意为之，线上 `v0.1.0` 资产和正文保持已被 Win7 验证过的版本）。
   5. 用 2–3 次 `ssh -o BatchMode=yes -o ConnectTimeout=5 azusa@192.168.0.107 "echo alive"` 确认 Win7 关机不可达，然后 `UpdateGoal(status="blocked")` 向用户清晰汇报本机全部成果、CI `series` 结果和开机后验证清单（一键脚本 `.cache/pe/drive-win7-verification.mjs` 已备好且 `node --check` 通过；用户开机后先 `UpdateGoal(status="active")` 或直接跑它推进到 complete）。
+
+---
+
+## 最新交接补记（2026-12-23 08:40 本地时间 — Win7 真机全过后已推送 `[build-app]` 到云端发布）
+
+> 本节为最新状态（覆盖上方「Win7 关机、等待开机」等旧描述）。
+
+- **Win7 真机验证全部 PASS**（用户已把 `192.168.0.107` 开机；测试完成后真机状态：社区主程序已卸载用于测卸载边界，PS 7.2.24 与 Git `2.56.1.windows.2` 保留在 `C:\Program Files` 下，系统 `powershell.exe` 仍 2.0，官方 `Kimi Code` 目录与 `~/.kimi-code` 主日志 732,806 字节未变）。
+- **四项真机证据**（均已提交在 `reports/manual/`）：
+  1. 默认 `/S` 安装：先 MSI 卸载旧 PS 7 后全新装上 `7.2.24`；原 Inno Git `2.46.2.windows.1` 自动升级替换为 `git version 2.56.1.windows.2`（`Git_is1` 键清除无双卸载项），`bin\bash.exe` 内 `git` 往返 OK，PATH 含 `C:\Program Files\Git\cmd`（`win7-default-install-final-2026-12-23.json` 等 11 项全 true）。
+  2. 版本比较升级/跳过：假 `2.50.1.1` → 真 `2.56.1.windows.2`；假 `9.9.9.9` 保持不变且 `pwsh.exe` mtime 不变；Git NSIS 卸载器清干净自身目录/键/PATH，独立 Git 安装包 `/S` 实测恢复可用。UCRT：系统已有 UCRT 时 PS 目录 0/16 捆绑 DLL、`System32` sha 不变；同宏跳过 + 强制释放（16/16 sha256 匹配）在 Win7 通过（`win7-ucrt-harness-result-2026-12-23.json`）。物理无 UCRT 整机未拆机测（已如实写边界）。
+  3. LLM 对话 + Bash 工具：独立社区 `~/.kimi-code-community/config.toml` 配 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`，`type="openai"`，`api_key="sk-local-test"`）。GUI 到 `ui-ready at=+1998ms`；`Windows Bash selected ... path="C:\Program Files\Git\bin\bash.exe"`。经内嵌 kap-server 两轮对话：第 1 轮 Bash 跑 `echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt`，`tool_call` `output` 精确 `"KIMI_WIN7_BASH_FILE_OK\n"` 且磁盘 `D:\Code\kimi-code-win7\llm-work2\bash-proof.txt` 真实存在且内容一致；模型第 1 轮文字也正确确认成功，第 2 轮回复精确为 `KIMI_WIN7_BASH_FILE_OK`（`win7-llm-sideeffect-verification-2026-12-23.json`）。
+     - 注意：更早一次只 `echo` 的探针里这个小量化模型曾在拿到 `isError:false` 的 `tool.result` 后自行脑补「blocked」文本写进回复——已用 `wire.jsonl`（`win7-llm-session-wire-evidence-2026-12-23.jsonl`）证实协议层工具是成功的，平台无拦截 bug。
+  4. 卸载社区不卸 PS/Git、`System32` UCRT 哈希不变、官方日志零追加（`win7-final-suite-summary-2026-12-23.json` `allOk=true`）。
+- **踩坑记录（真机测试脚本相关）**：不要再用 cmd `.cmd` 写 `for %f`/`%~f`/`%~zf` 包在括号块里通过多层 `ssh cmd /c` 跑（`%` 解析会炸）；也不要在 PS 2.0 用 `Get-Content -Raw`（PS 3.0 参数）、`JavaScriptSerializer.Serialize` 塞未转字符串的对象（遇 `PSParameterizedProperty` 循环引用报错）；NSIS `Uninstall.exe` 父进程先退出且 `RMDir` 早期就删了 `git.exe`，轮询要等目录+键+PATH 一起清完。最终稳定脚本在 `.cache/pe/win7-final-verify.ps1` + `llm-probe-sideeffect.mjs` + `win7-remaining-suite.ps1` 的 `Invoke-Child` 模式（`Start-Process -PassThru` + `HasExited` 轮询 + `WaitForExit`）。
+- **已推送**：commit **`35f136c`** 推至 `main`（message 带 **`[build-app]`**，包含全部真机证据与已更新为真机结论的 `reports/manual/win7-verdict.md` `## 当前结论`、README×2、CHANGELOG、ADR-0011 补记、docs/win7-compat.md）。本机推送前 `npm test` 43/43、`make check` 7/7、`release prepare` 预览正文已核对。
+- **当前正在跑**：GitHub Actions `ci` run **`51210494589`**（`series` → `app` 全量构建发布）。`app` 会跑 `build dist` 全套门禁、`release upload`（原子替换线上主安装包并核对 size/digest）、`gh release upload .../Git-*-Win7-x64.exe --clobber`（上传独立 Git 安装包）、`release prepare` + `gh release edit --notes-file dist/release-notes.md` 更新 release 正文。
+- **CI 全绿后剩余收尾（全部要做完再 `UpdateGoal complete`）**：
+  1. 用 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 读取线上资产的 `name/size/digest/state`，确认主安装包已变为新体积（约 332 MB 量级而非旧 255,960,858）且存在独立 `Git-2.56.1.2-Win7-x64.exe`，两个 `state == "uploaded"`，digest 与下载文件 sha256 匹配。
+  2. **下载线上 `v0.1.0` 主安装包与独立 Git 安装包**到本地 `.cache/online-verify/`，sha256 与 GitHub API `digest` 核对一致。
+  3. 上传线上主安装包到 Win7（scp `-O` 路径全用正斜杠），在 Win7 默认 `/S` 安装（当前社区处于卸载状态、PS/Git 已在——可直接装也可先干净卸载 Git/PS 测全新，为省时间直接默认 `/S` 安装后跑 `postinstall-verify.mjs` 全断言，并跑一轮 `llm-probe-sideeffect.mjs` 验证线上包本身也能跑通 `192.168.0.112` 模型对话+Bash 工具！注意先确保社区 `config.toml` 仍是 local-qwen 配置——卸载社区不删 `~/.kimi-code-community` 所以还在）。同时可在 Win7 临时目录用线上独立 Git 安装包 `/S /KIMI_NO_PATH` 或校验 sha 已核对（线上 Git 安装包 sha 与 API digest 一致 + 已内嵌进线上主包在 Win7 实测安装可用即可）。核对官方日志字节与 `System32` UCRT 哈希不变。
+  4. 核对 release 正文（`gh release view v0.1.0` / `gh api` body）：正文顶部含 `上游 / Upstream` pin `f36086c`，`## 商业面` 9 项 `已生效` + 3 项 `保留`、`## 捆绑组件` 含 Git `v2.56.1.windows.2`，`## 产物` 含主安装包与独立 Git 安装包，`## 真机结论` 为已更新的实测结论（无旧「4 个 declared」残留，且没有将固定旧 sha 当当前线上断言——`prepare.mjs` 第 101 行已说明实时资产读 API digest）。线上正文与线上资产事实一致。
+  5. 清理任何临时远端测试残留（`D:\Code\kimi-code-win7\llm-work2\bash-proof.txt` 等小事可留测试目录内，官方目录绝不碰）；如需把「线上包已复核」补记进 `win7-verdict.md`/`CHANGELOG.md`，推送**纯文档 commit 不要带 `[build-app]`/`upstream: pin`**（避免再触发一轮发布覆盖刚复核的包；CI `series` 跑绿即可）。
+  6. 所有完成判据核对后调用 `UpdateGoal(status="complete")` 并给用户总结汇报。
+
+### 交接补记（2026-12-23 09:1x — 抓到 CI 工具链 CRT 前转崩溃已修复并加二进制硬门禁）
+
+- **上一轮线上发布 `35f136c` CI 全绿（run `51210494589` series+app 都 success），但下载线上包真机复核抓出严重 bug**：
+  线上主安装包默认装、LLM+Bash 实测都 PASS（因它检测到已装同版 Git 跳过了捆绑 Git，没换成 CI 的 Git）；而线上**独立 Git 安装包**装到非标准目录后 `git.exe` 以 `0xC0000005`（status 3221225477）崩溃！
+- **根因**：CI runner 的 `x86_64-w64-mingw32-gcc` 是 MSYS2 **UCRT64** 目标，工作机 w64devkit 是 **msvcrt** 目标；`tools/git/adapt.mjs` 编译 19 个前转 DLL 原参数只有 `['-shared','-static',...]`（**没加 `-nostdlib -Wl,--entry=0`**），链进了各自编译器的 CRT 启动代码——本地前转导入 `msvcrt.dll`（Win7 能跑），CI 前转导入 `api-ms-win-crt-heap/private/runtime/stdio/string` 并在加载时跑 CRT 初始化导致 `0xC0000005`。
+- **修复（已完成并验证）**：
+  - `adapt.mjs` 前转编译改 `['-shared','-static','-nostdlib','-Wl,--entry=0','-Wl,--no-insert-timestamp','-Wl,--image-base,0x180000000',...]`，kit 也加固定 ImageBase 与 no-insert-timestamp；
+  - 新增 `finalizeForwarderDll`：零导入前转把 `DataDirectory[1]`（Import Directory RVA/Size）清零（否则 `ld` 留全 0 描述符触发 `graph.mjs` 的 `imports-unreadable` 保险丝，踩过一次已解决）；
+  - 新增导出的纯策略函数 `checkBinaryPolicy(info, kind, label)` 在每次编译 kit/前转后强制执行：前转零导入、入口 0、`importDirRva=0`、全前转导出；kit 禁止导入任何 `api-ms-*`/`ext-ms-*`/CRT（防 kit↔前转环）；
+  - 硬编码 `neededKitDirs` 子目录列表里的 `','` 改回 `'.'`（之前误生成 `treeDir/,` 目录）；
+  - 单测 `npm test` **45/45**、`make check` **7/7**；本地 `git package` 全过；并在 Win7 **自定义隔离目录**实装实测通过（结果在 `.cache/pe/git-fixed-iso-result.json`：install status 0、commaDirExists false、`cmd/git.exe`/`ucrt64/bin/git.exe`/`bin/bash.exe` 全部 exit 0 输出 `2.56.1.windows.2`、卸载目录干净）。
+- **现在推送**：马上把上述修复 commit 推送（带 `[build-app]`），触发新一轮 CI `series`+`app` 发布线上主包与独立 Git 包。
+- **CI 绿后跑线上复核（脚本已升级备好并语法检查通过）**：直接运行 `node .cache/pe/verify-online-assets.mjs`：
+  - 自动读 API `digest`/`size` 并 `gh release download` 下载线上主包与线上独立 Git 包核对 sha256；
+  - 上传 Win7 跑新版 `verify-online-asset.ps1`——**先卸掉本机 Git 和社区主程序**（防止“版本相等跳过”掩盖 CI 的 Git！PS 7.2.24 保留同版跳过），再跑线上主包默认 `/S` 安装 + `postinstall-verify.mjs` 全断言，用 `online-git-iso-check.mjs`（Node `spawnSync`）测线上独立 Git 包装到自定义 `/D=` 目录并卸载，再跑线上社区包的 LLM+Bash `llm-probe-sideeffect.mjs` 实测与官方/系统完整性核对；
+  - 输出并下载到 `reports/manual/win7-online-*-2026-12-23.json`、`win7-online-git-isolated-result-2026-12-23.json`、`online-release-metadata-2026-12-23.json`（含 release body）；
+  - 还需核对 release `body` 与线上资产事实一致（无旧 4-declared、无固定旧 sha 冒充当前资产、列出新主包与 Git 包、真机结论段为已验证事实）。
+  - 线上复核全过后，把线上证据与「线上包已复核」结论补进 `win7-verdict.md`/`CHANGELOG.md`（`git add` 对应证据文件）提交推送——**这个补记 commit 不要带 `[build-app]`/`upstream: pin`**（CI `series` 绿即可，不重新覆盖刚验证过的线上资产）；确认 GitHub CI `series` 绿、`git status` 干净后 `UpdateGoal(status="complete")` 并汇报用户。
+
+### 交接完结状态（2026-12-23 09:35 — 线上资产已复核全过，本提交为最终证据归档）
+
+- CI run `51216061790`（源码 `3872411`，含 `-nostdlib` 纯前转修复与 `checkBinaryPolicy` 硬门禁）`series` 与 `app` 均 **`success`**。
+- 线上 `v0.1.0` 当前资产（下载核对 GitHub API `digest` 完全一致）：
+  - 主包 `kimi-code-win7-0.1.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`（334,834,128 字节，sha256 `b46b88c9a655eb31a237266e7d7ca0a4379f4339908111c14285569d6a4bc6da`）；
+  - 独立 Git 包 `Git-2.56.1.2-Win7-x64.exe`（78,314,469 字节，sha256 `11e7ca15a6d5c085216db99b9208a84a71c1e010f23bf7a8f6deef9054240a2b`）。
+- Win7 `6.1.7601` 对**线上包本身**实测全过（证据在 `reports/manual/win7-online-*-2026-12-23.json`、`win7-online-git-isolated-result-2026-12-23.json`、`win7-online-release-verification-2026-12-23.md`）：先卸 Git 强制走线上主包内嵌 CI Git 安装默认 `/S` exit 0 且 11/11 断言 PASS；独立 Git 自定义目录安装/运行/卸载 PASS；线上包 `ui-ready at=+1468ms`、Bash 选 `C:\Program Files\Git\bin\bash.exe`、LLM 两轮对话 + Bash 写 `bash-proof.txt` 全 PASS（第二轮回复精确 `KIMI_WIN7_BASH_FILE_OK`）；官方日志 732,806 字节与 `System32` UCRT 哈希不变。Release 正文 10 项一致性检查全 true。
+- 测试机 Win7 上当前留有：社区版（由线上主安装包装好且正在运行）、PowerShell 7.2.24、Win7 适配 Git 2.56.1.windows.2（均正常工作）；用户自己的 `~/.kimi-code-community/config.toml` 指向局域网测试模型 `192.168.0.112:8080/v1`（`qwen-local` 默认模型，可随时在设置里改回自己的 BYOK 或账号登录）。

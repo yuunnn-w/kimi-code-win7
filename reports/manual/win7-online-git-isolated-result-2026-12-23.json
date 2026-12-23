@@ -1,0 +1,27 @@
+{
+  "install": {
+    "status": 0,
+    "stderr": ""
+  },
+  "commaDirExists": false,
+  "gitCmd": {
+    "status": 0,
+    "stdout": "git version 2.56.1.windows.2\n",
+    "stderr": ""
+  },
+  "gitUcrt": {
+    "status": 0,
+    "stdout": "git version 2.56.1.windows.2\n",
+    "stderr": ""
+  },
+  "gitBash": {
+    "status": 0,
+    "stdout": "git version 2.56.1.windows.2\nONLINE_ISO_BASH_OK\n",
+    "stderr": ""
+  },
+  "uninstall": {
+    "gitExeStillExists": false,
+    "dirStillExists": false
+  },
+  "ok": true
+}

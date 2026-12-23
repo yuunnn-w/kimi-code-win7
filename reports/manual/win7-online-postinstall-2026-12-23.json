@@ -1,0 +1,48 @@
+{
+  "mode": "default-install",
+  "at": "2026-12-23T01:32:26.556Z",
+  "osRelease": "6.1.7601",
+  "systemHasUcrt": true,
+  "systemUcrtSha": "ce2621719f1358508c2c33bcc1380d78a737ca20cd18c0ac89f38e1be788d9a2",
+  "psUcrtBaseSha": "c04daeba7e7c4b711d33993ab4c51a2e087f98f4211aea0dcb3a216656ba0ab7",
+  "bundledUcrtBaseSha": "4918f2e631ef1ae34c7863fa4f3bd7663b2fdf0fa160c0de507ed343484ac806",
+  "matchingBundledInPsDirCount": 0,
+  "matchingBundledInPsDir": [],
+  "psVersionOut": {
+    "status": 0,
+    "stdout": "7.2.24",
+    "stderr": ""
+  },
+  "sysPsVersionOut": {
+    "status": 0,
+    "stdout": "2.0",
+    "stderr": ""
+  },
+  "gitVersionOut": {
+    "status": 0,
+    "stdout": "git version 2.56.1.windows.2",
+    "stderr": ""
+  },
+  "gitBashOut": {
+    "status": 0,
+    "stdout": "git version 2.56.1.windows.2\nGIT_BASH_ROUNDTRIP_OK",
+    "stderr": ""
+  },
+  "pathHasGitCmd": true,
+  "regInnoGitStatus": 1,
+  "regOurGitOut": "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Git_for_Windows_Win7\r\n    DisplayVersion    REG_SZ    2.56.1.2",
+  "checks": {
+    "appInstalled": true,
+    "psInstalled": true,
+    "psVersionIs724": true,
+    "gitInstalled": true,
+    "gitVersionOk": true,
+    "gitBashWorks": true,
+    "systemPathHasGitCmd": true,
+    "innoUninstallKeyCleaned": true,
+    "ourGitUninstallKeyPresent": true,
+    "systemPsStill2": true,
+    "ucrtPolicyHonored": true
+  },
+  "result": "PASS"
+}

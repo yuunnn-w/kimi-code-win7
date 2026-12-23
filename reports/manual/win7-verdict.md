@@ -33,6 +33,8 @@
 - **卸载边界、系统完整性与官方共存（真机实测）**：卸载社区版后社区主程序 `KimiCodeCommunity.exe` 移除（约秒级），PowerShell 仍为 **`7.2.24`**（`PS_KEPT`）、Git 仍为 **`git version 2.56.1.windows.2`**（`GIT_KEPT`）——卸载不连带卸载两个捆绑组件；`System32\ucrtbase.dll` sha256 全程不变；官方主日志 `%USERPROFILE%\.kimi-code\logs\kimi-code-desktop.log` 测试前后字节数始终为 **`732,806`**（0 追加、0 改动）。
 - **本机打包与静态门禁（与真机测试同源代码构建）**：`build package` 全门禁 exit=0（`package-check` 670/670×2、`check-bundle` **12/12** 别名全触发、`win7 imports` 0 unhandled、`win7 depends` 254 二进制 0 failing、两条 `win7 graph` 0 unresolved、`runcheck` 5/5、`install-check` 通过且构建机零污染）；`make check` 7/7、`npm test` 43/43、`kit-smoke` 双模式 PASS。证据 JSON 位于 `reports/manual/win7-default-install-final-2026-12-23.json`、`win7-final-suite-summary-2026-12-23.json`、`win7-llm-sideeffect-verification-2026-12-23.json`、`local-bundle-build-verification-2026-12-23.json`。
 
+- **线上 CI 构建资产下载复核（2026-12-23，CI run `51216061790`）**：上面第一至第六节在本地构建包上实测之后，又完成两轮 CI 发布与下载复核。最新线上资产（主包 334834128 字节 sha256 `b46b88c9a655eb31a237266e7d7ca0a4379f4339908111c14285569d6a4bc6da`、独立 Git 包 78314469 字节 sha256 `11e7ca15a6d5c085216db99b9208a84a71c1e010f23bf7a8f6deef9054240a2b`）下载核对 `digest` 一致后，在 Win7 上「先卸载 Git 强制走线上主包内嵌 CI 版 Git 安装」默认安装全过、线上独立 Git 包装到自定义目录运行/卸载全过、线上包跑 `192.168.0.112` 模型两轮对话与 Bash 写文件全过（模型回复精确为标记串），官方日志与 `System32` UCRT 哈希不变。期间首次 CI 包曾因 runner UCRT64 编译器把 CRT 启动链进前转 DLL 而在非标准目录崩溃（`0xC0000005`），已通过纯 `-nostdlib` 前转与 `checkBinaryPolicy` 二进制门禁修复并被本次线上实测证明根除。详见 `reports/manual/win7-online-release-verification-2026-12-23.md`。
+
 ### 二、保留的通用能力（有意保留，非未完成）
 
 - **账号 OAuth 登录**：`edition.json` `account.oauth = true`，未替换账号登录模块与 OAuth 流程，用户既可用自己的 BYOK `config.toml` provider，也可选择 Kimi 账号登录；商业套餐/配额/升级推销（`plan-usage-quota`、`upgrade-prompts`）已关闭。

@@ -1,0 +1,39 @@
+{
+  "probe": "win7-llm-bash-tool-sideeffect-verified",
+  "at": "2026-12-23T01:32:53.017Z",
+  "osRelease": "6.1.7601",
+  "origin": "http://127.0.0.1:50070",
+  "sessionId": "session_6af4de65-60e2-4a2c-9393-b35351770d11",
+  "workDir": "D:\\Code\\kimi-code-win7\\llm-work2",
+  "proofFile": "D:\\Code\\kimi-code-win7\\llm-work2\\bash-proof.txt",
+  "proofAbsentBefore": true,
+  "turn1": {
+    "finished": true,
+    "outcome": "completed",
+    "waits": [
+      {
+        "timed_out": false,
+        "activity": "idle",
+        "outcome": "completed",
+        "pending": 0
+      }
+    ]
+  },
+  "toolCallFound": true,
+  "toolCallCommand": "echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt",
+  "toolCallOutcome": "completed",
+  "toolOutputRaw": "KIMI_WIN7_BASH_FILE_OK\n",
+  "toolOutputExact": true,
+  "fileExists": true,
+  "fileContent": "KIMI_WIN7_BASH_FILE_OK\n",
+  "fileOnDiskExact": true,
+  "assistant1Text": "The Bash tool ran the command exactly as given, and its output was:\n\n```\nKIMI_WIN7_BASH_FILE_OK\n```\n\nThat string is also what `cat bash-proof.txt` printed back, confirming the file `bash-proof.txt` was written in `D:\\Code\\kimi-code-win7\\llm-work2`.",
+  "turn2": {
+    "submitted": true,
+    "finished": true,
+    "outcome": "completed",
+    "assistant2Text": "KIMI_WIN7_BASH_FILE_OK",
+    "assistant2HasMarker": true
+  },
+  "result": "PASS"
+}

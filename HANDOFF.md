@@ -2049,3 +2049,19 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - 用户要求 Release 附件干净：Git 仍内嵌在主安装包默认勾选安装，但不再把 `dist/git/Git-*-Win7-x64.exe` 单独传为 Release 资产。
 - 已改：`upstream-sync.yml`/`ci.yml`/`git-upstream-sync.yml` 删除 `git_assets` + `gh release upload` 步骤；`tools/release/upload.mjs` 新增 `findStandaloneGitAssets` 并在 `run` 里（`same` 提前返回之前）自动删除目标 Release 上的 `Git-*-Win7-x64.exe` 旧附件；`tools/release/prepare.mjs` 新增 `isMainInstallerName`，`gather` 只搜 `dist/` 与 `work/apps/desktop/dist-app` 的当前 pin 主安装包，文案改为「已内嵌进主安装包，默认勾选安装」；同步 README/README.zh-CN/ADR-0011/0013/0014/runbook/architecture/模块 README/CHANGELOG 与 `tests/tools.test.mjs`。
 - 线上两份 Release（`win7-1.8.0` 与 `win7-1.8.0-canary.20261223053650-fba9543`）的独立 Git 附件已手动删除、正文旧「附带独立 Git 安装包」与 `dist/git/` 产物行已清理；主安装包 size/digest 未变。
+
+## 2026-12-23 本机磁盘清理状态（后续会话必读，勿假设本地产物还在）
+
+- 已释放约 **8.94 GB**。当前本机只保留 `make check` 离线通过所需的最小输入：
+  - `work/`（纯源码工作树，74 MB，无 `node_modules`、无构建输出，`work/.git` 指向 `.cache/upstream.git/worktrees/work`）
+  - `.cache/` 下**仅剩 `upstream.git`**（34.7 MB 裸仓库）
+  - `vendor/yy-thunks/`（27.9 MB，`win7-symbols` 读取 `Config/x64` 导出表）以及 tracked 的 `vendor/manifest.json`、`vendor/README.md`、`vendor/lockfile/`
+- **已删除、重新构建前需重新生成**：
+  - `dist/`、`compat/out/`、`vendor/downloads/`（504 MB 安装包/msu/msi 下载缓存）、`vendor/ucrt-x64/`
+  - `.cache/` 下除 `upstream.git` 以外的一切（旧 PE 救援目录 `pe/`、`pebuild/`、`git-adapt`、`git-win7`、electron 压缩包与解压目录、线上包下载副本、临时 patch 脚本等）
+  - 工作区根目录外的 `.cache/`（`el45full`）与 `.ci-build-dist.log`
+  - 本机用户目录下社区测试实例留下的 `C:\Users\gzy\.kimi-code-community` 与 `%APPDATA%\KimiCodeCommunity`（官方 `~/.kimi-code` 从未触碰）
+  - `%TEMP%` 中 `kimi-zip-src-*`、`kimi-shim-*`、`shimdelay-*`、`electron-download-*` 等共 211 项（非本项目的 `dsh*`、`kitb.log`、`testkit-process*`、`tvconfirm-*`、`kimi-install.log` 等一律未动）
+  - `reports/` 下所有 ignored 的生成 JSON 和 3 个临时 `.log`（`make check` 会临时重新生成 3 个 JSON，属正常行为）
+- **单测临时目录泄漏已修**：`tests/tools.test.mjs` 新增 `tempDir(prefix)` + 顶层 `after` 钩子统一清理全部 6 处 `mkdtempSync`（以前 `kimi-zip-src-` 和 `shimdelay-` 不清理，每次 `npm test` 漏上百个目录到 `%TEMP%`）。修后实测 `npm test` 55 pass / 0 fail / 2 skip（跳过的是依赖 `compat/out` 的两条 fixture 测试，因 `compat/out` 已按构建产物清除而按设计 `t.skip`）且 `%TEMP%` 零新增残留；`make check` 离线 7/7 通过。
+- 若要恢复本地完整打包：需走 `vendor fetch` / `vendor ucrt` → `kit build` → `git adapt` + `git package` → `build dist`（vendor 下载需代理）。

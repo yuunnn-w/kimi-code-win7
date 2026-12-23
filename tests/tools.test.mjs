@@ -4,7 +4,7 @@
 // a network or an upstream checkout.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +18,16 @@ import { PeFile } from '../tools/lib/pe.mjs';
 import { verifyImplementations } from '../tools/kit/build.mjs';
 import { loadWin7Table } from '../tools/lib/win7table.mjs';
 import { forwarderPlan } from '../tools/win7/imports.mjs';
+
+const testTempDirs = new Set();
+function tempDir(prefix) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  testTempDirs.add(dir);
+  return dir;
+}
+after(() => {
+  for (const dir of testTempDirs) rmSync(dir, { recursive: true, force: true });
+});
 import { shimImage } from '../tools/win7/shimimports.mjs';
 
 function patchText({ subject = '00-edition/0001: example change', body = 'Why this exists and what it must not grow into.' } = {}) {
@@ -163,7 +173,7 @@ test('a re-attributed descriptor keeps every import slot where the image put it'
     t.skip('run `make kit` first');
     return;
   }
-  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'kimi-shim-'));
+  const dir = tempDir('kimi-shim-');
   const file = nodePath.join(dir, 'kit-smoke.exe');
   fs.copyFileSync(fixture, file);
   // The image's code calls through fixed addresses in the ImportAddressTable; a rewrite that moves an
@@ -341,7 +351,7 @@ test('a build recipe can reuse another one, and nothing runs in work/ before the
 test('the zip reader extracts what a vendor artifact pins, and refuses to step outside the target', () => {
   // Built here rather than downloaded: the point is the parser (local header vs central directory,
   // stored and deflate, unsafe paths), and a fixture costs nothing to keep correct.
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'kimi-zip-'));
+  const dir = tempDir('kimi-zip-');
   try {
     const stored = Buffer.from('objs/x64/YY_Thunks_for_Win7.obj\0', 'utf8');
     const text = 'export table\n'.repeat(40); // deflate: the real archives are mostly tables
@@ -414,7 +424,7 @@ function zipFixture(entries) {
   eocd.writeUInt32LE(directory.length, 12);
   eocd.writeUInt32LE(body.length, 16);
   const zip = Buffer.concat([body, directory, eocd]);
-  const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'kimi-zip-src-')), 'a.zip');
+  const file = path.join(tempDir('kimi-zip-src-'), 'a.zip');
   writeFileSync(file, zip);
   return file;
 }
@@ -423,7 +433,7 @@ function zipFixture(entries) {
 test('the asar reader finds the index and the block area the way electron-builder writes them', () => {
   // This parser is what `package check` trusts when it says the shipped installer contains the UI.
   // The header layout is copied from a real archive: [4][outer][inner][jsonLen][json, padded][blocks].
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'kimi-asar-'));
+  const dir = tempDir('kimi-asar-');
   try {
     const files = [
       { name: 'package.json', text: '{"name":"kimi-code-app","main":"out/main.cjs"}' },
@@ -490,7 +500,7 @@ test('the package manifest reports exactly the files that differ between two tre
   // The claim this defends: "two builds of the same recipe produced the same package". Comparing
   // directory copies is not a proof (a Windows cp -r silently drops hard links); comparing a
   // fingerprint of every file is.
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'kimi-manifest-'));
+  const dir = tempDir('kimi-manifest-');
   try {
     const a = path.join(dir, 'treeA');
     const b = path.join(dir, 'treeB');
@@ -733,7 +743,7 @@ test('PeFile.delayImports reads ImgDelayDescr pINT names and ordinals (not phmod
 
 test('shimImage re-attributes only unresolvable delay descriptors and verifies slots', async () => {
   const { buf } = delayFixture();
-  const tmp = path.join(mkdtempSync(path.join(os.tmpdir(), 'shimdelay-')), 't.exe');
+  const tmp = path.join(tempDir('shimdelay-'), 't.exe');
   writeFileSync(tmp, buf);
   const win7 = new Map([
     ['user32.dll', new Set(['GetMessageW'])],

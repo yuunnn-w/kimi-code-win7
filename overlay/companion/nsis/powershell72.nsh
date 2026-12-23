@@ -5,6 +5,12 @@
 !ifndef KIMI_WIN7_PS72_NSH
 !define KIMI_WIN7_PS72_NSH
 
+; Derived from makensis command-line -DAPP_GUID / -DUNINSTALL_APP_KEY (always defined before parsing).
+; Plain Functions in this file must use these instead of ${INSTALL_REGISTRY_KEY}, because multiUser.nsh
+; (which defines INSTALL_REGISTRY_KEY) is included AFTER installer.nsh, i.e. after Function bodies parse.
+!define KIMI_APP_REG_KEY "Software\${APP_GUID}"
+!define KIMI_UNINSTALL_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}"
+
 !include LogicLib.nsh
 !include FileFunc.nsh
 !include nsDialogs.nsh
@@ -175,6 +181,8 @@ FunctionEnd
   SetRegView 64
   StrCpy $KimiPs72Selected "1"
   StrCpy $KimiGitSelected "1"
+  StrCpy $KimiPs72ForceReinstall "0"
+  StrCpy $KimiGitForceReinstall "0"
   ; On upgrades/reinstalls, default to what this machine last chose; first installs default to on.
   ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected"
   ${If} $0 == "0"
@@ -193,6 +201,25 @@ FunctionEnd
   ${IfNot} ${Errors}
     StrCpy $KimiGitSelected "1"
   ${EndIf}
+  ; Optional force-reinstall/repair switches also select the component (equal versions otherwise skip).
+  ${GetOptions} $R0 "/KIMI_REINSTALL_BUNDLES" $R1
+  ${IfNot} ${Errors}
+    StrCpy $KimiPs72Selected "1"
+    StrCpy $KimiGitSelected "1"
+    StrCpy $KimiPs72ForceReinstall "1"
+    StrCpy $KimiGitForceReinstall "1"
+  ${EndIf}
+  ${GetOptions} $R0 "/KIMI_REINSTALL_PS72" $R1
+  ${IfNot} ${Errors}
+    StrCpy $KimiPs72Selected "1"
+    StrCpy $KimiPs72ForceReinstall "1"
+  ${EndIf}
+  ${GetOptions} $R0 "/KIMI_REINSTALL_GIT" $R1
+  ${IfNot} ${Errors}
+    StrCpy $KimiGitSelected "1"
+    StrCpy $KimiGitForceReinstall "1"
+  ${EndIf}
+  ; Explicit /KIMI_NO_* always win last.
   ${GetOptions} $R0 "/KIMI_NO_PS72" $R1
   ${IfNot} ${Errors}
     StrCpy $KimiPs72Selected "0"
@@ -224,7 +251,7 @@ Function kimiPs72PageCreate
   StrCmp $KimiGitSelected "1" 0 +2
     SendMessage $KimiGitCheckbox ${BM_SETCHECK} ${BST_CHECKED} 0
 
-  ${NSD_CreateLabel} 10u 70u 98% 58u "Offline bundled installers. If a component is already installed and its version is lower than the bundled one, it is upgraded; equal or newer versions are kept. Uninstalling this app never uninstalls PowerShell or Git."
+  ${NSD_CreateLabel} 10u 70u 98% 58u "Offline bundled installers. Lower versions are upgraded; equal versions are skipped by default; newer versions are kept (no downgrade). Optional /KIMI_REINSTALL_PS72, /KIMI_REINSTALL_GIT or /KIMI_REINSTALL_BUNDLES forces same-version reinstall/repair. Uninstalling this app never uninstalls PowerShell or Git."
   Pop $1
 
   nsDialogs::Show
@@ -250,6 +277,13 @@ Function kimiPs72PageLeave
 FunctionEnd
 
 Var kimiUcrtTargetDir
+Var KimiPs72ForceReinstall
+Var KimiGitForceReinstall
+Var kimiPsMsiExtra
+Var kimiUcrtArg
+Var kimiMsiArgs
+Var kimiPsAction
+Var kimiGitArgTail
 
 ; Extract UCRT DLLs directly next to pwsh.exe ($kimiUcrtTargetDir) only when system UCRT is absent.
 ; Never touches System32 / SysWOW64. On 64-bit Windows Sysnative bypasses WOW64 redirection.
@@ -266,46 +300,83 @@ Function KimiDeployUcrtLocal
   kimi_ucrt_done:
 FunctionEnd
 
-; PowerShell install/upgrade with version check (lower installed version -> upgrade; higher/equal -> keep).
+; PowerShell install / upgrade / equal-skip logic (MSI handles in-place upgrade and repair).
+; Default: missing -> install, lower -> upgrade MSI, equal -> skip, higher -> keep (no downgrade).
+; /KIMI_REINSTALL_PS72 (or /KIMI_REINSTALL_BUNDLES) forces same-version MSI reinstall/repair.
 Function KimiInstallPs72
   StrCpy $R5 "$PROGRAMFILES64\PowerShell\7"
+  StrCpy $kimiPsAction "installed"
+  StrCpy $kimiPsMsiExtra ""
   ${If} ${FileExists} "$R5\pwsh.exe"
     nsExec::ExecToStack '"$R5\pwsh.exe" -NoLogo -NoProfile -Command "$$PSVersionTable.PSVersion.ToString()"'
     Pop $R0
     Pop $kimiCleanIn
+    ${If} $R0 != 0
+      StrCpy $kimiPsAction "reinstalled"
+      StrCpy $kimiPsMsiExtra " REINSTALL=ALL REINSTALLMODE=vamus"
+      Goto kimi_ps72_do_install
+    ${EndIf}
     Call KimiCleanVersionStr
     StrCpy $kimiVcA $kimiCleanOut
+    ${If} $kimiVcA == ""
+      StrCpy $kimiPsAction "reinstalled"
+      StrCpy $kimiPsMsiExtra " REINSTALL=ALL REINSTALLMODE=vamus"
+      Goto kimi_ps72_do_install
+    ${EndIf}
     StrCpy $kimiVcB "$%KIMI_PS72_VERSION%"
     Call KimiCompareVersions
     ${If} $kimiVcOut == "-1"
+      StrCpy $kimiPsAction "upgraded"
       DetailPrint "Installed PowerShell ($kimiVcA) is older than $%KIMI_PS72_VERSION%: upgrading..."
       Goto kimi_ps72_do_install
+    ${ElseIf} $kimiVcOut == "0"
+      ${If} $KimiPs72ForceReinstall == "1"
+        StrCpy $kimiPsAction "reinstalled"
+        StrCpy $kimiPsMsiExtra " REINSTALL=ALL REINSTALLMODE=vamus"
+        DetailPrint "Installed PowerShell ($kimiVcA) equals bundled $%KIMI_PS72_VERSION% and reinstall requested: reinstalling/repairing..."
+        Goto kimi_ps72_do_install
+      ${Else}
+        StrCpy $kimiPsAction "skipped-same"
+        DetailPrint "Installed PowerShell version $kimiVcA equals bundled $%KIMI_PS72_VERSION%: keeping existing version (equal skip)."
+      ${EndIf}
     ${Else}
-      DetailPrint "Installed PowerShell version $kimiVcA >= $%KIMI_PS72_VERSION%: keeping existing version."
-      Goto kimi_ps72_done
+      StrCpy $kimiPsAction "kept-newer"
+      DetailPrint "Installed PowerShell version $kimiVcA is newer than $%KIMI_PS72_VERSION%: keeping existing version (no downgrade)."
     ${EndIf}
   ${EndIf}
+
+  ${If} $kimiPsAction == "skipped-same"
+  ${OrIf} $kimiPsAction == "kept-newer"
+    WriteRegStr SHELL_CONTEXT "${KIMI_APP_REG_KEY}" "KimiLastPs72Action" "$kimiPsAction"
+    Goto kimi_ps72_done
+  ${EndIf}
+
   kimi_ps72_do_install:
-  DetailPrint "Installing bundled PowerShell $%KIMI_PS72_VERSION% LTS (offline)..."
+  DetailPrint "Installing bundled PowerShell $%KIMI_PS72_VERSION% LTS (offline, mode $kimiPsAction)..."
   ${GetFileName} "$%KIMI_PS72_MSI%" $R4
   SetOutPath "$PLUGINSDIR\kimi-ps72"
   File "$%KIMI_PS72_MSI%"
   StrCpy $R1 "$WINDIR\Sysnative\msiexec.exe"
   IfFileExists $R1 +2 0
   StrCpy $R1 "$WINDIR\System32\msiexec.exe"
-  ; Pass PWRSHPLUGIN_VERSION override for LaunchCondition; add UNIVERSAL_C_RUNTIME_INSTALLED=1 only when UCRT is missing.
-  IfFileExists "$WINDIR\Sysnative\ucrtbase.dll" kimi_ps72_have_ucrt
-  ExecWait '"$R1" /i "$PLUGINSDIR\kimi-ps72\$R4" /qn /norestart USE_MU=0 ENABLE_MU=0 PWRSHPLUGIN_VERSION=4.0.0.0 UNIVERSAL_C_RUNTIME_INSTALLED=1' $R0
-  Goto kimi_ps72_msi_after
-  kimi_ps72_have_ucrt:
-  ExecWait '"$R1" /i "$PLUGINSDIR\kimi-ps72\$R4" /qn /norestart USE_MU=0 ENABLE_MU=0 PWRSHPLUGIN_VERSION=4.0.0.0' $R0
-  kimi_ps72_msi_after:
+  ; Pass PWRSHPLUGIN_VERSION override for LaunchCondition; add UNIVERSAL_C_RUNTIME_INSTALLED=1 only when UCRT missing.
+  StrCpy $kimiUcrtArg " UNIVERSAL_C_RUNTIME_INSTALLED=1"
+  ${If} ${FileExists} "$WINDIR\Sysnative\ucrtbase.dll"
+    StrCpy $kimiUcrtArg ""
+  ${EndIf}
+  ${If} ${FileExists} "$WINDIR\System32\ucrtbase.dll"
+    StrCpy $kimiUcrtArg ""
+  ${EndIf}
+  StrCpy $kimiMsiArgs `/i "$PLUGINSDIR\kimi-ps72\$R4" /qn /norestart USE_MU=0 ENABLE_MU=0 PWRSHPLUGIN_VERSION=4.0.0.0$kimiPsMsiExtra$kimiUcrtArg`
+  ExecWait '"$R1" $kimiMsiArgs' $R0
+  WriteRegStr SHELL_CONTEXT "${KIMI_APP_REG_KEY}" "KimiLastPs72MsiExit" "$R0"
+  WriteRegStr SHELL_CONTEXT "${KIMI_APP_REG_KEY}" "KimiLastPs72Action" "$kimiPsAction"
   ${If} $R0 == 0
-    DetailPrint "PowerShell $%KIMI_PS72_VERSION% LTS installed/upgraded."
+    DetailPrint "PowerShell $%KIMI_PS72_VERSION% LTS mode $kimiPsAction succeeded."
   ${ElseIf} $R0 == 3010
-    DetailPrint "PowerShell $%KIMI_PS72_VERSION% LTS installed/upgraded (MSI requested restart, not restarted automatically)."
+    DetailPrint "PowerShell $%KIMI_PS72_VERSION% LTS mode $kimiPsAction succeeded (MSI requested restart, not restarted automatically)."
   ${Else}
-    DetailPrint "PowerShell MSI returned $R0 - continuing application install."
+    DetailPrint "PowerShell MSI ($kimiPsAction) returned $R0 - continuing application install."
   ${EndIf}
   ${If} $R0 == 0
   ${OrIf} $R0 == 3010
@@ -317,51 +388,28 @@ Function KimiInstallPs72
   kimi_ps72_done:
 FunctionEnd
 
-; Git for Windows install/upgrade with version check against bundled KIMI_GIT_VERSION.
-; Respects existing Git install directory from HKLM\Software\GitForWindowsWin7 InstallLocation
-; (falling back to C:\Program Files\Git), passes it via /D= so custom-directory installs upgrade
-; in place instead of creating a second Git tree. The bundled Git installer stops processes
-; running from that directory and cleans stale files before extracting the new version.
+; Git for Windows is delegated to the bundled Git installer's OWN logic (single source of truth):
+; the Git installer itself compares installed vs embedded version and decides install, upgrade,
+; equal-version skip (default), keep-newer (no downgrade), or reinstall (when /KIMI_REINSTALL).
 Function KimiInstallGit
   ${If} $KimiGitSelected != "0"
-    SetRegView 64
-    StrCpy $R5 "$PROGRAMFILES64\Git"
-    ReadRegStr $R6 HKLM "Software\GitForWindowsWin7" "InstallLocation"
-    ${If} $R6 != ""
-      ${If} ${FileExists} "$R6\cmd\git.exe"
-        StrCpy $R5 $R6
-      ${EndIf}
-    ${EndIf}
-    ${If} ${FileExists} "$R5\cmd\git.exe"
-      nsExec::ExecToStack '"$R5\cmd\git.exe" --version'
-      Pop $R0
-      Pop $kimiCleanIn
-      Call KimiCleanVersionStr
-      StrCpy $kimiVcA $kimiCleanOut
-      StrCpy $kimiVcB "$%KIMI_GIT_VERSION%"
-      Call KimiCompareVersions
-      ${If} $kimiVcOut == "-1"
-        DetailPrint "Installed Git ($kimiVcA at $R5) is older than bundled $%KIMI_GIT_VERSION%: upgrading..."
-        Goto kimi_git_do_install
-      ${Else}
-        DetailPrint "Installed Git version $kimiVcA >= $%KIMI_GIT_VERSION%: keeping existing Git."
-        Goto kimi_git_done
-      ${EndIf}
-    ${EndIf}
-    kimi_git_do_install:
-    DetailPrint "Installing bundled Git for Windows $%KIMI_GIT_VERSION% (Win7 build) into $R5..."
+    DetailPrint "Running bundled Git for Windows installer $%KIMI_GIT_VERSION% (delegated to Git installer's own version logic)..."
     ${GetFileName} "$%KIMI_GIT_WIN7_INSTALLER%" $R4
     SetOutPath "$PLUGINSDIR\kimi-git"
     File "$%KIMI_GIT_WIN7_INSTALLER%"
-    ExecWait '"$PLUGINSDIR\kimi-git\$R4" /S /D=$R5' $R0
+    StrCpy $kimiGitArgTail ""
+    ${If} $KimiGitForceReinstall == "1"
+      StrCpy $kimiGitArgTail " /KIMI_REINSTALL"
+    ${EndIf}
+    ExecWait '"$PLUGINSDIR\kimi-git\$R4" /S$kimiGitArgTail' $R0
+    WriteRegStr SHELL_CONTEXT "${KIMI_APP_REG_KEY}" "KimiLastGitInstallerExit" "$R0"
     ${If} $R0 == 0
-      DetailPrint "Bundled Git for Windows $%KIMI_GIT_VERSION% installed/updated at $R5."
+      DetailPrint "Bundled Git installer finished (Git installer handled its own install/upgrade/skip logic)."
     ${Else}
       DetailPrint "Bundled Git installer returned $R0 - continuing application install."
     ${EndIf}
     Delete "$PLUGINSDIR\kimi-git\$R4"
     SetOutPath "$INSTDIR"
-    kimi_git_done:
   ${Else}
     DetailPrint "Bundled Git for Windows installation skipped."
   ${EndIf}
@@ -381,6 +429,7 @@ FunctionEnd
     Call KimiInstallPs72
   ${Else}
     DetailPrint "Bundled PowerShell 7.2 installation skipped."
+    WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiLastPs72Action" "skipped-by-user"
   ${EndIf}
   Call KimiInstallGit
 !macroend

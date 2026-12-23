@@ -1,4 +1,6 @@
 ; Standalone Windows installer for Win7-adapted Git for Windows (built by tools/git/package.mjs).
+; Also embedded into and invoked by the main Kimi installer, where Git's own logic in this script
+; is the single source of truth for version upgrade / equal-skip / keep-newer / reinstall decisions.
 ; Expects -DGIT_SRC_DIR=<adapted tree> -DOUT_FILE=<output exe> -DAPP_VERSION=<ver> -DAPP_VERSION_NUM=<a.b.c.d>
 Unicode True
 !define APP_NAME "Git for Windows (Win7 Build)"
@@ -25,6 +27,20 @@ SetCompressor /SOLID lzma
 !define MUI_ABORTWARNING
 Var KimiSkipPath
 Var KimiCleanGitDir
+Var KimiForceReinstall
+Var KimiSkipGitInstall
+Var KimiGitAction
+Var kimiVcA
+Var kimiVcB
+Var kimiVcOut
+Var kimiVcRestA
+Var kimiVcRestB
+Var kimiVcTokA
+Var kimiVcTokB
+Var kimiVcI
+Var kimiCleanIn
+Var kimiCleanOut
+Var kimiCleanLast
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -40,9 +56,75 @@ Var KimiCleanGitDir
 Section "Git for Windows" SEC_GIT
   SectionIn RO
   SetRegView 64
-  ; Stop only processes whose executable lives inside $INSTDIR (PS 2.0 compatible Get-WmiObject,
-  ; no Get-CimInstance and no cross-bitness MainModule.Path access). Never touches processes of
-  ; other Git installations elsewhere on the machine. $R9 = $INSTDIR without trailing backslash.
+  StrCpy $KimiSkipGitInstall "0"
+  StrCpy $KimiGitAction "installed"
+
+  ; Version/upgrade/skip decisions owned by THIS Git installer (no external wrapper decides them).
+  ; Target dir is $INSTDIR (NSIS native: /D= if given, else InstallDirRegKey from mirrored views, else default).
+  ; 1) Official Inno Git present -> uninstall it and replace with our Win7 build.
+  ReadRegStr $0 HKLM "${REG_INNO_UNINSTALL}" "UninstallString"
+  ${If} $0 != ""
+    StrCpy $KimiGitAction "replaced-inno"
+  ${ElseIf} ${FileExists} "$INSTDIR\cmd\git.exe"
+    ; Probe installed git in the target directory (native git.exe works under nsExec).
+    nsExec::ExecToStack '"$INSTDIR\cmd\git.exe" --version'
+    Pop $R0
+    Pop $kimiCleanIn
+    ${If} $R0 != 0
+      StrCpy $KimiGitAction "reinstalled"
+    ${Else}
+      Call KimiCleanVersionStr
+      StrCpy $kimiVcA $kimiCleanOut
+      ${If} $kimiVcA == ""
+        StrCpy $KimiGitAction "reinstalled"
+      ${Else}
+        StrCpy $kimiVcB "${APP_VERSION}"
+        Call KimiCompareVersions
+        ${If} $kimiVcOut == "-1"
+          StrCpy $KimiGitAction "upgraded"
+        ${ElseIf} $kimiVcOut == "0"
+          ${If} $KimiForceReinstall == "1"
+            StrCpy $KimiGitAction "reinstalled"
+          ${Else}
+            ; Equal version: skip ONLY if registration is complete and matches this directory.
+            ; Missing/stale uninstall registration is repaired via clean reinstall (never orphaned files).
+            StrCpy $KimiGitAction "skipped-same"
+            StrCpy $KimiSkipGitInstall "1"
+            ReadRegStr $1 HKLM "${REG_UNINSTALL}" "InstallLocation"
+            ${If} $1 != $INSTDIR
+              StrCpy $KimiGitAction "reinstalled"
+              StrCpy $KimiSkipGitInstall "0"
+            ${EndIf}
+            ReadRegStr $1 HKLM "${REG_APP}" "InstallLocation"
+            ${If} $1 != $INSTDIR
+              StrCpy $KimiGitAction "reinstalled"
+              StrCpy $KimiSkipGitInstall "0"
+            ${EndIf}
+            ${If} ${FileExists} "$INSTDIR\Uninstall.exe"
+            ${Else}
+              StrCpy $KimiGitAction "reinstalled"
+              StrCpy $KimiSkipGitInstall "0"
+            ${EndIf}
+          ${EndIf}
+        ${Else}
+          ; Higher version installed: never downgrade.
+          StrCpy $KimiGitAction "kept-newer"
+          StrCpy $KimiSkipGitInstall "1"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  WriteRegStr HKLM "${REG_APP}" "LastInstallAction" "$KimiGitAction"
+  DetailPrint "Git installer version decision: $KimiGitAction (installed=$kimiVcA bundled=${APP_VERSION} target=$INSTDIR)"
+
+  ${If} $KimiSkipGitInstall == "1"
+    DetailPrint "Existing Git left untouched (decision: $KimiGitAction)."
+    Goto kimi_sec_git_done
+  ${EndIf}
+
+  ; Stop only processes whose executable lives inside $INSTDIR (PS 2.0 compatible Get-WmiObject via
+  ; ExecWait - PowerShell 2.0 fails to start inside nsExec pipe handles). Never touches other dirs.
   DetailPrint "Stopping any running processes from $INSTDIR before replacing Git files..."
   StrCpy $R9 "$INSTDIR"
   StrCpy $R8 $R9 1 -1
@@ -61,9 +143,8 @@ Section "Git for Windows" SEC_GIT
     DetailPrint "Previous Inno Git uninstaller returned $2"
   ${EndIf}
 
-  ; Clean upgrade: remove stale files from an earlier Git installation at this directory so
-  ; files deleted by newer upstream releases never linger. Only clean directories that actually
-  ; held Git (our registry InstallLocation match, or an existing cmd\git.exe) and pass safety guards.
+  ; Clean install/upgrade/reinstall: remove stale files from an earlier Git installation at this
+  ; directory so files deleted by newer upstream releases never linger. Safety-guarded.
   StrCpy $KimiCleanGitDir "0"
   ReadRegStr $1 HKLM "${REG_APP}" "InstallLocation"
   ${If} $1 != ""
@@ -80,7 +161,7 @@ Section "Git for Windows" SEC_GIT
     ${AndIf} $INSTDIR != $PROGRAMFILES
     ${AndIf} $INSTDIR != $WINDIR
     ${AndIf} $INSTDIR != $PROFILE
-      DetailPrint "Removing previous Git directory $INSTDIR for clean upgrade..."
+      DetailPrint "Removing previous Git directory $INSTDIR for clean install..."
       SetOutPath "$TEMP"
       RMDir /r "$INSTDIR"
       SetOutPath "$INSTDIR"
@@ -93,6 +174,7 @@ Section "Git for Windows" SEC_GIT
   SetRegView 64
   WriteRegStr HKLM "${REG_APP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${REG_APP}" "Version" "${APP_VERSION}"
+  WriteRegStr HKLM "${REG_APP}" "LastInstallAction" "$KimiGitAction"
   SetRegView 32
   WriteRegStr HKLM "${REG_APP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${REG_APP}" "Version" "${APP_VERSION}"
@@ -108,11 +190,13 @@ Section "Git for Windows" SEC_GIT
   WriteRegDWORD HKLM "${REG_UNINSTALL}" "NoModify" 1
   WriteRegDWORD HKLM "${REG_UNINSTALL}" "NoRepair" 1
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  kimi_sec_git_done:
 SectionEnd
 
 Section "Add Git to system PATH" SEC_PATH
   ${If} $KimiSkipPath == 1
-    DetailPrint "Skipped system PATH update by request"
+  ${OrIf} $KimiSkipGitInstall == "1"
+    DetailPrint "Skipped system PATH update (KimiSkipPath=$KimiSkipPath, skippedInstall=$KimiSkipGitInstall)"
     Goto path_section_done
   ${EndIf}
   Call KimiGitAddToPath
@@ -125,11 +209,98 @@ SectionEnd
 Function .onInit
   SetRegView 64
   StrCpy $KimiSkipPath 0
+  StrCpy $KimiForceReinstall "0"
   ${GetParameters} $0
   ${GetOptions} $0 "/KIMI_NO_PATH" $1
   ${IfNot} ${Errors}
     StrCpy $KimiSkipPath 1
   ${EndIf}
+  ${GetOptions} $0 "/KIMI_REINSTALL" $1
+  ${IfNot} ${Errors}
+    StrCpy $KimiForceReinstall "1"
+  ${EndIf}
+FunctionEnd
+
+; Extract only digits and dots from $kimiCleanIn (e.g. "git version 2.56.1.windows.2" -> "2.56.1.2").
+Function KimiCleanVersionStr
+  StrCpy $kimiCleanOut ""
+  StrCpy $kimiCleanLast ""
+  ${Do}
+    StrCmp $kimiCleanIn "" git_clean_done
+    StrCpy $kimiVcI $kimiCleanIn 1 0
+    StrCpy $kimiCleanIn $kimiCleanIn "" 1
+    StrCmp $kimiVcI "0" git_clean_keep
+    StrCmp $kimiVcI "1" git_clean_keep
+    StrCmp $kimiVcI "2" git_clean_keep
+    StrCmp $kimiVcI "3" git_clean_keep
+    StrCmp $kimiVcI "4" git_clean_keep
+    StrCmp $kimiVcI "5" git_clean_keep
+    StrCmp $kimiVcI "6" git_clean_keep
+    StrCmp $kimiVcI "7" git_clean_keep
+    StrCmp $kimiVcI "8" git_clean_keep
+    StrCmp $kimiVcI "9" git_clean_keep
+    StrCmp $kimiVcI "." git_clean_dot
+    Goto git_clean_loop
+    git_clean_dot:
+      StrCmp $kimiCleanLast "." git_clean_loop
+      StrCmp $kimiCleanLast "" git_clean_loop
+      Goto git_clean_keep
+    git_clean_keep:
+      StrCpy $kimiCleanOut "$kimiCleanOut$kimiVcI"
+      StrCpy $kimiCleanLast $kimiVcI
+    git_clean_loop:
+  ${Loop}
+  git_clean_done:
+FunctionEnd
+
+; Compare $kimiVcA and $kimiVcB (clean dotted versions): sets $kimiVcOut to "-1", "0" or "1".
+Function KimiCompareVersions
+  StrCpy $kimiVcRestA $kimiVcA
+  StrCpy $kimiVcRestB $kimiVcB
+  StrCpy $kimiVcI 0
+  ${Do}
+    IntOp $kimiVcI $kimiVcI + 1
+    IntCmp $kimiVcI 5 git_vc_equal
+    StrCpy $kimiVcTokA ""
+    ${Do}
+      StrCmp $kimiVcRestA "" git_tok_a_done
+      StrCpy $kimiVcOut $kimiVcRestA 1 0
+      StrCpy $kimiVcRestA $kimiVcRestA "" 1
+      StrCmp $kimiVcOut "." git_tok_a_done
+      StrCpy $kimiVcTokA "$kimiVcTokA$kimiVcOut"
+    ${Loop}
+    git_tok_a_done:
+    StrCpy $kimiVcTokB ""
+    ${Do}
+      StrCmp $kimiVcRestB "" git_tok_b_done
+      StrCpy $kimiVcOut $kimiVcRestB 1 0
+      StrCpy $kimiVcRestB $kimiVcRestB "" 1
+      StrCmp $kimiVcOut "." git_tok_b_done
+      StrCpy $kimiVcTokB "$kimiVcTokB$kimiVcOut"
+    ${Loop}
+    git_tok_b_done:
+    StrCmp $kimiVcTokA "" git_tok_a_zero
+    Goto git_tok_a_ready
+    git_tok_a_zero:
+      StrCpy $kimiVcTokA "0"
+    git_tok_a_ready:
+    StrCmp $kimiVcTokB "" git_tok_b_zero
+    Goto git_tok_b_ready
+    git_tok_b_zero:
+      StrCpy $kimiVcTokB "0"
+    git_tok_b_ready:
+    IntCmp $kimiVcTokA $kimiVcTokB git_next_seg git_a_less git_a_more
+    git_next_seg:
+  ${Loop}
+  git_vc_equal:
+    StrCpy $kimiVcOut "0"
+    Goto git_vc_done
+  git_a_less:
+    StrCpy $kimiVcOut "-1"
+    Goto git_vc_done
+  git_a_more:
+    StrCpy $kimiVcOut "1"
+  git_vc_done:
 FunctionEnd
 
 ; Pure StrCpy/StrCmp token scanning: no external string macros that clobber $R registers.

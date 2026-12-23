@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+上游 pin 仍为 `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（Electron `45.1.0`、内置 bash `5.3.20` 不降版本）。
+
+### 安装器职责与版本规则调整
+
+- **完整单包捆绑保持不变**：PowerShell 7.2.24 LTS 与 Win7 适配 Git 安装包都继续内嵌进同一个主安装包、首次默认勾选（升级沿用上次勾选，可独立取消或用 `/KIMI_NO_*` / `/KIMI_WITH_*` 控制），离线零前置安装。
+- **Git 版本决策收归 Git 安装器自身**：主安装器 `powershell72.nsh` 的 `KimiInstallGit` 不再自行跑 `git --version` 做版本比较、也不再自行决定跳过与否；只要 Git 选项勾选就把内嵌的 `Git-<ver>-Win7-x64.exe` 跑起来，由 **Git 安装包自己的 NSIS 逻辑**（`modules/git-for-windows-win7/nsis/installer.nsi`）统一决定安装、升级、跳过或重装。这样用户单独运行 Git 安装包和通过主包捆绑安装走的是同一份版本逻辑。同时移除了主包侧原先 `KimiInstallGit` 里的版本比较与 `InstallLocation`/`/D=` 重复实现（目录解析统一由 Git 安装器原生 `InstallDirRegKey` 双视图镜像 + `/D=` 处理）。
+- **维持「相等跳过」为默认规则**：PowerShell 与 Git 默认均为——未安装则安装、已装版本低于内嵌版本则升级、**已装版本等于内嵌版本则默认跳过不重装**、已装版本高于内嵌版本则保留不降级。Git 相等跳过时连进程都不动、PATH 与文件全不碰（`LastInstallAction=skipped-same`）。
+- **提供可选的强制重装/修复参数**：用户需要修复或重装同版本时，可显式传 `/KIMI_REINSTALL_PS72`、`/KIMI_REINSTALL_GIT` 或一键 `/KIMI_REINSTALL_BUNDLES`（这些参数也会把对应组件勾选置为启用，`/KIMI_NO_*` 优先级最高）。PowerShell 触发 MSI `REINSTALL=ALL REINSTALLMODE=vamus` 修复重装（覆盖同版本损坏/缺失文件）；Git 向内部传递 `/KIMI_REINSTALL` 让 Git 安装器自己执行干净重装（停本目录进程、清旧目录、释放新文件、去重写 PATH）。高于内嵌版本时即使传重装参数也不降级覆盖高版本（保留高版本）。
+- **处理动作落注册表可审计**：Git 安装器把本次决策写入 `HKLM\Software\GitForWindowsWin7` 的 `LastInstallAction`（`installed` / `replaced-inno` / `upgraded` / `skipped-same` / `kept-newer` / `reinstalled`）；PowerShell 分支在应用 `${INSTALL_REGISTRY_KEY}` 下写 `KimiLastPs72Action`（含 `skipped-by-user`）与 `KimiLastPs72MsiExit`，主包委托 Git 时写 `KimiLastGitInstallerExit`。
+- **版本号与文档**：项目版本 `package.json` 升至 `0.2.1`（`v0.2.1` 独立 Release，不覆盖已发布的 `v0.2.0`），README、`docs/win7-compat.md`、模块 README 与新增 ADR-0013 同步新规则。
+
+
 ## [0.2.0] - 2026-12-23
 
 上游 pin 保持最新：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（Electron 45.1.0 / Chromium 156，不降版本）。

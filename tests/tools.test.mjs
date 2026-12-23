@@ -1187,13 +1187,34 @@ test('NSIS upgrade running-process hook: native tools only, shared by installer 
   for (const q of quitIdx) assert.ok(body.slice(Math.max(0, q - 40), q).includes('SetErrorLevel 2'), 'every Quit in running-check is preceded by SetErrorLevel 2 (no false exit 0)');
 });
 
-test('NSIS bundle persistence, exact DisplayVersion, and Git install-dir-aware upgrade', () => {
+test('NSIS bundle persistence, exact DisplayVersion, Git delegated to own installer, PS equal-skip default', () => {
   const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
   assert.ok(raw.includes('ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected"') && raw.includes('ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiGitSelected"'), 'customInit reads last bundle choices');
   assert.ok(raw.includes('WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected"') && raw.includes('WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiGitSelected"'), 'customInstall persists bundle choices');
-  assert.ok(raw.includes('/KIMI_WITH_PS72') && raw.includes('/KIMI_WITH_GIT') && raw.includes('/KIMI_NO_PS72') && raw.includes('/KIMI_NO_GIT'), 'both positive and negative silent overrides supported');
+  assert.ok(raw.includes('/KIMI_WITH_PS72') && raw.includes('/KIMI_WITH_GIT') && raw.includes('/KIMI_NO_PS72') && raw.includes('/KIMI_NO_GIT'), 'positive and negative silent switches supported');
   assert.ok(raw.includes('WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion" "$%KIMI_UPSTREAM_DISPLAY_VERSION%"'), 'DisplayVersion gets exact upstream tag version');
-  assert.ok(raw.includes('ReadRegStr $R6 HKLM "Software\\GitForWindowsWin7" "InstallLocation"') && raw.includes('/D=$R5'), 'KimiInstallGit upgrades the registered Git directory via /D=');
+
+  const gitFnStart = raw.indexOf('Function KimiInstallGit');
+  const gitFnBody = raw.slice(gitFnStart, raw.indexOf('FunctionEnd', gitFnStart));
+  assert.ok(gitFnBody.includes('File "$%KIMI_GIT_WIN7_INSTALLER%"') && gitFnBody.includes('ExecWait'), 'main installer runs embedded Git installer when selected');
+  assert.ok(!gitFnBody.includes('--version') && !gitFnBody.includes('KimiCompareVersions'), 'Git version comparison lives inside Git installer, not duplicated in main wrapper');
+  assert.ok(gitFnBody.includes('/KIMI_REINSTALL') && raw.includes('/KIMI_REINSTALL_GIT'), 'main installer forwards optional force-reinstall to Git installer');
+
+  const psFnStart = raw.indexOf('Function KimiInstallPs72');
+  const psFnBody = raw.slice(psFnStart, raw.indexOf('FunctionEnd', psFnStart));
+  assert.ok(psFnBody.includes('"skipped-same"') && psFnBody.includes('"kept-newer"') && psFnBody.includes('"upgraded"'), 'PowerShell distinguishes equal-skip, keep-newer and upgrade');
+  assert.ok(psFnBody.includes('KimiLastPs72Action') && psFnBody.includes('REINSTALL=ALL REINSTALLMODE=vamus') && raw.includes('/KIMI_REINSTALL_PS72'), 'PowerShell equal default skips but supports MSI repair/reinstall option');
+});
+
+test('plain NSIS Function bodies in powershell72.nsh never use late-included registry key defines at parse time', () => {
+  const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
+  assert.ok(raw.includes('!define KIMI_APP_REG_KEY') && raw.includes('!define KIMI_UNINSTALL_REG_KEY'), 'parse-safe registry key constants derived from -DAPP_GUID / -DUNINSTALL_APP_KEY are defined');
+  const fnRe = /^Function\s+[^\n]+\r?\n[\s\S]*?^FunctionEnd/gm;
+  const blocks = raw.match(fnRe) ?? [];
+  assert.ok(blocks.length >= 5, 'Function bodies found for scan');
+  for (const b of blocks) {
+    assert.ok(!b.includes('${INSTALL_REGISTRY_KEY}') && !b.includes('${UNINSTALL_REGISTRY_KEY}'), 'multiUser.nsh defines expand too late inside plain Function bodies; use KIMI_APP_REG_KEY / KIMI_UNINSTALL_REG_KEY');
+  }
 });
 
 test('Git standalone NSIS clean upgrade: mirrored registry views, ExecWait PS2 path-scoped stop, stale cleanup guards', () => {
@@ -1204,6 +1225,9 @@ test('Git standalone NSIS clean upgrade: mirrored registry views, ExecWait PS2 p
   assert.ok(!nsi.includes('nsExec::Exec `"$SYSDIR\\WindowsPowerShell'), 'never run Windows PowerShell via nsExec in Git installer either');
   assert.ok(nsi.includes('ExecWait `"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe"') && nsi.includes('Get-WmiObject Win32_Process') && nsi.includes('ExecutablePath.ToLower().StartsWith'), 'ExecWait PS2 stops only processes inside target Git directory');
   assert.ok(nsi.includes('KimiCleanGitDir') && nsi.includes('RMDir /r "$INSTDIR"') && nsi.includes('StrLen $R6 $INSTDIR'), 'clean wipe of prior Git dir with root/system directory guards');
+  assert.ok(nsi.includes('Function KimiCleanVersionStr') && nsi.includes('Function KimiCompareVersions') && nsi.includes('"$INSTDIR\\cmd\\git.exe" --version'), 'Git installer itself probes and compares installed git version');
+  assert.ok(nsi.includes('"skipped-same"') && nsi.includes('"kept-newer"') && nsi.includes('"upgraded"') && nsi.includes('"reinstalled"'), 'Git installer implements upgrade, equal-skip, keep-newer and reinstall branches');
+  assert.ok(nsi.includes('LastInstallAction') && nsi.includes('"/KIMI_REINSTALL"') && nsi.includes('KimiSkipGitInstall'), 'Git installer records LastInstallAction and supports /KIMI_REINSTALL');
 });
 
 test('release version patch and release notes upgrading section are wired', () => {
@@ -1217,7 +1241,7 @@ test('release version patch and release notes upgrading section are wired', () =
   assert.ok(prepare.includes('## 升级 / Upgrading'), 'release notes include main app upgrading instructions');
 });
 
-test('release 0.2.0 version metadata and automatic release creation/title wiring', async () => {
+test('release version metadata and automatic release creation/title wiring', async () => {
   const { releaseTitle } = await import('../tools/release/upload.mjs');
   assert.equal(releaseTitle('0.2.0', '1.8.0-canary.20261222081704-f36086c'), 'v0.2.0 (Kimi Code Desktop 1.8.0-canary.20261222081704-f36086c)');
   assert.equal(releaseTitle('0.3.0', '1.9.0'), 'v0.3.0 (Kimi Code Desktop 1.9.0)', 'title helper stays generic for future bumps');

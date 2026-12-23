@@ -6,6 +6,15 @@
 
 **如何核对线上当前资产**：本 Release 对应 tag 下资产的实时名称、大小与 sha256 以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/<tag>`（或 GitHub Release 网页）返回的 `assets[].name / size / digest` 为准（`release upload` 也会在上传后核对 GitHub 返回的 size/digest/state）。下文出现的本机或某次上传的字节数、sha256 是对应那次测量记录的存档，不是对未来 CI 重传资产的静态断言。
 
+### 0.2.1 Git 决策委托与相等跳过规则（Win7 SP1 x64 `6.1.7601` 真机实测全部通过）
+
+详细证据见 `reports/manual/win7-021-delegation-verification.md` 与 `win7-021-delegation-verification.json`（同源本地包 `package-check` 670×2、`install-check`、`runcheck` 5/5、`check-bundle` 12/12，`npm test` 51/51，`make check` 7/7）：
+
+- **完整单包默认捆绑不变**：PS 7.2.24 与 Win7 适配 Git 继续内嵌同一安装包、默认勾选安装；卸载主程序不连带卸载它们。
+- **Git 版本逻辑由 Git 安装包自己处理**：主包只调起内嵌 Git 安装包，不再自行比较 `git --version`；独立 Git 安装包与主包捆绑共用 `installer.nsi` 同一份决策代码，每次把 `LastInstallAction` 写入 `HKLM\Software\GitForWindowsWin7`（`installed`/`upgraded`/`skipped-same`/`kept-newer`/`reinstalled`/`replaced-inno`）。
+- **默认维持相等跳过**：未装安装、低版本升级、**相等默认跳过**（实测 `skipped-same` 且文件 mtime 不变、运行中进程不动）、高版本 `kept-newer` 不降级。相等跳过还要求卸载注册项与 `Uninstall.exe` 完整指向目标目录，否则自动 `reinstalled` 修复注册避免孤儿安装。
+- **可选强制重装/修复**：`/KIMI_REINSTALL_PS72`（MSI `REINSTALL=ALL REINSTALLMODE=vamus`）、`/KIMI_REINSTALL_GIT`、`/KIMI_REINSTALL_BUNDLES` 实测互不干扰——单给 PS 开关时 PS `reinstalled` 而 Git 仍 `skipped-same`，`BUNDLES` 时两者都 `reinstalled` 且版本正确可用；高版本即使传重装也不降级。
+- 线上 `v0.2.1` 资产发布与下载复核状态将在 CI 发布并实测后同步更新（不把本地构建哈希静态当作线上资产哈希）。
 ### 〇、0.2.0 覆盖升级与版本显示修复（同源码本地包在 Win7 SP1 x64 `6.1.7601` 真机实测全部通过）
 
 完整记录见 `reports/manual/win7-upgrade-verification-2026-12-23.md` 与 `win7-upgrade-verification-2026-12-23.json`（本包 `build dist` 全门禁 exit=0，`package-check` 670×2、`check-bundle` 12/12，`npm test` 50/50，`make check` 7/7）：

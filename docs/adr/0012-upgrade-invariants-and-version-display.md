@@ -41,3 +41,5 @@
 - Win7 上运行中的社区版可以被自动关闭并覆盖升级；若进程被保护到连管理员 `taskkill /F` 都杀不掉，安装器返回退出码 `2` 并保留原安装，不再假报成功。
 - Git 升级会重启（关闭）正在该 Git 目录下运行的进程；只匹配该目录前缀，其它目录的 Git/Bash 与系统进程不受影响（已在 Win7 隔离自定义目录验证无关 PowerShell 进程存活）。
 - PowerShell MSI 升级仍由官方 MSI 自身负责；系统无 UCRT 时的本地旁加载机制保持不变。
+
+> 修订（2026-12-23，`v0.2.1`）：第 3 节中 Git 版本比较、`KimiInstallGit` 传 `/D=$R5` 的做法已按用户要求修订——Git 的版本升级/相等跳过/重装决策移入 Git 安装器自身（见 `0013-git-version-decision-in-git-installer.md`），默认规则保持「相等跳过」，并新增可选 `/KIMI_REINSTALL*` 重装开关。安装/卸载双视图注册表、运行中进程关闭、`customCheckAppRunning` 与版本显示设计保持不变。

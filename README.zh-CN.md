@@ -22,12 +22,18 @@ Kimi Code Desktop 的**补丁项目**：把上游 [MoonshotAI/kimi-code](https:/
 安装形态与 PowerShell 7.2 选项（2026-12-23 起，已在 Win7 真机实测）：
 
 - **默认管理员权限安装到正确路径**：安装器默认按机器安装（`nsis.perMachine=true`），启动由 Windows UAC 请求管理员权限，默认安装到 **`C:\Program Files\KimiCodeCommunity`**（与官方 `C:\Program Files\Kimi Code` 完全分开），安装向导中也可自行更改安装目录。
-- **两个捆绑组件首次默认勾选（升级记忆上次选择）**：向导在安装目录页后显示两个复选框——PowerShell 7.2.24 LTS 与 Win7 适配版 Git for Windows。首次安装默认都勾选；再次安装/升级时默认沿用上次勾选状态。静默参数：`/KIMI_NO_PS72`、`/KIMI_NO_GIT` 强制跳过，`/KIMI_WITH_PS72`、`/KIMI_WITH_GIT` 强制启用（同时给出时 `NO` 优先）。
+- **两个捆绑组件默认捆绑安装（首次默认勾选、升级记忆上次选择）**：PowerShell 7.2.24 LTS 与 Win7 适配版 Git for Windows 都内嵌在同一个主安装包里，离线默认一起装好。首次安装默认都勾选；再次安装/升级时默认沿用上次勾选状态。静默参数：`/KIMI_NO_PS72`、`/KIMI_NO_GIT` 强制跳过，`/KIMI_WITH_PS72`、`/KIMI_WITH_GIT` 强制启用（同时给出时 `NO` 优先）。
+
 
   - **PowerShell 7.2.24 LTS**：官方原版 MSI（sha256 与官方 `hashes.sha256` 一致）离线内嵌，装到 `C:\Program Files\PowerShell\7`，**完全不修改或替换系统自带的 PowerShell 2.0**。
   - **Git for Windows Win7 适配版**（独立模块 `modules/git-for-windows-win7/`，pin 上游最新 tag，当前 `v2.56.1.windows.2`）：自研适配后编译出独立 NSIS 安装包（同时作为独立资产挂到 GitHub Release），默认安装到 `C:\Program Files\Git` 并把 `C:\Program Files\Git\cmd` 去重加入系统 PATH。升级时优先从注册表（32/64 位视图均已同步）读取已装目录原地升级（含自定义目录），先结束该 Git 目录下正在运行的进程、再清理旧目录文件后全新释放（不留旧版残留文件）。上游 `locateWindowsGitBash` 优先查系统 Git Bash，通过上游探针后 Kimi 的 Bash 工具就会用它；若已装官方 Inno 版 Git 会先跑它自己的静默卸载器再装，不留下双卸载项。
 
-  - **按版本比较升级，不降级**：两个组件都读取已装版本与嵌入版本做数值比较——已装版本更低则升级，高于或等于则跳过保留，未安装则全新安装。
+  - **版本升级/跳过规则（默认相等跳过）**：两个组件默认都是——未安装则安装、已装版本更低则升级、**已装版本与内嵌版本相等则跳过不重装**、高于内嵌版本则保留不降级。
+
+  - **Git 由 Git 安装包自己的逻辑处理版本**：Git 内嵌包被调用后，安装、升级、相等跳过、保留高版本、以及用户显式要求时的重装，全部由 Git 安装包自身（`modules/git-for-windows-win7/nsis/installer.nsi`）决定；主安装器不再重复做 Git 版本比较，单独运行 Release 里的独立 Git 安装包也是同一套逻辑。目录解析使用 Git 安装器内的 `InstallDirRegKey`（32/64 位视图同步）与 `/D=`。
+
+  - **可选强制重装/修复**：需要主动重装或修复同版本时，传 `/KIMI_REINSTALL_PS72`、`/KIMI_REINSTALL_GIT` 或 `/KIMI_REINSTALL_BUNDLES`（会同时选中对应组件；`/KIMI_NO_*` 仍优先）。PS 走 MSI `REINSTALL=ALL REINSTALLMODE=vamus` 修复重装，Git 走内部 `/KIMI_REINSTALL` 干净重装；高版本仍不会被降级。两边处理动作分别记录在 `HKLM\Software\GitForWindowsWin7` 的 `LastInstallAction` 和应用注册表键的 `KimiLastPs72Action`。
+
   - **离线 UCRT（系统有才不用）**：当系统缺少 `ucrtbase.dll` 时，安装器给 PowerShell MSI 传 `UNIVERSAL_C_RUNTIME_INSTALLED=1` 并把从微软 KB2999226 `.msu`（sha256 固定、`expand.exe` 解包）提取的 16 个 x64 UCRT DLL 释放到 `pwsh.exe` **所在目录旁加载**；系统已有 UCRT 时完全不启用该机制（不释放、不加覆盖属性），全程绝不写 `C:\Windows\System32`。
   - 因同时内嵌 PowerShell MSI（约 105.9 MB）与 Git 安装包（约 78 MB），主安装包约 335 MB（随捆绑版本与压缩率略有浮动），换来目标机完全离线零前置。
 

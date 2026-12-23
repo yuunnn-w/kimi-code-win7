@@ -1263,3 +1263,25 @@ test('Git gitconfig cleanup removes credential helper-selector and never silentl
   assert.ok(cleaned.includes('\tautocrlf = true') && cleaned.includes('required = true'));
   assert.throws(() => cleanGitConfigText('[credential]\n\thelper = !manager\n'), /helper-selector/);
 });
+
+test('Git forwarder binary policy rejects host-CRT/api-set imports and code entry points', async () => {
+  const { checkBinaryPolicy } = await import('../tools/git/adapt.mjs');
+  const pureFwd = { imports: [], delayImportCount: 0, importDirRva: 0, entryRva: 0, exports: [{ name: 'WaitOnAddress', isForward: true }] };
+  assert.equal(checkBinaryPolicy(pureFwd, 'forwarder', 'fwd.dll').ok, true, 'pure forwarder passes');
+  assert.equal(checkBinaryPolicy({ ...pureFwd, importDirRva: 0x3000 }, 'forwarder', 'decl.dll').ok, false, 'declared non-zero import dir with zero imports fails strict graph reader');
+  assert.equal(checkBinaryPolicy({ ...pureFwd, imports: ['api-ms-win-crt-heap-l1-1-0.dll'] }, 'forwarder', 'ci.dll').ok, false, 'CI UCRT CRT import in forwarder fails');
+  assert.equal(checkBinaryPolicy({ ...pureFwd, imports: ['msvcrt.dll'] }, 'forwarder', 'm.dll').ok, false, 'msvcrt import in forwarder fails');
+  assert.equal(checkBinaryPolicy({ ...pureFwd, entryRva: 0x1200 }, 'forwarder', 'e.dll').ok, false, 'non-zero entry stub fails');
+  assert.equal(checkBinaryPolicy({ ...pureFwd, exports: [{ name: 'X', isForward: false }] }, 'forwarder', 'c.dll').ok, false, 'code export in forwarder fails');
+  const pureKit = { imports: ['KERNEL32.dll', 'USER32.dll', 'GDI32.dll'], delayImportCount: 0, entryRva: 0, exports: [{ name: 'GetHostNameW', isForward: false }] };
+  assert.equal(checkBinaryPolicy(pureKit, 'kit', 'win7fixups.dll').ok, true, 'kit with concrete system imports passes');
+  assert.equal(checkBinaryPolicy({ ...pureKit, imports: ['api-ms-win-core-synch-l1-2-0.dll'] }, 'kit', 'k.dll').ok, false, 'kit importing api-set forwarder module fails (cycle guard)');
+  assert.equal(checkBinaryPolicy({ ...pureKit, imports: ['ucrtbase.dll'] }, 'kit', 'k2.dll').ok, false, 'kit importing ucrtbase fails');
+});
+
+test('Git adaptation source pins root subdir to dot and uses nostdlib entry=0 for forwarders', () => {
+  const src = readFileSync('tools/git/adapt.mjs', 'utf8');
+  assert.ok(!src.includes("for (const sub of [',',"), 'no bogus comma-named subdirectory in treeDir');
+  assert.ok(src.includes("for (const sub of ['.', 'cmd'"), 'root subdir is dot');
+  assert.ok(src.includes("'-shared', '-static', '-nostdlib', '-Wl,--entry=0'"), 'forwarder compile uses -nostdlib and entry 0');
+});

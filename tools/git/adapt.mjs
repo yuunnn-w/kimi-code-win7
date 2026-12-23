@@ -102,6 +102,63 @@ function cExportedNames(source) {
   return out;
 }
 
+export function checkBinaryPolicy(info, kind, label) {
+  const problems = [];
+  const dlls = (info.imports ?? []).map((d) => String(d).toLowerCase());
+  if (kind === 'forwarder') {
+    if (dlls.length > 0 || (info.delayImportCount ?? 0) > 0) {
+      problems.push(`${label}: forwarder DLL must have zero imports (found ${dlls.join(', ')}) — compile with -nostdlib so no host CRT startup is linked`);
+    }
+    if (Number(info.importDirRva) !== 0) {
+      problems.push(`${label}: forwarder DLL must declare Import Directory RVA=0 when it has no imports (empty descriptor table otherwise trips strict graph gates)`);
+    }
+    if ((info.exports ?? []).length === 0 || !(info.exports ?? []).every((e) => e.isForward === true)) {
+      problems.push(`${label}: every export of a forwarder DLL must be a PE forwarder string, none code RVAs`);
+    }
+  } else if (kind === 'kit') {
+    const bad = dlls.filter((d) => d.startsWith('api-ms-') || d.startsWith('ext-ms-') || d === 'msvcrt.dll' || d === 'ucrtbase.dll' || d.startsWith('vcruntime'));
+    if (bad.length) {
+      problems.push(`${label}: kit must import only concrete Win7 system DLLs (not CRT/api-set forwarder modules, avoiding import cycles): ${bad.join(', ')}`);
+    }
+  } else {
+    problems.push(`${label}: unknown binary kind ${kind}`);
+  }
+  if (Number(info.entryRva) !== 0) {
+    problems.push(`${label}: entry RVA must be 0 (never run host-CRT startup on Win7 loader entry)`);
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+function assertKitOrForwarderPe(buf, kind, label) {
+  const pe = new PeFile(buf);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const nt = dv.getUint32(0x3c, true);
+  const entryRva = dv.getUint32(nt + 24 + 16, true);
+  const info = {
+    imports: pe.imports().map((i) => i.dll),
+    delayImportCount: pe.delayImports().length,
+    importDirRva: dv.getUint32(nt + 24 + 112 + 8, true),
+    entryRva,
+    exports: pe.exportTable().map((e) => ({ name: e.name, isForward: e.forward !== null })),
+  };
+  const res = checkBinaryPolicy(info, kind, label);
+  if (!res.ok) fail(`Git kit binary policy failed: ${res.problems.join('; ')}`);
+  return info;
+}
+
+async function finalizeForwarderDll(outDll, label) {
+  const buf = await readFile(outDll);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const pe = new PeFile(buf);
+  if (pe.imports().length === 0) {
+    const ddImp = dv.getUint32(0x3c, true) + 24 + 112 + 8;
+    dv.setUint32(ddImp, 0, true);
+    dv.setUint32(ddImp + 4, 0, true);
+    await writeFile(outDll, buf);
+  }
+  assertKitOrForwarderPe(await readFile(outDll), 'forwarder', label);
+}
+
 export function cleanGitConfigText(text) {
   const out = String(text).split(/\r?\n/).map((line) => (/^\s*helper\s*=\s*helper-selector\s*$/.test(line) ? '\thelper =' : line));
   const joined = out.join('\n');
@@ -240,7 +297,7 @@ export async function adaptGit(options = {}) {
   const compiler = findCompiler();
   const kitOutDll = path.join(kitDir, cfg.target.kitName);
   const args = [
-    '-shared', '-O2', '-static', '-nostdlib', '-Wl,--entry=0',
+    '-shared', '-O2', '-static', '-nostdlib', '-Wl,--entry=0', '-Wl,--no-insert-timestamp', '-Wl,--image-base,0x180000000',
     '-D_WIN32_WINNT=0x0601', '-DWINVER=0x0601', '-DNTDDI_VERSION=0x06010000',
     resolveRepo('compat', 'src', 'win7fixups.c'),
     path.join(MODULE_DIR, 'kit-extra.c'),
@@ -250,6 +307,7 @@ export async function adaptGit(options = {}) {
   ];
   const kc = spawnSync(compiler, args, { stdio: 'inherit', cwd: resolveRepo('compat'), timeout: 180000, windowsHide: true });
   if (kc.status !== 0) fail(`building Git win7fixups.dll failed (gcc exit ${kc.status})`);
+  assertKitOrForwarderPe(await readFile(kitOutDll), 'kit', cfg.target.kitName);
   const kitExports = new Set((await PeFile.open(kitOutDll)).exportTable().map((x) => x.name));
 
   // 4b) Any remaining import naming an api-set module not on Win7 gets a local forwarder DLL whose
@@ -287,8 +345,9 @@ export async function adaptGit(options = {}) {
     const defFile = path.join(fwdDir, `${dl.replace(/\.dll$/, '')}.def`);
     await writeFile(defFile, `EXPORTS\n${lines.join('\n')}\n`, 'utf8');
     const outDll = path.join(fwdDir, dl);
-    const r = spawnSync(compiler, ['-shared', '-static', emptyC, defFile, '-o', outDll], { stdio: 'inherit', cwd: resolveRepo('compat'), timeout: 120000, windowsHide: true });
+    const r = spawnSync(compiler, ['-shared', '-static', '-nostdlib', '-Wl,--entry=0', '-Wl,--no-insert-timestamp', '-Wl,--image-base,0x180000000', emptyC, defFile, '-o', outDll], { stdio: 'inherit', cwd: resolveRepo('compat'), timeout: 120000, windowsHide: true });
     if (r.status !== 0) fail(`building forwarder ${dl} failed`);
+    await finalizeForwarderDll(outDll, dl);
     forwarderDlls.push(dl);
   }
   const fwdSet = new Set(forwarderDlls.map((d) => d.toLowerCase()));
@@ -309,7 +368,7 @@ export async function adaptGit(options = {}) {
       neededKitDirs.add(path.dirname(f));
     }
   }
-  for (const sub of [',', 'cmd', 'bin', path.join('usr', 'bin'), path.join('ucrt64', 'bin'), path.join('ucrt64', 'libexec', 'git-core')]) {
+  for (const sub of ['.', 'cmd', 'bin', path.join('usr', 'bin'), path.join('ucrt64', 'bin'), path.join('ucrt64', 'libexec', 'git-core')]) {
     neededKitDirs.add(path.join(treeDir, sub));
   }
   let stagedCount = 0;

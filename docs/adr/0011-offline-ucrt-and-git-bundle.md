@@ -90,3 +90,8 @@
 - 上述第 1、3、4 项已全部在 Win7 真机实测通过：默认安装把原 Inno Git `2.46.2` 升级为 `2.56.1.windows.2`（清掉旧 `Git_is1` 卸载键，无双卸载项），`bin\bash.exe` 正常执行 `git` 且 Kimi 主日志 `Windows Bash selected ... C:\Program Files\Git\bin\bash.exe` 优先选用它；假 `2.50.1.1` 升级与假 `9.9.9.9` 跳过均按预期；用 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）完成两轮真实对话与 Bash 写文件实测（`bash-proof.txt` 落盘与工具输出一致，第二轮回复精确为标记串）。
 - 第 2 项中「系统已有 UCRT 不启用」在真机默认安装整机验证（0/16 捆绑文件入 PS 目录、`System32` 哈希不变）；「强制释放」由同一 `KimiDeployUcrtLocal` 宏在 Win7 隔离目录验证 16/16 sha256 匹配。测试机物理上自带 UCRT，未做拆机物理无 UCRT 整机测试。
 - 卸载社区主程序后 PS `7.2.24` 与 Git `2.56.1.windows.2` 均保留，官方主日志零追加。证据见 `reports/manual/win7-verdict.md` 当前结论及同目录 `win7-*-2026-12-23.json`。
+
+## 线上复核追加教训（2026-12-23）：前转 DLL 绝不允许链入宿主 CRT 启动代码
+
+- 静态导入图和 `check-bundle` 全绿并不证明从线上 GitHub 下载安装到 Win7 的非默认目录里 `git.exe` 不会加载崩溃：CI runner 默认 `x86_64-w64-mingw32-gcc` 为 UCRT64 目标，工作机 w64devkit 为 msvcrt 目标，非 `-nostdlib` 编译的前转 DLL 会带上各自 CRT 的静态导入并在 `DllMain` 阶段执行 CRT 初始化，在 Win7 上触发 `0xC0000005`。
+- 因此所有前转 DLL 固定用 `-nostdlib -Wl,--entry=0` 编译并把空 `.idata` 的 Import Directory 数据目录项清零；`checkBinaryPolicy` 在构建期硬断言「前转零导入、零入口、零导入目录 RVA、全前转导出；kit 不导入任何 `api-ms-*` 或 CRT 模块」。以后任何 Git 构建工具链变化都会被二进制策略直接拦下。

@@ -14,7 +14,7 @@
 - **版本号如实反映上游 pin**：升级后「程序和功能」`DisplayVersion` 为精确上游 tag `1.8.0-canary.20261222081704-f36086c`（`DisplayName` 为 `KimiCodeCommunity 1.8.0`），exe `FileVersion` 为 `1.8.0`；升级后启动日志横幅实测 `[launch] version=1.8.0 ... log=~\.kimi-code-community\logs\kimi-code-desktop.log`（`app.getVersion()` 为基础版本 `1.8.0`），同时保持社区身份、AUMID 与截图快捷键正常，且不会触发上游 canary PR Preview 下载未适配二进制。
 - **数据保留与选择记忆**：`config.toml` sha256 不变、用户标记文件保留；安装器持久化 `KimiPs72Selected`/`KimiGitSelected`，升级默认沿用上次勾选，`/KIMI_WITH_PS72`、`/KIMI_WITH_GIT` 与 `/KIMI_NO_*`（`NO` 优先）均实测生效。
 - **Git 原地干净升级（含自定义目录）**：主安装器从注册表读取已装 Git 目录并传 `/D=` 原地升级；Git 安装包在 32/64 位视图同步 `InstallLocation`（修复 `InstallDirRegKey` 在 32 位视图早读导致的目录错位），升级前用 `ExecWait` PS 2.0 只停止本 Git 目录内运行进程并清旧目录残留后再释放新文件。实测带空格自定义目录里的 `2.50.1.1` 原地升级为 `2.56.1.windows.2` 且系统 `C:\Program Files\Git` 未动，卸载清理干净且外部无关 PowerShell 进程存活。
-- **线上资产复核状态说明**：本节上述结论为同源代码本地构建包在 Win7 真机的实测记录；线上 CI 发布资产以其 GitHub API `digest` 与后续下载复核记录为准，绝不把本机包哈希静态断言为线上 CI 包哈希。
+- **线上 `v0.2.0` CI 资产下载复核（CI run `51256713750`，`series`+`app` 全绿，`commit bb6aa09`）**：线上 `v0.2.0` 为正式 Release（`prerelease=false`），两个线上资产下载实测 sha256 与 GitHub API `digest` 完全一致（主包 `0a15f2b3…` / 334853208 字节、独立 Git `2eb395da…` / 78334649 字节；此处记录的是本次已复核资产的具体哈希，实时资产请以本页资产 `digest` 字段为准）。在 Win7 上实测**线上 `v0.1.0`（7 进程运行中）→ 线上 `v0.2.0` 直接 `/S` 覆盖升级**：退出码 0、旧 PID 全清、新 `app.asar` 替换、`DisplayVersion` 精确为 `1.8.0-canary.20261222081704-f36086c`、配置与标记保留；升级后 `version=1.8.0` 启动到 `ui-ready`，模型 `192.168.0.112` 两轮对话 + Bash 写文件全过（第二轮回复含精确标记）；线上独立 Git 包隔离目录装/跑/卸与恢复系统 Git 全过；官方目录、官方日志字节数与 `System32` UCRT 哈希不变。证据见 `reports/manual/win7-online-v020-verification-2026-12-23.md` 与 `win7-online-v020-verification-2026-12-23.json`。
 
 ### 一、本 Goal 新增能力在 Windows 7 SP1 x64（`6.1.7601`）真机的实测结果（全部通过）
 

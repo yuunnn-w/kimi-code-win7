@@ -1979,3 +1979,13 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - **发版 0.2.0**：根 `package.json` `version` 升为 `0.2.0`，`CHANGELOG.md` 归档 `## [0.2.0]`。`tools/release/upload.mjs` 新增 `ensureRelease`：目标 tag Release 404 时自动 `POST /releases` 创建（`prerelease: false`），并用 `releaseTitle(version, upstreamTagVersion)` 维持 `vX.Y.Z (Kimi Code Desktop <tagVer>)` 标题。CI `ci.yml`/`git-upstream-sync.yml` 无需改动即按 `package.json` 版本发布到 `v0.2.0`。
 - **验证证据**：本地 `build dist` 全门禁 `exit=0`（`package-check` 670×2、`install-check`、`runcheck` 5/5、`check-bundle` 12/12）；`make check` 7/7、`npm test` 50/50、`stub-check` 12/12；`customInit` 6 组编译运行用例全过；独立 Git 隔离升级/卸载在 Win7 全过（`ALL_PASS=true`）；Win7 主安装包全套真机升级验证记录在 `reports/manual/win7-upgrade-verification-2026-12-23.{md,json}`（运行中 7 进程升级 rc=0 全换、版本号 1.8.0 / 精确 DisplayVersion、配置保留、自定义目录带空格 Git 原地升级系统 Git 不动、官方未动）。
 - 提交包含 `[build-app]` 推送 `main` 触发 CI 发布 `v0.2.0`，之后还需下载线上 `v0.2.0` 资产核对 `digest` 并在 Win7 复核。
+
+## 完结追加：`v0.2.0` 已上线并通过线上包 Win7 真机复核（2026-12-23）
+
+- **CI 全绿**：第一轮 CI（`857d31e`）因新单测硬编码 `\n` 而 CI Windows checkout 是 CRLF 在 `series` 失败（`app` 未跑）。修复为读取后 `.replace(/\r\n/g, '\n')`（教训：Windows CI 下文件内容断言先做换行归一化），推送 `bb6aa09`（带 `[build-app]`），CI run **`51256713750`** `series`（1m1s）+ `app`（18m26s）全部 `success`。
+- **线上 `v0.2.0`**：`https://github.com/yuunnn-w/kimi-code-win7/releases/tag/v0.2.0`，`prerelease=false`（正式 Release，由新加的 `upload.mjs` `ensureRelease` 在 404 时自动创建），标题 `v0.2.0 (Kimi Code Desktop 1.8.0-canary.20261222081704-f36086c)`。资产（下载实测 sha256 与 API `digest` 一致）：
+  - `kimi-code-win7-0.2.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe`：`334,853,208` 字节，sha256 `0a15f2b3a639eed8e24f486ee1cf104ae0e9fb0c85df3b4dda3e844c11cdfa5d`；
+  - `Git-2.56.1.2-Win7-x64.exe`：`78,334,649` 字节，sha256 `2eb395da4ba9162ecc4c994ac9b344d130545a0bc74896c8df844066e5143a04`。
+- **线上包本身在 Win7 真机复核（`allOk=true`）**：线上独立 Git 自定义隔离目录装/跑/停进程卸载+恢复系统 Git 全过；先装线上 `v0.1.0` 并运行到 7 个进程，直接 `/S` 安装线上 `v0.2.0`：退出码 0、旧 PID 剩余 0、`app.asar` 替换、`DisplayVersion` 为精确上游版本、配置保留；升级后 `version=1.8.0` 启动到 `ui-ready`，`192.168.0.112` 模型两轮对话 + Bash 写文件全过；官方 exe/日志与 `System32` UCRT 未动。证据归档在 `reports/manual/win7-online-v020-verification-2026-12-23.{md,json}` 与 `online-v020-release-metadata-2026-12-23.json`。
+- 收尾归档提交为**纯文档提交（不含 `[build-app]` / `upstream: pin`）**，只触发 `series` 不触发 `app`，避免 CI 重新上传资产覆盖本地核对过的线上包；Release 正文通过本地 `release prepare` + `gh release edit v0.2.0 --notes-file` 手动刷新为含线上实测结果的版本（`gh release edit` 不改资产）。
+- 当前仓库 `main` 在 `bb6aa09`（代码最新提交）之上的纯文档提交；本地 `work/` 为生成树。Win7 机器（`azusa@192.168.0.107`）当前装有**线上正式版 `v0.2.0`**（已升级好、未驻留运行），PS `7.2.24`、Git `2.56.1.windows.2` 可用，`~/.kimi-code-community/config.toml` 指向局域网测试模型 `192.168.0.112:8080/v1`；官方版未受影响。

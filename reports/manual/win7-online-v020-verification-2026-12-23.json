@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-23",
+  "ciRunId": 51256713750,
+  "ciConclusion": "success",
+  "headSha": "bb6aa09f6bf8d8fb13828b8079b327fba9504ddc",
+  "release": {
+    "id": 494078190,
+    "tag_name": "v0.2.0",
+    "name": "v0.2.0 (Kimi Code Desktop 1.8.0-canary.20261222081704-f36086c)",
+    "draft": false,
+    "prerelease": false,
+    "target_commitish": "main",
+    "html_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/tag/v0.2.0",
+    "assets": [
+      {
+        "name": "Git-2.56.1.2-Win7-x64.exe",
+        "size": 78334649,
+        "digest": "sha256:2eb395da4ba9162ecc4c994ac9b344d130545a0bc74896c8df844066e5143a04",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/download/v0.2.0/Git-2.56.1.2-Win7-x64.exe"
+      },
+      {
+        "name": "kimi-code-win7-0.2.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe",
+        "size": 334853208,
+        "digest": "sha256:0a15f2b3a639eed8e24f486ee1cf104ae0e9fb0c85df3b4dda3e844c11cdfa5d",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/download/v0.2.0/kimi-code-win7-0.2.0%2Bupstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe"
+      }
+    ]
+  },
+  "downloadedAssetsSha256VerifiedAgainstApiDigest": {
+    "main": "0a15f2b3a639eed8e24f486ee1cf104ae0e9fb0c85df3b4dda3e844c11cdfa5d",
+    "mainExpected": "0a15f2b3a639eed8e24f486ee1cf104ae0e9fb0c85df3b4dda3e844c11cdfa5d",
+    "git": "2eb395da4ba9162ecc4c994ac9b344d130545a0bc74896c8df844066e5143a04",
+    "gitExpected": "2eb395da4ba9162ecc4c994ac9b344d130545a0bc74896c8df844066e5143a04"
+  },
+  "win7Verification": {
+    "systemUcrtUnchanged": true,
+    "oldBaselineDisplayVersion": "1.7.2",
+    "onlineV020UpgradeExit": 0,
+    "homeMarkerKept": true,
+    "uiReadyLine": "2026-12-23T05:53:27.259Z INFO  [m5424] [startup] ui-ready at=+1691ms",
+    "communityNotRunningAtEnd": true,
+    "oldBaselineAsarSha": "543edd36746b5e3ab56799d3fc562d0f6146d9ad03e6495dbdd7ff5cb9fdb8e6",
+    "officialExeUnchanged": true,
+    "llmExitCode": 0,
+    "installLocation": "C:\\Program Files\\KimiCodeCommunity",
+    "sysGitUntouchedByIso": true,
+    "officialLogSizeUnchanged": true,
+    "asarShaAfterOnlineV020": "7fdc27c6da366c384a19ba8b25a6eecaa770d38b2f17aa3f71a679b822406ba0",
+    "onlineMainShaMatch": true,
+    "oneUninstallEntry": true,
+    "cfgSha0": "ced91eafbedfea68ea34d901ca15526702c46d6f033c02c4468898b21fadd43d",
+    "onlineGitSha": "2eb395da4ba9162ecc4c994ac9b344d130545a0bc74896c8df844066e5143a04",
+    "llmToolOutputExact": true,
+    "sysPsVersionAfter": "2.0",
+    "allOk": true,
+    "launchBannerLine": "2026-12-23T05:53:25.632Z INFO  [m5424] [launch] version=1.8.0 channel=stable launch=b1d1ada68250 os=win32 6.1.7601 (kernel 6.1.7601) arch=x64 electron=45.1.0 chrome=156.0.8078.49 cpus=20 cpu_model=\"12th Gen Intel(R) Core(TM) i7-12700\" mem=65346MB log=~\\.kimi-code-community\\logs\\kimi-code-desktop.log",
+    "launchVersionIs180": true,
+    "strayRemoved": true,
+    "dispVersionAfter": "1.8.0-canary.20261222081704-f36086c",
+    "displayNameAfter": "KimiCodeCommunity 1.8.0",
+    "llmAssistant2HasMarker": true,
+    "cfgUnchanged": true,
+    "bashSelectedLine": "2026-12-23T05:53:26.669Z INFO  [m5424] [kimi-desktop] Windows Bash selected bundled=false source=system path=\"C:\\Program Files\\Git\\bin\\bash.exe\"",
+    "asarChangedFromOld": true,
+    "onlineGitShaMatch": true,
+    "psVersionAfter": "7.2.24",
+    "communityInstalledAtEnd": true,
+    "oldPidsRemainingAfterOnlineUpgrade": 0,
+    "roamMarkerKept": true,
+    "gitVersionAfter": "git version 2.56.1.windows.2",
+    "oldOnlineV010InstallRc": 0,
+    "onlineStandaloneGitIsoVersion": "git version 2.56.1.windows.2",
+    "onlineStandaloneGitCustomIsoOk": true,
+    "onlineMainSha": "0a15f2b3a639eed8e24f486ee1cf104ae0e9fb0c85df3b4dda3e844c11cdfa5d",
+    "pidsBeforeUpgrade": 7,
+    "llmFileOnDiskExact": true,
+    "llmBashPass": true
+  },
+  "win7LlmSideEffectResult": {
+    "probe": "win7-llm-bash-tool-sideeffect-verified",
+    "at": "2026-12-23T05:53:39.170Z",
+    "osRelease": "6.1.7601",
+    "origin": "http://127.0.0.1:50314",
+    "sessionId": "session_f6ee1530-0d11-4f49-b9c5-b7daa6ddc7b7",
+    "workDir": "D:\\Code\\kimi-code-win7\\llm-work2",
+    "proofFile": "D:\\Code\\kimi-code-win7\\llm-work2\\bash-proof.txt",
+    "proofAbsentBefore": true,
+    "turn1": {
+      "finished": true,
+      "outcome": "completed",
+      "waits": [
+        {
+          "timed_out": false,
+          "activity": "idle",
+          "outcome": "completed",
+          "pending": 0
+        }
+      ]
+    },
+    "toolCallFound": true,
+    "toolCallCommand": "echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt",
+    "toolCallOutcome": "completed",
+    "toolOutputRaw": "KIMI_WIN7_BASH_FILE_OK\n",
+    "toolOutputExact": true,
+    "fileExists": true,
+    "fileContent": "KIMI_WIN7_BASH_FILE_OK\n",
+    "fileOnDiskExact": true,
+    "assistant1Text": "The Bash tool ran the command unchanged and its output was exactly:\n\n```\nKIMI_WIN7_BASH_FILE_OK\n```\n\n(The result block also carried a harness line, `Wall time: 0.035 seconds`, which is timing metadata, not command output.) This also created `bash-proof.txt` in the working directory as the command's redirect intended.",
+    "turn2": {
+      "submitted": true,
+      "finished": true,
+      "outcome": "completed",
+      "assistant2Text": "KIMI_WIN7_BASH_FILE_OK",
+      "assistant2HasMarker": true
+    },
+    "result": "PASS"
+  }
+}

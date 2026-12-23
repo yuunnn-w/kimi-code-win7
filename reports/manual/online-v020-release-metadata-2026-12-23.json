@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-23",
+  "ciRunId": 51256713750,
+  "ciConclusion": "success",
+  "headSha": "bb6aa09f6bf8d8fb13828b8079b327fba9504ddc",
+  "release": {
+    "id": 494078190,
+    "tag_name": "v0.2.0",
+    "name": "v0.2.0 (Kimi Code Desktop 1.8.0-canary.20261222081704-f36086c)",
+    "draft": false,
+    "prerelease": false,
+    "target_commitish": "main",
+    "html_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/tag/v0.2.0",
+    "assets": [
+      {
+        "name": "Git-2.56.1.2-Win7-x64.exe",
+        "size": 78334649,
+        "digest": "sha256:2eb395da4ba9162ecc4c994ac9b344d130545a0bc74896c8df844066e5143a04",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/download/v0.2.0/Git-2.56.1.2-Win7-x64.exe"
+      },
+      {
+        "name": "kimi-code-win7-0.2.0+upstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe",
+        "size": 334853208,
+        "digest": "sha256:0a15f2b3a639eed8e24f486ee1cf104ae0e9fb0c85df3b4dda3e844c11cdfa5d",
+        "state": "uploaded",
+        "browser_download_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/download/v0.2.0/kimi-code-win7-0.2.0%2Bupstream-1.8.0.canary.20261222081704.f36086c-win-x64.exe"
+      }
+    ]
+  }
+}

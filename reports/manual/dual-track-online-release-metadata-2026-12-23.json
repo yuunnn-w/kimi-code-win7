@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-23",
+  "verifiedUpstreamLatestTags": {
+    "stable": "kimi-code-desktop@1.8.0",
+    "canary": "kimi-code-desktop@1.8.0-canary.20261223053650-fba9543"
+  },
+  "ciRuns": {
+    "stableBuildRunId": 51310358759,
+    "canaryBuildRunId": 51314359536,
+    "seriesOnPushRunId": 51310359092
+  },
+  "releasesCount": 2,
+  "releases": [
+    {
+      "tag_name": "win7-1.8.0",
+      "name": "v0.2.1 (Kimi Code Desktop 1.8.0) [Stable]",
+      "draft": false,
+      "prerelease": false,
+      "target_commitish": "main",
+      "html_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/tag/win7-1.8.0",
+      "assets": [
+        {
+          "name": "Git-2.56.1.2-Win7-x64.exe",
+          "size": 78341944,
+          "state": "uploaded",
+          "digest": "sha256:ed4de177e1e74785d6cd5b4d415727a1eebfeca2cb14742eeb2ae3292fc2a83f"
+        },
+        {
+          "name": "kimi-code-win7-0.2.1+upstream-1.8.0-win-x64.exe",
+          "size": 334867537,
+          "state": "uploaded",
+          "digest": "sha256:2f894e280d88a42fd51b3f76b9f285c56f93a3df4399de421d5b97d45373f715"
+        }
+      ]
+    },
+    {
+      "tag_name": "win7-1.8.0-canary.20261223053650-fba9543",
+      "name": "v0.2.1 (Kimi Code Desktop 1.8.0-canary.20261223053650-fba9543) [Canary]",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "main",
+      "html_url": "https://github.com/yuunnn-w/kimi-code-win7/releases/tag/win7-1.8.0-canary.20261223053650-fba9543",
+      "assets": [
+        {
+          "name": "Git-2.56.1.2-Win7-x64.exe",
+          "size": 78342084,
+          "state": "uploaded",
+          "digest": "sha256:9b6e6fb4143f09489cb02122d34b1d68a011a3733a5b2a853b0d8ed788b151df"
+        },
+        {
+          "name": "kimi-code-win7-0.2.1+upstream-1.8.0.canary.20261223053650.fba9543-win-x64.exe",
+          "size": 335027629,
+          "state": "uploaded",
+          "digest": "sha256:be2fac0834d16aa07abf9876fc18674b852dddd3cccf3a11ff3749522d99db83"
+        }
+      ]
+    }
+  ]
+}

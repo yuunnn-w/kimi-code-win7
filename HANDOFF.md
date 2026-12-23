@@ -2018,3 +2018,28 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
 - **CI 接线**：`ci.yml` `app` 在发布步骤（upload→git 包→notes edit）后新增独立步骤 `keep only the newest two releases`（`if: success() && github.event_name != 'pull_request'`，`shell: bash`，`GH_TOKEN`），`git-upstream-sync.yml` `build-and-release` 在发布与 `git push` 成功后同样新增 `if: success()` 步骤调用 `release prune --keep 2 --tag "$TAG"`。构建/发布失败时不清理。
 - **立即执行结果**：本地 `--dry-run` 预览后跑了一次真实 prune，线上 GitHub Release 已从 3 份（`v0.2.1`/`v0.2.0`/`v0.1.0`）清理为只剩 **`v0.2.1` 与 `v0.2.0`** 两份，两份资产 sha256/size/digest 未变；`v0.1.0` 的 git tag（`refs/tags/v0.1.0`）保留未删。
 - **验证与提交**：`npm test` 52/52（新增 `selectReleasesToPrune` 与双 workflow 接线断言；`tools/cli.mjs` 已注册 `prune`），`make check` 7/7，两个改动 workflow 经 `js-yaml` YAML 1.2 解析与步骤顺序/条件校验通过。提交为纯 CI/工具改动，不含 `[build-app]`（避免为重打包重传安装包），推送后跑 `series` 即可。
+
+## 里程碑追加：双轨（Stable + Canary）上游自动发布与按轨道保留 Release（2026-12-23）
+
+- **用户需求**：上游同时发预发布（`-canary.`）与正式版（纯 `X.Y.Z`），预发布版本号/时间常高于正式版（新正式版发布时版本号常低于当前最新预发布）；保留的两份 Release 必须是**追的上游两条轨道各自最新版本**的最新构建（1 份最新正式版 + 1 份最新预发布），并调整 CI 触发规则。
+- **实测上游 tag 现状**：最新正式版 `kimi-code-desktop@1.8.0`（commit `5ee2c92`），最新 canary `kimi-code-desktop@1.8.0-canary.20261223053650-fba9543`（commit `fba9543`）。我们的 19 条补丁在两者上都 19/19 顺序 `git am --3way` 干净应用（预检用 `depth: 200` 抓 base blob）。
+- **跨版本坑（重要）**：在 `f36086c` 之后上游 `planUsage.ts` 新增 5 个配额重置卡导出，`1.8.0` 与 `fba9543` 都有（当前 pin `f36086c` 没有）；另有新模块 `useQuotaResetCards.ts` 和两个 `.vue`（`f36086c` 不存在，`check-stubs` 要求所有非 optional 规则目标文件存在，因此不能直接加普通规则）。
+  - 修法：`aliases.json` 新增 `optional: true` 规则机制（`overlay/companion/build/index.mjs` 导出 `activeReplacementRules`，插件/`check-stubs`/`check-bundle` 三处共用；插件 `writeBundle` 合并旧 report 时也按 `activePaths` 过滤防跨 pin 污染）。`stubs/planUsage.ts` 补 5 个惰性导出；新增 `stubs/useQuotaResetCards.ts`（0 网络请求空控制器，3 interface + 1 fn = 4 导出）和两个 null 渲染 stub（0 具名导出）。`package-assertions.json` renderer `noStringsIn` 加 `qr-sec-count`（只存在于该 `.vue` 里的唯一 CSS 类名）。
+  - 实测：`f36086c` 上 `check-stubs` 12 条验证 + 3 optional 跳过；`1.8.0` 和 `fba9543` 本地真实 `build:packages` + `tsdown` + `vite build:renderer` 构建 **15/15 `check-bundle` 全触发、`qr-sec-count` 0 出现**。证据 `reports/manual/dual-track-bundle-verification-2026-12-23.json`。
+- **CI 与 Release 设计**：
+  - 轨道配置 `config/upstream-tracks.json`，纯函数 `tools/release/tracks.mjs`（`track-tag` CLI 子命令直接 stdout 输出 tag，不推回 main）。Release tag 为 `win7-<上游版本>`（如 `win7-1.8.0` 与 `win7-1.8.0-canary.20261223053650-fba9543`），标题 `v<本仓库版本> (Kimi Code Desktop <上游版本>) [Stable]`（`prerelease=false`）/ `[Canary]`（`prerelease=true`）。
+  - 门控 `tools/ci/upstream-tracks-gate.mjs`：按轨道内部选最新 tag；若该轨道 Release 不存在或无已上传 `kimi-code-win7-*` 主包资产则构建（自愈）；失败暂停按轨道独立看上一次真正执行的 `track-<track>` job（忽略 skipped，job 名 `track-${{ matrix.track }}`），`conclusion != success` 且 `run.head_sha == 当前 HEAD` 只暂停该轨道；`workflow_dispatch` 支持 `force=true`。
+  - `upstream-sync.yml` 矩阵 `max-parallel: 2`、`fail-fast: false`、`cancel-in-progress: false`；runner 本地 `upstream sync --ref "${{ matrix.tag }}" --depth 2000 --write`（**必须带 `--depth 2000`**：默认 `--depth=1` 浅拉没有历史 base blob，导致 `00-edition/0003` 在 `fba9543` 上 `git am --3way` 失败——首轮 CI run `51310358759` `track-canary` 实测抓到并已修）。上传主包与独立 Git 包后 `release prune --mode tracks`。
+  - `prune.mjs` `--mode tracks`：轨道内按**上游 tag 版本/时间戳**排序取每轨道 top 1（**不按 `published_at`**，防止旧上游构建晚完成顶掉新上游版本！），删除其它同轨道与非轨道 `v*` 遗留 Release（草稿不动、git tag 保留）；删后校验固定点。`ci.yml` 与 `git-upstream-sync.yml` 也统一用 `release track-tag` 发布并按轨道清理。`upload.mjs` 支持 `--tag/--title/--prerelease`（轨道 tag 自动派生标题和 prerelease 且 `ensureRelease` PATCH 同步 prerelease）；`prepare.mjs` 支持 `--tag` 和轨道行。
+- **首轮执行进度**：提交 `2f1dab6` 已推送，`series` run `51310359092` 成功。手动 dispatch run `51310358759`：canary 因上述 `--depth 1` 浅拉在 `work prepare` 失败；修复已以 `aebb483` 推送（新 `head_sha` 会自动重新武装 canary 暂停状态）；`track-stable`（`1.8.0`）在该轮继续跑（后台 watcher `bash-3pzac5dl` 盯到整轮结束）。下一步：等旧 run 结束后 dispatch 新 `upstream-sync.yml`（`force=false`），让缺失/已更新的轨道自动构建发布；最终 GitHub Releases 应只剩 `win7-1.8.0`（Stable）和 `win7-<最新 canary>` 两份（旧的 `v0.2.1`/`v0.2.0` 非轨道 Release 会被 track prune 删除，git tag 保留）。最后下载两份线上轨道包在 Win7 各验证启动/对话并写证据。
+
+## 完结追加：双轨上游 Release 已上线并通过两份线上包 Win7 真机复核（2026-12-23）
+
+- **代码提交**：`2f1dab6`（双轨机制 + optional L1 规则）与 `aebb483`（`upstream sync` 加 `--depth 2000` 修复 CI 浅拉缺 3-way base blob）均已推送 `main`。
+- **线上恰好两份 Release（`count=2`）**：
+  1. `win7-1.8.0` — `v0.2.1 (Kimi Code Desktop 1.8.0) [Stable]`，`prerelease=false`；主包 sha256 `2f894e280d88a42fd51b3f76b9f285c56f93a3df4399de421d5b97d45373f715`（334,867,537 字节），Git 包 sha256 `ed4de177…`（run `51310358759` 的 `track-stable` 构建，含完整门禁与 15/15 `check-bundle`）。
+  2. `win7-1.8.0-canary.20261223053650-fba9543` — `v0.2.1 (Kimi Code Desktop 1.8.0-canary.20261223053650-fba9543) [Canary]`，`prerelease=true`；主包 sha256 `be2fac0834d16aa07abf9876fc18674b852dddd3cccf3a11ff3749522d99db83`（335,027,629 字节），Git 包 sha256 `9b6e6fb4…`（run `51314359536` 的 `track-canary` 构建全绿；该轮门控跳过已最新 Stable、仅跑 Canary）。
+  - 旧 `v0.2.1`/`v0.2.0` 非轨道 Release 已被自动清理（git tag 保留未删）。本地用真实线上数据调 `runGate` 返回两轨道均 `track-release-already-up-to-date`、`include=[]`（下一次定时检查不会重复构建）。
+  - **4 个线上资产下载实测 sha256 全部与 API `digest` 一致**。
+- **两份线上包本身在 Win7（`6.1.7601`）实测 `allOk=true`**：Stable 包装后 `DisplayVersion=1.8.0`、模型+Bash 对话过；带运行中 Stable 进程升级到 Canary 包 `rc=0`、旧进程清零、`DisplayVersion=1.8.0-canary.20261223053650-fba9543`、模型+Bash 对话再过；PS `skipped-same` 等规则正常，配置/官方/System32 未动。证据 `reports/manual/win7-dual-track-online-verification-2026-12-23.{md,json}` 与 `dual-track-online-release-metadata-2026-12-23.json`。
+- 两份 Release 正文末尾已附「线上包 Win7 真机复核补记」，`edit` 后已核对标题/`prerelease` 标志与资产 `size/digest/state` 完全未变。Win7 当前留有线上最新 Canary 轨道包安装（未驻留运行），官方版未受影响。

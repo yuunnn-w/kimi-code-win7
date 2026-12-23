@@ -87,3 +87,26 @@ export function moneyParts(cents: number, currency: string): { symbol: string; n
       return { symbol: '', number: `${formatted} ${currency}` };
   }
 }
+
+// Quota-reset card helpers introduced by newer upstream pins (present in 1.8.0 and later canary,
+// absent in f36086c — check-stubs allows extra stub exports). Kept inert so the commercial quota
+// reset surface never produces numbers, reset-card titles, business-error branches or API locales.
+export function extractQuotaResetPercent(_cardName: string): string | null {
+  return null;
+}
+
+export function formatQuotaResetCardRowTitle(_cardName: string, _t: UsageTranslator): string {
+  return '';
+}
+
+export function formatQuotaResetTimestamp(_iso: string): string {
+  return '';
+}
+
+export function quotaResetApiLanguage(_locale: string): string {
+  return 'en-US';
+}
+
+export function isQuotaResetBusinessErrorCode(_code: string | undefined): boolean {
+  return false;
+}

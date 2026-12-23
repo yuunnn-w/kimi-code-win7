@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-23",
+  "method": "local work prepare per track tag + pnpm install --frozen-lockfile=false + overlay check + check-stubs + build:packages + tsdown + vite build:renderer + check-bundle + renderer asset qr-sec-count scan; work/ and upstream.json restored to main pin afterwards",
+  "mainPinControl": {
+    "pin": "kimi-code-desktop@1.8.0-canary.20261222081704-f36086c",
+    "checkStubsActiveRules": 12,
+    "checkStubsResult": "12 rule(s) verified",
+    "makeCheck": "7/7",
+    "npmTest": "57/57"
+  },
+  "allOk": true,
+  "results": [
+    {
+      "tag": "kimi-code-desktop@1.8.0",
+      "ok": true,
+      "uniqueSubstitutedModules": 15,
+      "upstreamPaths": [
+        "apps/desktop/src/main/diagnostics/telemetry.ts",
+        "apps/desktop/src/renderer/components/BusinessMembershipRevokedDialog.vue",
+        "apps/desktop/src/renderer/components/feedback/GlobalFeedbackDialog.vue",
+        "apps/desktop/src/renderer/components/settings/QuotaResetCardsSection.vue",
+        "apps/desktop/src/renderer/components/settings/QuotaResetHistoryPage.vue",
+        "apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts",
+        "apps/desktop/src/renderer/composables/useQuotaResetCards.ts",
+        "apps/desktop/src/renderer/lib/settingsTabs.ts",
+        "packages/account/src/managed-feedback-upload.ts",
+        "packages/account/src/managed-feedback.ts",
+        "packages/app-core/src/lib/planUsage.ts",
+        "packages/app-core/src/lib/upgrade.ts",
+        "packages/kap-server/src/services/telemetry.ts",
+        "packages/remote-control/src/device-client.ts",
+        "packages/remote-control/src/manager.ts"
+      ],
+      "qrSecCountHits": 0
+    },
+    {
+      "tag": "kimi-code-desktop@1.8.0-canary.20261223053650-fba9543",
+      "ok": true,
+      "uniqueSubstitutedModules": 15,
+      "upstreamPaths": [
+        "apps/desktop/src/main/diagnostics/telemetry.ts",
+        "apps/desktop/src/renderer/components/BusinessMembershipRevokedDialog.vue",
+        "apps/desktop/src/renderer/components/feedback/GlobalFeedbackDialog.vue",
+        "apps/desktop/src/renderer/components/settings/QuotaResetCardsSection.vue",
+        "apps/desktop/src/renderer/components/settings/QuotaResetHistoryPage.vue",
+        "apps/desktop/src/renderer/composables/useDesktopAnnouncement.ts",
+        "apps/desktop/src/renderer/composables/useQuotaResetCards.ts",
+        "apps/desktop/src/renderer/lib/settingsTabs.ts",
+        "packages/account/src/managed-feedback-upload.ts",
+        "packages/account/src/managed-feedback.ts",
+        "packages/app-core/src/lib/planUsage.ts",
+        "packages/app-core/src/lib/upgrade.ts",
+        "packages/kap-server/src/services/telemetry.ts",
+        "packages/remote-control/src/device-client.ts",
+        "packages/remote-control/src/manager.ts"
+      ],
+      "qrSecCountHits": 0
+    }
+  ]
+}

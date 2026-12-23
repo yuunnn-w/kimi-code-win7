@@ -168,9 +168,10 @@
         "limit5h",
         "from=kimi_code_desktop",
         "membership-revoked-dialog",
-        "global-feedback-dialog"
+        "global-feedback-dialog",
+        "qr-sec-count"
       ],
-      "why": "the renderer must contain none of the plan/quota/upgrade surfaces nor the BusinessMembershipRevokedDialog / GlobalFeedbackDialog templates and scoped CSS (their unique panel classes disappear only when L1 stubs replace the .vue files)"
+      "why": "the renderer must contain none of the plan/quota/upgrade surfaces nor the BusinessMembershipRevokedDialog / GlobalFeedbackDialog / QuotaResetCardsSection templates and scoped CSS (qr-sec-count is unique to QuotaResetCardsSection.vue and disappears only when its optional L1 stub replaces it; already absent on older pins without that component)"
     }
   ]
 }

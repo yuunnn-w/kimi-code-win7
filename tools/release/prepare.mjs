@@ -9,12 +9,13 @@ import { COMPAT_DIR, DIST_DIR, REPORTS_DIR } from '../lib/paths.mjs';
 import path from 'node:path';
 import { readActiveSeries, parsePatch } from '../lib/patchset.mjs';
 import { readUpstream } from '../lib/upstream.mjs';
+import { trackOfUpstreamTag, readTracksConfig } from './tracks.mjs';
 
 export function upstreamVersionOf(pin) {
   return pin.replace(/^kimi-code(-desktop)?@/, '');
 }
 
-export async function gather(version) {
+export async function gather(version, releaseTag = null) {
   const doc = await readUpstream();
   const rootPkg = await readJson(resolveRepo('package.json'));
   const series = await readActiveSeries();
@@ -66,6 +67,7 @@ export async function gather(version) {
     : null;
   return {
     version: version ?? rootPkg.version,
+    releaseTag: releaseTag ?? `v${version ?? rootPkg.version}`,
     upstream: { repository: doc.repository, tag: doc.tracking.pin, commit: doc.tracking.commit, version: upstreamVersionOf(doc.tracking.pin) },
     git: gitCfg ? { tag: gitCfg.upstream.tag, version: gitCfg.upstream.version } : null,
     appliedEdition: applied ? { id: applied.edition, rules: (applied.substitutions ?? []).map((x) => x.upstreamPath) } : null,
@@ -98,15 +100,22 @@ export function currentVerdictSection(markdown) {
 
 export function render(data) {
   const lines = [];
+  const releaseTag = data.releaseTag || `v${data.version}`;
+  const trackId = trackOfUpstreamTag(data.upstream.tag ?? '');
   lines.push(`# kimi-code-win7 ${data.version} — built against Kimi Code Desktop ${data.upstream.version}`);
   lines.push('');
   lines.push(`上游 / Upstream: [\`${data.upstream.tag}\`](${data.upstream.repository}/releases/tag/${encodeURIComponent(data.upstream.tag)}) — commit \`${data.upstream.commit}\`.`);
   lines.push('');
+  if (trackId) {
+    const label = readTracksConfig().tracks.find((t) => t.id === trackId)?.label ?? trackId;
+    lines.push(`Track / 轨道: **${label}** (${trackId === 'canary' ? '跟踪上游最新预发布版本 / tracks newest upstream pre-release' : '跟踪上游最新正式版本 / tracks newest upstream stable release'})`);
+    lines.push('');
+  }
   // The release body is generated from records kept over time, and a record of one upload is not a
   // statement about today's asset - CI publishes its own build whenever it runs green. So the notes
   // say how to check what is live, instead of asserting a size or hash that will silently go stale.
-  lines.push('哪个安装包现在挂在 v' + data.version + ' 上：读 `gh api repos/<repo>/releases/tags/v' + data.version + '` 的 `assets[].size / digest / state`，或跑 `node tools/cli.mjs release upload`（一致时它打印 `already on v… (<size>, state=uploaded)`）。下文按时间记录里出现的字节数与 sha256 是那一次上传的记录，不是对当前状态的断言。');
-  lines.push('Which installer is live on v' + data.version + ' today: read `gh api repos/<repo>/releases/tags/v' + data.version + '` (`assets[].size / digest / state`), or run `node tools/cli.mjs release upload`, which reports the match instead of re-uploading. Sizes and hashes quoted later in these notes are records of specific uploads, not claims about the current asset.');
+  lines.push('哪个安装包现在挂在 ' + releaseTag + ' 上：读 `gh api repos/<repo>/releases/tags/' + releaseTag + '` 的 `assets[].size / digest / state`，或跑 `node tools/cli.mjs release upload`（一致时它打印 `already on v… (<size>, state=uploaded)`）。下文按时间记录里出现的字节数与 sha256 是那一次上传的记录，不是对当前状态的断言。');
+  lines.push('Which installer is live on ' + releaseTag + ' today: read `gh api repos/<repo>/releases/tags/' + releaseTag + '` (`assets[].size / digest / state`), or run `node tools/cli.mjs release upload`, which reports the match instead of re-uploading. Sizes and hashes quoted later in these notes are records of specific uploads, not claims about the current asset.');
   lines.push('');
   const done = (data.surfaces ?? []).filter((x) => x.status === 'implemented').length;
   const declared = (data.surfaces ?? []).filter((x) => x.status === 'declared').length;
@@ -205,7 +214,7 @@ export function render(data) {
 }
 
 export async function run(argv) {
-  const data = await gather(argv['--version']);
+  const data = await gather(argv['--version'], argv['--tag'] ?? null);
   if (data.patches.length === 0) fail('the series is empty — nothing to release');
   await mkdir(DIST_DIR, { recursive: true });
   const notes = render(data);
@@ -215,6 +224,6 @@ export async function run(argv) {
   log(`release notes: dist/release-notes.md (${data.patches.length} patches, upstream ${data.upstream.version})`);
   const assets = data.artifacts.map((a) => `"${resolveRepo(a)}"`).join(' ');
   log('');
-  log(`gh release create v${data.version} --target=$(git rev-parse HEAD) ${assets || '/* no binaries */'} --title "v${data.version} (Kimi Code Desktop ${data.upstream.version})" --notes-file dist/release-notes.md`);
+  log(`gh release create ${data.releaseTag} --target=$(git rev-parse HEAD) ${assets || '/* no binaries */'} --title "v${data.version} (Kimi Code Desktop ${data.upstream.version})" --notes-file dist/release-notes.md`);
   return { ok: true, data, notesFile };
 }

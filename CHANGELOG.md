@@ -5,10 +5,13 @@
 
 ## [Unreleased]
 
-### CI Release 保留策略
+### 双轨上游发布、按轨道保留 Release 与跨版本可选 L1 别名
 
-- **只保留最新两份 GitHub Release**：新增 CLI 子命令 `release prune`（`tools/release/prune.mjs`，`node tools/cli.mjs release prune --keep 2 [--tag ...] [--dry-run]`）与 Makefile 目标 `make release-prune`。它分页拉取全部 Release，排除草稿（普通版与 prerelease 都计入发布数量），按发布时间只保留最新 `keep`（默认 2）份并保护 `currentTag`（本次刚发布的 tag 绝不误删）；删除多余的旧 GitHub Release（**保留对应 git tag**，不影响历史 commit/tag 引用），删除请求对 HTTP 404 幂等容忍（兼容多个 CI 任务并发清理），删完重新拉取 API 校验非草稿 Release 数量不超过上限，否则报错失败。
-- **接入 CI 构建发布之后**：`ci.yml` 的 `app` 在「发布安装包 + 独立 Git 包 + 更新 Release 正文」步骤成功后新增独立步骤 `keep only the newest two releases`（`if: success() && github.event_name != 'pull_request'`）执行清理；`git-upstream-sync.yml` 在「构建通过 → 发布资产与正文 → 推送 `main`」成功后同样执行。构建或发布失败时不触发清理。纯选择逻辑与 CI 接线均有单测覆盖；当前仓库多余的最老 Release（`v0.1.0`）也已被清理至只剩最新两份。
+- **CI 上游同步改为双轨自动构建发布（不再走只开 bump PR 等人合并的旧流程）**：`upstream-sync.yml` 独立跟踪上游最新正式版（`kimi-code-desktop@X.Y.Z`）与最新预发布 canary（`kimi-code-desktop@*-canary.*`）。门控脚本 `tools/ci/upstream-tracks-gate.mjs` 只在各自轨道内选最新 tag（避免预发布版本号/时间戳高于正式版导致正式版被漏掉），按轨道独立判断「该轨道最新 Release 是否已在 GitHub 发布且带完整主安装包资产」（缺失自动补建自愈）与「该轨道上次真正执行的构建 job 是否失败且本仓库无新提交」（只暂停失败的轨道，不互相影响；手动 `workflow_dispatch` 支持 `force=true` 覆盖）。矩阵 `max-parallel: 2`、`fail-fast: false` 并行构建，各自在 runner 本地 `upstream sync --ref --write` 指定上游 tag（绝不把 pin 改动推回 `main`），跑完整 `build dist` 全门禁后发布。
+- **Release 只保留最新两份轨道 Release**：本仓库 Release 统一使用轨道 tag `win7-<上游版本>`——一份 `Stable`（标题 `[Stable]`、`prerelease=false`）跟随上游最新正式版，一份 `Canary`（标题 `[Canary]`、`prerelease=true`）跟随上游最新预发布。新增 `tools/release/tracks.mjs` 与 `config/upstream-tracks.json`；`release prune` 新增 `--mode tracks`（`tools/release/prune.mjs`）只保留每轨道最新一份并清除旧同轨道与非轨道遗留 `v*` Release（保护 `currentTag`、git tag 保留不动、删后 API 复核），`ci.yml` 与 `git-upstream-sync.yml` 的发布也统一改为发布到当前 pin 所属轨道 tag 并按轨道清理。`upload.mjs` 新增 `--tag`/`--title`/`--prerelease`（轨道 tag 默认自动派生标题和 prerelease 标志）；`release prepare` 新增 `--tag` 并在正文写明所属轨道。
+- **跨版本兼容：L1 `optional: true` 可选别名规则**：`overlay/companion/build/index.mjs` 导出 `activeReplacementRules`（插件、`check-stubs.mjs`、`check-bundle.mjs` 三处共用）——`optional: true` 的规则仅当目标 `upstreamPath` 在当前上游源码树里存在时生效并纳入 `check-bundle` 必触发清单；老 pin 没有该文件时自动跳过。本系列同时兼容 `f36086c`（12 条基础规则）、`1.8.0` 正式版与更新 canary（12 + 3 = 15 条全部触发）。
+- **商业面补齐：配额重置卡（quota reset）**：上游在 `1.8.0` 及更新 canary 的 `planUsage.ts` 新增 5 个配额重置辅助导出（`extractQuotaResetPercent` 等），并在设置与移动设置里新增 `useQuotaResetCards` composable 和 `QuotaResetCardsSection.vue` / `QuotaResetHistoryPage.vue` 组件。`stubs/planUsage.ts` 补齐 5 个惰性安全导出（`check-stubs` 只要求不缺导出，老 pin 允许多余导出）；用 3 条 `optional: true` L1 规则把 composable 替换为零网络请求的空控制器、两个 `.vue` 替换为不渲染组件。`config/package-assertions.json` 新增渲染产物 `noStringsIn` 断言 `qr-sec-count`（配额重置卡组件独有 CSS 类名，全树仅出现在该 `.vue` 中），证明新轨道上该商业 UI 确实未进入打包产物。
+- **测试与文档**：新增轨道分类/选最新/保留策略/门控独立暂停与自愈/optional 规则生效等纯函数单测与 CI 接线断言；`Makefile` 的 `release-prune` 支持 `MODE=tracks`（默认轨道模式）与 `DRY_RUN=1` 预览；同步更新 README、`docs/upstream-sync-runbook.md`、`docs/architecture.md` 并新增 ADR-0014。
 
 ## [0.2.1] - 2026-12-23
 

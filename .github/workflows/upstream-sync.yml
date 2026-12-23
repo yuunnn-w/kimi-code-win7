@@ -1,68 +1,123 @@
 name: upstream-sync
 
-# Policy (see tools/ci/upstream-gate.mjs):
-#   * run when upstream has published a newer desktop release than our pin;
-#   * skip when the previous run of this workflow failed and this repository has no new commits
-#     since that failure — a broken series is a signal to act on, not something to retry hourly.
+# Two independent upstream tracks:
+#   * canary (pre-release): newest `kimi-code-desktop@X.Y.Z-canary.<ts>-<sha>` tag;
+#   * stable  (official):   newest `kimi-code-desktop@X.Y.Z` tag.
+# Each track is checked independently and built in parallel when its newest tag has no published
+# track release yet on this repo. After build + publish succeed, release prune --mode tracks keeps
+# only the newest release of each track (and removes legacy non-track releases).
+# Per-track failure rule: if that track's last executed build job failed on the same repo head_sha
+# (no new commit on this repository since that failure), only that track pauses until a new commit
+# lands (or a maintainer runs workflow_dispatch with force=true).
+
 on:
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force rebuild each track latest tag even if already published or paused'
+        required: false
+        default: false
+        type: boolean
   repository_dispatch:
     types: [upstream-release]
 
 permissions:
   contents: write
-  pull-requests: write
   actions: read
 
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
 jobs:
-  bump:
+  gate:
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.gate.outputs.matrix }}
+      count: ${{ steps.gate.outputs.count }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-
-      - name: decide whether to run
+      - name: decide per-track releases to build
         id: gate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIT_SHA: ${{ github.sha }}
-          WORKFLOW_NAME: upstream-sync.yml
-        run: node tools/ci/upstream-gate.mjs
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+        run: node tools/ci/upstream-tracks-gate.mjs
 
-      - name: try the newest upstream tag
-        if: steps.gate.outputs.run == 'true'
+  build-and-release:
+    name: track-${{ matrix.track }}
+    needs: gate
+    if: needs.gate.outputs.count != '0'
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.gate.outputs.matrix) }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: git identity
         run: |
-          git config --global user.name "kimi-code-win7 patchset"
-          git config --global user.email "patchset@kimi-code-win7.invalid"
-          node tools/cli.mjs upstream bump --ref "${{ steps.gate.outputs.upstream_tag }}" | tee bump.log
-          grep -q 'series applies cleanly' bump.log
-
-      # A clean result becomes a branch + PR: moving the pin is still a human decision, but the
-      # re-roll and the verification are done.
-      - name: open the bump PR
-        if: steps.gate.outputs.run == 'true'
+          git config --global user.name "ci"
+          git config --global user.email "ci@invalid"
+          git config --global core.longpaths true
+      - run: npm install --global pnpm@10.33.0
+      # Point runner-local upstream.json at this track's target tag. Never pushed back to main:
+      # main's pin and patch history stay stable while stable and canary builds run independently.
+      - name: fetch and pin this track tag locally on the runner
+        run: |
+          node tools/cli.mjs upstream sync --ref "${{ matrix.tag }}" --write
+      - run: node tools/cli.mjs work prepare
+      - name: verify overlay and stub surfaces on this track upstream
+        run: |
+          node tools/cli.mjs overlay check
+          node tools/cli.mjs edition check-stubs
+      - run: node tools/cli.mjs lockfile use
+      - run: node tools/cli.mjs build install
+      - name: fetch the pinned vendor tooling
+        run: node tools/cli.mjs vendor fetch
+      - name: build the full Win7 installer for this track (all gates in recipe)
+        shell: bash
+        env:
+          DEBUG: electron-builder
+        run: |
+          node tools/cli.mjs build dist 2>&1 | tee ci-track-build-dist.log
+          exit "${PIPESTATUS[0]}"
+      - name: publish this track release and prune old releases
+        if: success()
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_TAG: ${{ steps.gate.outputs.upstream_tag }}
         run: |
-          branch="bump/${UPSTREAM_TAG}"
-          git checkout -B "$branch"
-          node tools/cli.mjs upstream bump --ref "$UPSTREAM_TAG" --apply || exit 1
-          git commit -am "upstream: pin $UPSTREAM_TAG"
-          git push -f origin "$branch"
-          gh pr create --head "$branch" --base main --title "upstream: pin $UPSTREAM_TAG" \
-            --body "Automated by upstream-sync. Pin moved from $(git show HEAD~1:upstream.json | grep -o '"pin": "[^"]*"' || true) to $UPSTREAM_TAG; patch series re-rolled against it. Reports: see the run artifacts." || true
-
-      - name: reports
+          TAG="${{ matrix.release_tag }}"
+          node tools/cli.mjs release upload --tag "$TAG"
+          shopt -s nullglob
+          git_assets=(dist/git/Git-*-Win7-x64.exe)
+          if [ "${#git_assets[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${git_assets[@]}" --clobber
+          fi
+          node tools/cli.mjs release prepare --tag "$TAG"
+          gh release edit "$TAG" --notes-file dist/release-notes.md
+          node tools/cli.mjs release prune --mode tracks --tag "$TAG"
+      - name: keep the packaging transcript
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: upstream-sync-reports
-          path: |
-            reports/patch-drift.json
-            bump.log
+          name: build-dist-log-${{ matrix.track }}
+          path: ci-track-build-dist.log
+          if-no-files-found: error

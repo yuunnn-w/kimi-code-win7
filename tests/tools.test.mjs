@@ -1267,14 +1267,130 @@ test('commercial surface inventory is fully decided: 9 implemented, 3 kept uncha
   assert.equal(edition.features['feedback.upload'], false);
   assert.equal(edition.features['remoteControl'], false);
   const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
-  assert.equal(aliases.replacements.length, 12);
+  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 12, '12 base commercial rules');
+  assert.equal(aliases.replacements.filter((r) => r.optional).length, 3, '3 optional cross-version quota-reset rules');
   const series = readFileSync('patches/series', 'utf8');
   assert.ok(series.includes('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
   assert.ok(existsSync('patches/00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
   const pa = JSON.parse(readFileSync('config/package-assertions.json', 'utf8'));
   assert.ok(JSON.stringify(pa.mustContain).includes('Feedback upload is disabled in Kimi Code Community.'));
   const rendNoStrings = pa.noStringsIn.find((g) => g.where === 'dir:resources/desktop-dist/assets');
-  assert.ok(rendNoStrings.strings.includes('membership-revoked-dialog') && rendNoStrings.strings.includes('global-feedback-dialog'));
+  assert.ok(rendNoStrings.strings.includes('membership-revoked-dialog') && rendNoStrings.strings.includes('global-feedback-dialog') && rendNoStrings.strings.includes('qr-sec-count'));
+});
+
+test('optional L1 alias rules apply only when upstream file exists (activeReplacementRules)', async () => {
+  const { activeReplacementRules } = await import('../overlay/companion/build/index.mjs');
+  const rules = [
+    { upstreamPath: 'always.ts', target: 'a.ts' },
+    { upstreamPath: 'new-only.ts', target: 'b.ts', optional: true },
+  ];
+  const oldPin = activeReplacementRules(rules, '/fake-root', (p) => String(p).endsWith('always.ts'));
+  assert.deepEqual(oldPin.map((r) => r.upstreamPath), ['always.ts'], 'optional rule excluded when upstream file missing');
+  const newPin = activeReplacementRules(rules, '/fake-root', () => true);
+  assert.deepEqual(newPin.map((r) => r.upstreamPath), ['always.ts', 'new-only.ts'], 'optional rule included when upstream file exists');
+});
+
+
+test('upstream tracks: classification, per-track newest tag, track release tags and titles', async () => {
+  const m = await import('../tools/release/tracks.mjs');
+  assert.equal(m.trackOfUpstreamTag('kimi-code-desktop@1.8.0'), 'stable');
+  assert.equal(m.trackOfUpstreamTag('kimi-code-desktop@1.8.0-canary.20261223053650-fba9543'), 'canary');
+  assert.equal(m.trackOfUpstreamTag('kimi-code-desktop@1.8.0-beta.20261223000000-abcdef0'), null);
+  const tags = [
+    'kimi-code-desktop@1.8.0-canary.20261222081704-f36086c',
+    'kimi-code-desktop@1.8.0',
+    'kimi-code-desktop@1.7.2',
+    'kimi-code-desktop@1.8.0-canary.20261223053650-fba9543',
+  ];
+  assert.equal(m.selectNewestUpstreamTagForTrack(tags, 'stable'), 'kimi-code-desktop@1.8.0', 'stable track ignores higher/newer canaries');
+  assert.equal(m.selectNewestUpstreamTagForTrack(tags, 'canary'), 'kimi-code-desktop@1.8.0-canary.20261223053650-fba9543');
+  assert.equal(m.selectNewestUpstreamTagForTrack(['kimi-code-desktop@1.8.0'], 'canary'), null, 'empty track returns null');
+  const rt = m.trackReleaseTagForUpstream('kimi-code-desktop@1.8.0-canary.20261223053650-fba9543');
+  assert.equal(rt, 'win7-1.8.0-canary.20261223053650-fba9543');
+  assert.equal(m.trackOfReleaseTag(rt), 'canary');
+  assert.equal(m.trackOfReleaseTag('win7-1.8.0'), 'stable');
+  assert.equal(m.trackOfReleaseTag('v0.2.1'), null, 'legacy v* tags are not track releases');
+  assert.equal(m.releaseTitleForTrack('0.2.1', 'kimi-code-desktop@1.8.0', 'stable'), 'v0.2.1 (Kimi Code Desktop 1.8.0) [Stable]');
+  assert.equal(m.prereleaseFlagForTrack('canary'), true);
+  assert.equal(m.prereleaseFlagForTrack('stable'), false);
+});
+
+test('track-mode release prune keeps newest release per track only and cleans legacy v* releases', async () => {
+  const { selectTrackReleasesToPrune } = await import('../tools/release/prune.mjs');
+  const list = [
+    { id: 1, tag_name: 'win7-1.8.0', published_at: '2026-12-22T00:00:00Z' },
+    { id: 2, tag_name: 'win7-1.8.0-canary.20261221034113-9d2c7ea', published_at: '2026-12-21T00:00:00Z' },
+    { id: 3, tag_name: 'win7-1.8.0-canary.20261223053650-fba9543', published_at: '2026-12-23T06:00:00Z' },
+    { id: 4, tag_name: 'v0.2.1', published_at: '2026-12-23T07:00:00Z' },
+    { id: 5, tag_name: 'v0.2.0', published_at: '2026-12-23T05:00:00Z' },
+    { id: 6, tag_name: 'win7-draft', published_at: '2026-12-24T00:00:00Z', draft: true },
+  ];
+  const plan = selectTrackReleasesToPrune(list, { currentTag: 'win7-1.8.0-canary.20261223053650-fba9543' });
+  assert.deepEqual(plan.keep, ['win7-1.8.0', 'win7-1.8.0-canary.20261223053650-fba9543']);
+  // Assert exact set regardless of equal timestamps in synthetic fixture
+  assert.deepEqual([...plan.prune.map((x) => x.tag_name)].sort(), ['v0.2.0', 'v0.2.1', 'win7-1.8.0-canary.20261221034113-9d2c7ea'].sort(), 'prunes older canary and all legacy non-track releases, keeps one per track');
+  assert.ok(!plan.prune.some((x) => x.tag_name === 'win7-draft'), 'drafts never pruned');
+
+  // Race safety: an OLDER upstream build finishing LATER (newer published_at, older canary timestamp) never evicts newer upstream
+  const partial = selectTrackReleasesToPrune(list.filter((x) => x.tag_name !== 'win7-1.8.0'), { currentTag: 'win7-1.8.0-canary.20261221034113-9d2c7ea' });
+  assert.equal(partial.keep.length, 1);
+  assert.ok(partial.keep.includes('win7-1.8.0-canary.20261223053650-fba9543'), 'track keeps latest upstream version by tag version, not completion time or currentTag');
+  assert.ok(partial.prune.some((x) => x.tag_name === 'v0.2.1'), 'legacy non-track release pruned once track mode runs');
+  assert.ok(!partial.keep.includes('v0.2.1'), 'legacy currentTag never occupies a track slot');
+  // Late-finishing older canary with newer published_at still loses to newer upstream canary
+  const lateOld = selectTrackReleasesToPrune([
+    { id: 21, tag_name: 'win7-1.8.0-canary.20261223053650-fba9543', published_at: '2026-12-23T06:00:00Z' },
+    { id: 22, tag_name: 'win7-1.8.0-canary.20261222081704-f36086c', published_at: '2026-12-23T08:00:00Z' },
+  ], { currentTag: 'win7-1.8.0-canary.20261222081704-f36086c' });
+  assert.deepEqual(lateOld.keep, ['win7-1.8.0-canary.20261223053650-fba9543'], 'late-published older upstream canary does not evict newer upstream canary');
+});
+
+test('per-track upstream gate decisions: independent failure pause, already-published skip and self-healing', async () => {
+  const g = await import('../tools/ci/upstream-tracks-gate.mjs');
+  const base = { headSha: 'repoA', track: 'canary', targetTag: 'kimi-code-desktop@1.8.0-canary.1-a', alreadyPublished: false, force: false };
+  assert.equal(g.decideTrack({ ...base, targetTag: null }).run, false);
+  assert.equal(g.decideTrack({ ...base, targetTag: 'kimi-code-desktop@1.8.0' }).run, false, 'mismatched track target rejected');
+  assert.equal(g.decideTrack(base).run, true, 'missing track release builds');
+  assert.equal(g.decideTrack({ ...base, previous: { conclusion: 'failure', headSha: 'repoA' } }).reason, 'previous-run-failed-and-repo-unchanged');
+  assert.equal(g.decideTrack({ ...base, previous: { conclusion: 'failure', headSha: 'repoA' } }).run, false, 'failed on unchanged HEAD pauses track');
+  assert.equal(g.decideTrack({ ...base, previous: { conclusion: 'failure', headSha: 'repoOLD' } }).run, true, 'new commit on repo re-arms track');
+  assert.equal(g.decideTrack({ ...base, previous: { conclusion: 'failure', headSha: 'repoA' }, force: true }).run, true, 'force overrides failure pause');
+  assert.equal(g.decideTrack({ ...base, alreadyPublished: true }).reason, 'track-release-already-up-to-date', 'already published track latest skips');
+
+  // Per-track prior run lookup ignores gate-skipped runs and other track jobs
+  const runs = [
+    { id: 11, status: 'completed', head_sha: 'repoA', created_at: '2026-12-23T03:00:00Z' },
+    { id: 10, status: 'completed', head_sha: 'repoA', created_at: '2026-12-23T02:00:00Z' },
+  ];
+  const jobsByRunId = {
+    11: [{ name: 'track-canary', conclusion: 'skipped' }, { name: 'track-stable', conclusion: 'failure' }],
+    10: [{ name: 'track-canary', conclusion: 'failure' }, { name: 'track-stable', conclusion: 'success' }],
+  };
+  assert.deepEqual(g.pickRelevantPriorTrackRun(runs, jobsByRunId, 'canary'), { conclusion: 'failure', headSha: 'repoA', createdAt: '2026-12-23T02:00:00Z' });
+  assert.equal(g.pickRelevantPriorTrackRun(runs, jobsByRunId, 'stable').conclusion, 'failure', 'stable previous failure looked up independently');
+
+  const tags = ['kimi-code-desktop@1.8.0', 'kimi-code-desktop@1.8.0-canary.20261223053650-fba9543'];
+  const rels = [{
+    tag_name: 'win7-1.8.0-canary.20261223053650-fba9543',
+    draft: false,
+    assets: [{ name: 'kimi-code-win7-0.2.1+upstream-x-win-x64.exe', state: 'uploaded' }],
+  }];
+  const all = g.decideAllTracks({ tags, releases: rels, headSha: 'repoA', previousByTrack: {}, force: false });
+  assert.deepEqual(all.include.map((x) => x.track), ['stable'], 'only missing stable track scheduled when canary latest already published');
+  const relsEmpty = [{ tag_name: 'win7-1.8.0-canary.20261223053650-fba9543', draft: false, assets: [] }];
+  const heal = g.decideAllTracks({ tags, releases: relsEmpty, headSha: 'repoA', previousByTrack: {}, force: false });
+  assert.deepEqual(heal.include.map((x) => x.track).sort(), ['canary', 'stable'], 'empty track release without uploaded installer is not treated as published (self-heals)');
+});
+
+test('dual-track upstream-sync workflow wiring matches gate and track prune mode', () => {
+  const w = readFileSync('.github/workflows/upstream-sync.yml', 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(w.includes('node tools/ci/upstream-tracks-gate.mjs'), 'gate runs per-track gate script');
+  assert.ok(w.includes('name: track-${{ matrix.track }}'), 'matrix job names match track-<track> used by pickRelevantPriorTrackRun');
+  assert.ok(w.includes('fail-fast: false'), 'one track failing never cancels the other track');
+  assert.ok(w.includes('upstream sync --ref "${{ matrix.tag }}" --write'), 'runner-local upstream.json pinned per track tag');
+  assert.ok(!w.includes('git push origin'), 'track builds never push pin changes back to main');
+  assert.ok(w.includes('release upload --tag "$TAG"') && w.includes('release prune --mode tracks --tag "$TAG"'), 'publishes and prunes in track mode');
+  assert.ok(w.includes('build-dist-log-${{ matrix.track }}'), 'per-track log artifact names avoid upload-artifact name collisions');
 });
 
 test('CI workflows: Git upstream release pipeline gates release on build success; ci app skips release on PRs', async () => {
@@ -1289,9 +1405,9 @@ test('CI workflows: Git upstream release pipeline gates release on build success
   assert.ok(ci.includes("if: github.event_name != 'pull_request'"), 'ci.yml publish step does not publish on PRs');
   assert.ok(ci.includes('dist/git/Git-*-Win7-x64.exe'), 'ci.yml uploads standalone Git installer too');
   for (const wf of [['ci.yml', ci], ['git-upstream-sync.yml', gwf]]) {
-    assert.ok(wf[1].includes('release prune --keep 2'), `${wf[0]} prunes old releases after publish keeping newest two`);
-    assert.ok(wf[1].indexOf('gh release edit') < wf[1].indexOf('release prune --keep 2'), `${wf[0]} prune runs after release notes publish`);
-    assert.ok(wf[1].includes('keep only the newest two releases'), `${wf[0]} has a dedicated release-retention step`);
+    assert.ok(wf[1].includes('release prune --mode tracks'), `${wf[0]} prunes releases in per-track mode after publish`);
+    assert.ok(wf[1].indexOf('gh release edit') < wf[1].indexOf('release prune --mode tracks'), `${wf[0]} prune runs after release notes publish`);
+    assert.ok(wf[1].includes('keep only the latest release of each upstream track'), `${wf[0]} has a dedicated track-retention step`);
   }
 });
 

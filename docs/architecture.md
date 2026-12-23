@@ -7,17 +7,17 @@
 ## 目录契约
 
 ```
-upstream.json      唯一的上游 pin（repository + ref + commit），工具读写
+upstream.json      主工作树默认上游 pin（repository + ref + commit）；CI 双轨构建在 runner 本地改写它而不回推 main
 patches/           唯一允许改动上游源码的地方（series 顺序 + 元数据契约）
 overlay/           我们新增的文件；目录结构与工作树一一对应，只新增不覆盖
   companion/**     项目自有代码，落到工作树的 companion/ 命名空间
 tools/             维护者 CLI（纯 Node ESM，零依赖）：
                      upstream/{sync,bump} work/patch/* overlay/check edition/check-stubs
                      audit/surface win7/{imports,depends,symbols} kit/{build,install,smoke}
-                     build/run vendor/{fetch,ucrt} ci/{upstream-gate,git-upstream-gate,git-tag}
-                     git/{adapt,package,bump-pin} release/{prepare,upload} doctor check
+                     build/run vendor/{fetch,ucrt} ci/{upstream-gate,upstream-tracks-gate,git-upstream-gate,git-tag}
+                     git/{adapt,package,bump-pin} release/{prepare,upload,prune,tracks} doctor check
 modules/           独立的第三方适配模块（当前为 modules/git-for-windows-win7/：自带 pin、补充 C 实现与独立 NSIS 脚本）
-config/            工具读取的声明式清单（审计信号、Win7 API 表、构建配方）
+config/            工具读取的声明式清单（审计信号、Win7 API 表、构建配方、upstream-tracks.json 双轨配置）
 compat/            内置 Win7 兼容层的 C 源码与构建脚本（产物在 compat/out，不提交）
 assets/            提交进仓库的第三方小体积兼容工件（MIT，可再分发）
 vendor/            下载得到的较大工件 + manifest.json（sha256 固定）
@@ -33,7 +33,7 @@ Makefile           稳定动词；所有实现都在 tools/
 | 层 | 机制 | 位置 | 什么时候用 |
 | --- | --- | --- | --- |
 | L0 | 声明式特性矩阵（`__KIMI_EDITION__` define，代码里读裸标识符） | `overlay/companion/edition/edition.json`（进程身份/KIMI_CODE_HOME 由 `companion/build` 生成的 `win7-bootstrap.cjs` 经 main `banner` 首行加载） | 隐藏/替换一个界面入口、产品身份与特性开关 |
-| L1 | 构建期整模块替换（别名） | `overlay/companion/build/{index.mjs,aliases.json,stubs/}` | 上游一个模块整体属于商业功能 |
+| L1 | 构建期整模块替换（别名；`optional: true` 规则仅在目标文件存在的新上游 pin 上生效） | `overlay/companion/build/{index.mjs,aliases.json,stubs/}` | 上游一个模块整体属于商业功能；跨正式/预发布版本某模块时有时无时用 optional 规则 |
 | L2 | 叠加文件 | `overlay/**` | 我们自己的代码、配置、脚本 |
 | L3 | 行级补丁 | `patches/` | 上游的注册点/配置点（workspace、build config、打包） |
 | L4 | 二进制与依赖层 | `compat/`（前转件+实现）、`tools/win7/relink.mjs`（同名模块内换导入名）、`tools/win7/shimimports.mjs`（把静态与 delay-load import descriptor 改归属到 kit）、`tools/win7/procprng.mjs` 与 `tools/win7/lookup.mjs`（运行期 `GetProcAddress` 动态查找改指向 kit）、`vendor/`、workspace `overrides` | 预编译 PE、native addon、第三方库、运行期动态符号解析 |

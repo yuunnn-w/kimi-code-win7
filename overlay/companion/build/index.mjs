@@ -98,11 +98,22 @@ export function bootstrapSource(edition, win7Plan) {
  * @param {{workspaceRoot?: string, log?: (msg: string) => void, bootstrap?: boolean}} [options]
  * @returns a Rollup/Rolldown/Vite plugin
  */
+/**
+ * Rules active on a given upstream tree: rules marked `optional: true` apply only when their
+ * `upstreamPath` exists in that tree (so one series spans older and newer upstream pins where a
+ * commercial module was introduced later). Shared by the bundler plugin, check-stubs and check-bundle.
+ */
+export function activeReplacementRules(rules, workspaceRoot, exists = existsSync) {
+  return (rules ?? []).filter((rule) => !rule.optional || exists(path.join(workspaceRoot, rule.upstreamPath)));
+}
+
 export function editionPlugin(options = {}) {
   const workspaceRoot = options.workspaceRoot ?? process.cwd();
   const log = options.log ?? (() => {});
   const aliases = readAliases();
-  const byUpstreamPath = new Map(aliases.replacements.map((rule) => [normalize(path.join(workspaceRoot, rule.upstreamPath)), rule]));
+  const activeRules = activeReplacementRules(aliases.replacements, workspaceRoot);
+  const activePaths = new Set(activeRules.map((rule) => rule.upstreamPath));
+  const byUpstreamPath = new Map(activeRules.map((rule) => [normalize(path.join(workspaceRoot, rule.upstreamPath)), rule]));
   /** upstreamPath -> { … } — one entry per rule that actually changed a resolution */
   const substitutions = new Map();
   const buildNames = options.build ? [options.build] : [];
@@ -155,7 +166,7 @@ export function editionPlugin(options = {}) {
       // can require every rule to have fired in at least one of them and see which.
       const previous = existsSync(target) ? JSON.parse(readFileSync(target, 'utf8')) : { substitutions: [], builds: [] };
       const keyOf = (item) => `${item.upstreamPath} ${item.requester ?? ''}`;
-      const byRule = new Map((previous.substitutions ?? []).map((item) => [keyOf(item), item]));
+      const byRule = new Map((previous.substitutions ?? []).filter((item) => activePaths.has(item.upstreamPath)).map((item) => [keyOf(item), item]));
       for (const item of substitutions.values()) byRule.set(keyOf(item), item);
       const report = {
         generatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),

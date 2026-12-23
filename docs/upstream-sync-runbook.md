@@ -2,7 +2,27 @@
 
 上游 desktop 几乎每天出 canary tag。这个项目的日常只有一件事：**把 pin 往前移，并让工具告诉我们代价。**
 
-## 日常循环
+## CI 双轨自动跟踪（当前生效）
+
+仓库线上只保留**最新两份** GitHub Release，分别对应上游两条发布轨道各自的最新版本（不是按版本号大小或总发布时间挑两份——上游 canary 的基础版本/时间戳常常高于新出的正式版，混在一起排序会丢掉正式版或留两个预发布）：
+
+| 轨道 | 匹配的上游 tag | 本仓库 Release tag 规则 | GitHub `prerelease` 标志 | Release 标题格式 |
+| --- | --- | --- | --- | --- |
+| 正式版 `stable` | `kimi-code-desktop@X.Y.Z`（严格三段纯数字版本，无后缀） | `win7-<上游版本>`（如 `win7-1.8.0`） | `false`（占 GitHub Latest 位） | `v<本仓库版本> (Kimi Code Desktop <上游版本>) [Stable]` |
+| 预发布 `canary` | `kimi-code-desktop@X.Y.Z-canary.<时间戳>-<sha>` | `win7-<上游版本>` | `true` | 同上后缀 `[Canary]` |
+
+规则与实现位置：
+
+- **轨道配置**：`config/upstream-tracks.json`；纯分类/比较/Release tag 函数在 `tools/release/tracks.mjs`。分类只在各自轨道内部做，绝不跨轨道比版本号大小。
+- **跟踪状态来源**：直接读 GitHub 上本仓库当前存在的非草稿 Release。某轨道目标最新 tag 对应的 `win7-...` Release 已存在、且带有 `state=uploaded` 的主安装包资产时，认为该轨道已是最新而跳过；若 Release 不存在或缺主安装包资产（比如发布中途失败、人工误删），下一轮门控会自动补建（自愈）。
+- **失败暂停规则（沿用用户规则）**：每个轨道独立查上一次**真正执行过的** `track-<track>` job（忽略被 gate 跳过的 run，防止「跳过记 success → 隔小时重试」抖动）——若上一次 conclusion != success 且其 `head_sha` 等于当前仓库 HEAD（本仓库无新提交），只暂停该轨道（另一轨道不受影响）；本仓库有任何新提交后自动恢复。手动 `workflow_dispatch` 可勾选 `force=true` 强制重跑两条轨道的当前最新 tag。
+- **触发频率**：`upstream-sync.yml` 每小时 UTC 第 23 分跑 `gate`（Ubuntu 十几秒级检查），仅在有轨道需要构建时展开矩阵 job（`max-parallel: 2`、`fail-fast: false`，一条轨道失败不取消另一轨道）；也支持 `workflow_dispatch` 与 `repository_dispatch`(`upstream-release`) 触发。
+- **不来回改 main 的 pin**：`upstream.json` 仍是本仓库主开发 pin。轨道构建在临时 runner 上用 `node tools/cli.mjs upstream sync --ref "<tag>" --write` 写 **runner 本地** `upstream.json`（绝不 `git push` 回 `main`），随后 `work prepare` + 全量 `build dist` 全门禁。因此 `upstream.json` 不会被两条轨道每小时来回翻转而污染提交历史。
+- **发布与按轨道清理**：构建全过后上传到 `matrix.release_tag`（`win7-...`），同时挂主安装包和独立 Git 安装包并刷新正文；随后运行 `node tools/cli.mjs release prune --mode tracks --tag "$TAG"`（`tools/release/prune.mjs`），只保留每个轨道最新一份、删掉旧同轨道 Release 和所有非轨道遗留 `v*` Release（草稿不动、git tag 保留不动），删后重新拉取 API 校验收敛。
+- **其它 CI 也遵守同一轨道模型**：`ci.yml` 非 PR 的 `app` 发布、以及 `git-upstream-sync.yml` 发布，也都用 `node tools/cli.mjs release track-tag` 把产物发布到当前 `upstream.json` pin 所属轨道的 `win7-...` tag，并用 `--mode tracks` 清理——不会再冒出非轨道 `v*` Release 或自删刚发的 Release。
+- **跨版本补丁/别名兼容**：同一套 `patches/series` 与 overlay 同时兼容正式版与预发布版；对「较新上游才出现的商业模块」用 `aliases.json` 里的 `optional: true` 规则（例如配额重置卡 `useQuotaResetCards` 与两个 `.vue`），插件、`check-stubs`、`check-bundle` 三处共享 `activeReplacementRules`：老 pin 没这文件就跳过，新 pin 有这文件就**必须替换成功**。
+
+## 本地手动移动主 pin 的日常循环
 
 ```
 make sync                    # 抓 upstream.json 里 pin 的 ref（走代理：make sync PROXY=http://127.0.0.1:7890）
@@ -13,7 +33,7 @@ make audit-baseline          # 只有当新商业面/新 Win7 风险被确认处
 ```
 
 `bump` 的顺序是刻意的：**先按 series 顺序做真实的 `git am --3way` 试应用（在一次性临时 worktree 里，与 `work prepare` 完全同序），全部干净通过才移动 pin**。
-如果某条补丁在顺序应用中失败，pin 不动，命令会直接列出失败补丁并返回非零退出码（上游同步工作流据此报错，不会开 bump PR）。
+如果某条补丁在顺序应用中失败，pin 不动，命令会直接列出失败补丁并返回非零退出码（本地 `bump` 不会落地；CI 轨道构建走另一套 runner 本地 pin 流程，失败按上述失败暂停规则处理）。
 注意：`tools/patch/verify.mjs` 的 `make patch-verify` / `reports/patch-drift.json` 是「把每条补丁**单独**打在 base 上」的三态漂移参考（用于观察 context 漂移趋势），叠加修改同一文件的补丁单独测可能需要 3-way，因此 `bump` **不再用它阻断 pin 移动**；`bump --apply` 完成重 roll 后会刷新一份基于新 pin 的该报告供参考。
 
 ## 三态怎么读

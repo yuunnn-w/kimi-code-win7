@@ -4,7 +4,8 @@
     "because upstream imports the same module both bare (`@moonshot-ai/app-core/lib`) and relative",
     "(`./lib/upgrade`). The plugin resolves the request first, then matches the resolved id, so one",
     "rule covers every import style. `target` is relative to companion/build/.",
-    "See docs/decommercialization.md for why each rule exists and what it must not become."
+    "See docs/decommercialization.md for why each rule exists and what it must not become.",
+    "Rules with `optional: true` apply only when `upstreamPath` exists in the current upstream tree: they are skipped by the bundler plugin, check-stubs and check-bundle on older pins that lack the file, and REQUIRED to fire (with full export check) on pins that have it. Used for commercial modules introduced after pin f36086c so one patch series covers both stable and newer canary tracks."
   ],
   "replacements": [
     {
@@ -90,6 +91,30 @@
       "target": "stubs/settingsTabs.ts",
       "decision": "alias",
       "why": "Hides the Remote Control settings tab from SETTINGS_TABS and visibleSettingsTabs while keeping the SettingsTab type union unchanged for programmatic callers."
+    },
+    {
+      "from": "../../composables/useQuotaResetCards",
+      "upstreamPath": "apps/desktop/src/renderer/composables/useQuotaResetCards.ts",
+      "target": "stubs/useQuotaResetCards.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Quota-reset card composable (paid subscription card list / consume API via useQuotaResetCards) is a commercial quota surface. Present only on newer upstream pins (e.g. 1.8.0+, not f36086c), so optional L1 stub never calls its API methods and returns an empty controller."
+    },
+    {
+      "from": "./QuotaResetCardsSection.vue",
+      "upstreamPath": "apps/desktop/src/renderer/components/settings/QuotaResetCardsSection.vue",
+      "target": "stubs/QuotaResetCardsSection.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Commercial quota-reset card section UI (settings and mobile settings); renders nothing when present on newer upstream pins."
+    },
+    {
+      "from": "./QuotaResetHistoryPage.vue",
+      "upstreamPath": "apps/desktop/src/renderer/components/settings/QuotaResetHistoryPage.vue",
+      "target": "stubs/QuotaResetHistoryPage.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Commercial quota-reset history page UI; renders nothing when present on newer upstream pins."
     }
   ]
 }

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
-// `node tools/cli.mjs release prune [--keep 2] [--tag vX.Y.Z] [--dry-run]` — keep only the newest
-// `keep` published GitHub Releases. Runs after CI build + publish succeed so old releases do not
-// accumulate. Deletes GitHub Release entries (and their release assets); git tags are deliberately
-// left intact so historical commits and tag references never break. Deletion ignores HTTP 404
-// (concurrent CI prune jobs may target the same old release) and verifies the remaining count.
+// `node tools/cli.mjs release prune [--mode tracks|latest] [--keep 2] [--tag <tag>] [--dry-run]`
+// Retains published GitHub Releases after CI build + publish succeed:
+//   mode=tracks (default CI policy): keep the newest release of each upstream track (stable + canary)
+//     and delete older same-track releases and legacy non-track v* releases (at most 2 remain).
+//   mode=latest: legacy mode keeping the newest `keep` published releases overall.
+// Deletes GitHub Release entries only; git tags are left intact. Deletion tolerates HTTP 404 (concurrent
+// prune jobs) and verifies the retained set via the API before returning ok.
 import { spawnSync } from 'node:child_process';
 import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
+import { trackOfReleaseTag, trackReleaseTagForUpstream, compareUpstreamTagsInTrack, readTracksConfig } from './tracks.mjs';
 
 function sameRelease(a, b) {
   // A repository has at most one GitHub Release per tag_name, so tag_name is the natural identity.
@@ -42,6 +45,40 @@ export function selectReleasesToPrune(releases, { keep = 2, currentTag = null } 
       keepItems.sort(newestFirst);
     }
   }
+
+  const toPrune = published.filter((r) => !keepItems.some((k) => sameRelease(k, r))).sort(oldestFirst);
+  return {
+    keep: keepItems.map((r) => r.tag_name),
+    prune: toPrune.map((r) => ({ id: r.id, tag_name: r.tag_name })),
+    publishedCountBefore: published.length,
+  };
+}
+
+/**
+ * Track-mode selection: keep at most one release per upstream track (the newest non-draft release
+ * whose tag maps to that track via trackOfReleaseTag), and prune every other non-draft release —
+ * both older same-track releases and non-track legacy v* releases. Drafts are never touched.
+ * Selection is by upstream version newest-first per track; currentTag is accepted for CLI/logging compatibility.
+ * 'keep' list is returned in configured track order (stable first, then canary by default).
+ */
+export function selectTrackReleasesToPrune(releases, { currentTag = null, cfg = readTracksConfig() } = {}) {
+  const published = (Array.isArray(releases) ? releases : []).filter((r) => r && r.draft !== true);
+  const newestFirst = (a, b) => (dateMs(b) - dateMs(a)) || (Number(b.id ?? 0) - Number(a.id ?? 0));
+  const oldestFirst = (a, b) => (dateMs(a) - dateMs(b)) || (Number(a.id ?? 0) - Number(b.id ?? 0));
+  const trackIds = cfg.tracks.map((t) => t.id);
+  // Order within a track by upstream version/timestamp (NOT published_at): an older upstream build
+  // finishing later must never evict the track's newest upstream version.
+  const upstreamNewestFirst = (a, b) => {
+    const cmp = compareUpstreamTagsInTrack(b.tag_name.slice(cfg.releaseTagPrefix.length), a.tag_name.slice(cfg.releaseTagPrefix.length));
+    return cmp !== 0 ? cmp : ((dateMs(b) - dateMs(a)) || (Number(b.id ?? 0) - Number(a.id ?? 0)));
+  };
+  const keepItems = [];
+  for (const tid of trackIds) {
+    const group = published.filter((r) => trackOfReleaseTag(r.tag_name, cfg) === tid).sort(upstreamNewestFirst);
+    if (group.length) keepItems.push(group[0]);
+  }
+
+  keepItems.sort((a, b) => trackIds.indexOf(trackOfReleaseTag(a.tag_name, cfg)) - trackIds.indexOf(trackOfReleaseTag(b.tag_name, cfg)));
 
   const toPrune = published.filter((r) => !keepItems.some((k) => sameRelease(k, r))).sort(oldestFirst);
   return {
@@ -103,22 +140,40 @@ async function deleteRelease(token, repo, id) {
 }
 
 export async function run(argv) {
+  const mode = argv['--mode'] || 'latest';
+  if (mode !== 'latest' && mode !== 'tracks') fail(`unknown --mode ${mode} (expected latest or tracks)`);
   const version = (await readJson(resolveRepo('package.json'))).version;
+  const cfg = readTracksConfig();
+  const trackIds = cfg.tracks.map((t) => t.id);
   const keep = Number(argv['--keep'] ?? 2);
   if (!Number.isInteger(keep) || keep < 1) fail(`--keep must be a positive integer, got ${argv['--keep']}`);
-  const currentTag = argv['--tag'] || `v${version}`;
+  const upstreamDoc = mode === 'tracks' ? await readJson(resolveRepo('upstream.json')) : null;
+  const currentTag = argv['--tag']
+    || (mode === 'tracks' ? trackReleaseTagForUpstream(upstreamDoc.tracking.pin, cfg) : `v${version}`);
   const repo = argv['--repo'] || process.env.GITHUB_REPOSITORY || repoFromRemote();
   const dryRun = argv['--dry-run'] === true || argv['--dry-run'] === 'true';
   const token = ghToken();
 
-  let plan = selectReleasesToPrune(await listAllReleases(token, repo), { keep, currentTag });
-  log(`published releases before prune: ${plan.publishedCountBefore} (drafts excluded)`);
+  const makePlan = (list) => (mode === 'tracks'
+    ? selectTrackReleasesToPrune(list, { currentTag, cfg })
+    : selectReleasesToPrune(list, { keep, currentTag }));
+
+  const isClean = (allList, planAfter) => {
+    const afterPublished = allList.filter((r) => r && r.draft !== true);
+    if (mode === 'latest') return afterPublished.length <= keep && planAfter.prune.length === 0;
+    const perTrackOk = trackIds.every((tid) => afterPublished.filter((r) => trackOfReleaseTag(r.tag_name, cfg) === tid).length <= 1);
+    const allTracked = afterPublished.every((r) => trackOfReleaseTag(r.tag_name, cfg) !== null);
+    return perTrackOk && allTracked && afterPublished.length <= trackIds.length && planAfter.prune.length === 0;
+  };
+
+  let plan = makePlan(await listAllReleases(token, repo));
+  log(`mode=${mode}, published releases before prune: ${plan.publishedCountBefore} (drafts excluded)`);
   log(`keeping (${plan.keep.length}): ${plan.keep.join(', ') || '(none)'}`);
 
   if (dryRun) {
     for (const p of plan.prune) log(`[dry-run] would delete release ${p.tag_name} (id=${p.id}) — git tag left untouched`);
     if (plan.prune.length === 0) log('[dry-run] nothing to prune');
-    return { ok: true, dryRun: true, ...plan };
+    return { ok: true, dryRun: true, mode, ...plan };
   }
 
   for (let pass = 1; pass <= 2; pass += 1) {
@@ -127,19 +182,21 @@ export async function run(argv) {
       log(`${deleted ? 'deleted' : 'already absent'} old release ${p.tag_name} (id=${p.id})`);
     }
     const afterAll = await listAllReleases(token, repo);
-    const afterPublished = afterAll.filter((r) => r && r.draft !== true);
-    plan = selectReleasesToPrune(afterAll, { keep, currentTag });
-    if (afterPublished.length <= keep && plan.prune.length === 0) {
-      log(`verified: published releases now ${afterPublished.length} (limit ${keep}): ${afterPublished.map((r) => r.tag_name).join(', ')} (git tags untouched)`);
+    const planAfter = makePlan(afterAll);
+    if (isClean(afterAll, planAfter)) {
+      const remaining = afterAll.filter((r) => r && r.draft !== true).length;
+      log(`verified: published releases now ${remaining} (mode=${mode}): ${planAfter.keep.join(', ') || '(none)'} (git tags untouched)`);
       return {
         ok: true,
         dryRun: false,
-        keep: plan.keep,
-        remainingCount: afterPublished.length,
-        prunedCount: Math.max(0, plan.publishedCountBefore - afterPublished.length),
+        mode,
+        keep: planAfter.keep,
+        remainingCount: remaining,
+        prunedCount: Math.max(0, plan.publishedCountBefore - remaining),
       };
     }
-    log(`pass ${pass}: still ${afterPublished.length} published releases after deletions; recomputing cleanup`);
+    plan = planAfter;
+    log(`pass ${pass}: release set not yet clean after deletions; recomputing cleanup`);
   }
-  fail(`release count check failed: more than ${keep} published releases remain after cleanup`);
+  fail(`release retention check failed: releases do not satisfy mode=${mode} policy after cleanup`);
 }

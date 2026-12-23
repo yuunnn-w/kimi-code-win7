@@ -1,0 +1,23 @@
+{
+  "$comment": [
+    "Upstream release tracks and the Releases retained on our GitHub repo: at most one published release per track,",
+    "each tracking the newest upstream tag in that track (one latest stable release + one latest pre-release).",
+    "Pure classification, comparison and release-tag helpers live in tools/release/tracks.mjs."
+  ],
+  "releaseTagPrefix": "win7-",
+  "tracks": [
+    {
+      "id": "stable",
+      "label": "Stable",
+      "kind": "stable",
+      "prereleaseFlag": false
+    },
+    {
+      "id": "canary",
+      "label": "Canary",
+      "kind": "prerelease",
+      "prereleaseMarker": "-canary.",
+      "prereleaseFlag": true
+    }
+  ]
+}

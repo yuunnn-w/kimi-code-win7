@@ -2,8 +2,9 @@
 // Stub-surface contract: an alias may replace a module only if the replacement exports every
 // name the original exported. app-core re-exports these files through a barrel, so a missing
 // export is a build break far from the cause; catching it here turns it into a line number.
-import { fail, log, readJson, readText, resolveRepo } from '../lib/fsx.mjs';
+import { fail, log, readJson, readText } from '../lib/fsx.mjs';
 import { OVERLAY_DIR, WORK_DIR } from '../lib/paths.mjs';
+import { activeReplacementRules } from '../../overlay/companion/build/index.mjs';
 import path from 'node:path';
 
 const EXPORT_RE = /^\s*export\s+(?:async\s+)?(?:function|const|let|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gm;
@@ -27,7 +28,13 @@ function exportedNames(text) {
 export async function run() {
   const aliases = await readJson(path.join(OVERLAY_DIR, 'companion', 'build', 'aliases.json'));
   let problems = 0;
+  const activeRules = activeReplacementRules(aliases.replacements, WORK_DIR);
   for (const rule of aliases.replacements ?? []) {
+    if (rule.optional && !activeRules.some((r) => r.upstreamPath === rule.upstreamPath)) {
+      log(`optional alias skipped on this upstream pin (file absent): ${rule.upstreamPath}`);
+    }
+  }
+  for (const rule of activeRules) {
     const originalPath = path.join(WORK_DIR, rule.upstreamPath);
     const stubPath = path.resolve(OVERLAY_DIR, 'companion', 'build', rule.target);
     let original;
@@ -58,6 +65,6 @@ export async function run() {
     if (!missing.length) log(`stub surface ok: ${rule.target} covers ${want.size} export(s) of ${rule.upstreamPath}`);
   }
   if (problems) fail(`${problems} alias rule(s) no longer match the upstream surface`);
-  log(`check-stubs: ${aliases.replacements?.length ?? 0} rule(s) verified`);
+  log(`check-stubs: ${activeRules.length} rule(s) verified`);
   return { ok: true, problems };
 }

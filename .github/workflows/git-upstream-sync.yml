@@ -104,26 +104,26 @@ jobs:
         run: |
           git config user.name "kimi-code-win7 patchset"
           git config user.email "patchset@kimi-code-win7.invalid"
-          node tools/cli.mjs release upload
-          TAG="v$(node -p "require('./package.json').version")"
+          TAG=$(node tools/cli.mjs release track-tag)
+          node tools/cli.mjs release upload --tag "$TAG"
           shopt -s nullglob
           git_assets=(dist/git/Git-*-Win7-x64.exe)
           if [ "${#git_assets[@]}" -gt 0 ]; then
             gh release upload "$TAG" "${git_assets[@]}" --clobber
           fi
-          node tools/cli.mjs release prepare
+          node tools/cli.mjs release prepare --tag "$TAG"
           gh release edit "$TAG" --notes-file dist/release-notes.md
           git push origin "HEAD:main"
 
-      - name: keep only the newest two releases
+      - name: keep only the latest release of each upstream track
         # Only after build, asset/notes publish and main push all succeeded; git tags stay intact.
         if: success()
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v$(node -p "require('./package.json').version")"
-          node tools/cli.mjs release prune --keep 2 --tag "$TAG"
+          TAG=$(node tools/cli.mjs release track-tag)
+          node tools/cli.mjs release prune --mode tracks --tag "$TAG"
 
       - name: keep the packaging transcript
         if: always()

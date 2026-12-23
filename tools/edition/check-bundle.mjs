@@ -9,6 +9,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exists, fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
+import { WORK_DIR } from '../lib/paths.mjs';
+import { activeReplacementRules } from '../../overlay/companion/build/index.mjs';
 
 export async function run(argv) {
   const reportPath = argv['--report'] ? resolveRepo(argv['--report']) : resolveRepo('dist', 'edition-applied.json');
@@ -23,7 +25,8 @@ export async function run(argv) {
 
   log(`edition report: id=${report.edition} substitutions=${fired.size}`);
   const missing = [];
-  for (const rule of aliases.replacements ?? []) {
+  const expectedRules = activeReplacementRules(aliases.replacements, WORK_DIR);
+  for (const rule of expectedRules) {
     const hit = fired.get(rule.upstreamPath);
     if (!hit) {
       missing.push(rule.upstreamPath);
@@ -35,9 +38,9 @@ export async function run(argv) {
   const stale = [...fired.keys()].filter((p) => !(aliases.replacements ?? []).some((r) => r.upstreamPath === p));
   for (const orphan of stale) log(`note: the report has a substitution with no current rule: ${orphan}`);
 
-  log(`check-bundle: ${aliases.replacements?.length ?? 0} rule(s), ${missing.length} did not fire`);
+  log(`check-bundle: ${expectedRules.length} rule(s), ${missing.length} did not fire`);
   if (missing.length && argv['--report-only'] !== true) {
     fail(`${missing.length} alias rule(s) did not apply to the built artifacts: ${missing.join(', ')}`);
   }
-  return { ok: missing.length === 0, rules: aliases.replacements?.length ?? 0, missing, fired: fired.size };
+  return { ok: missing.length === 0, rules: expectedRules.length, missing, fired: fired.size };
 }

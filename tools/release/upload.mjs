@@ -13,6 +13,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
 import { findArtifact } from '../lib/artifact.mjs';
+import { trackOfReleaseTag, prereleaseFlagForTrack, releaseTitleForTrack } from './tracks.mjs';
 
 /** Release title convention: our version plus the exact upstream tag version it was built from. */
 export function releaseTitle(version, upstreamTagVersion) {
@@ -50,7 +51,7 @@ async function api(token, url, options = {}) {
   return response;
 }
 
-async function ensureRelease(token, repo, tag, title) {
+async function ensureRelease(token, repo, tag, title, { prerelease = false } = {}) {
   const tagUrl = `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`;
   let release = null;
   try {
@@ -63,7 +64,7 @@ async function ensureRelease(token, repo, tag, title) {
       release = await (await api(token, `https://api.github.com/repos/${repo}/releases`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ tag_name: tag, target_commitish: 'main', name: title, body: '', draft: false, prerelease: false }),
+        body: JSON.stringify({ tag_name: tag, target_commitish: 'main', name: title, body: '', draft: false, prerelease }),
       })).json();
       log(`created release ${tag} (title: ${title})`);
     } catch (createErr) {
@@ -72,13 +73,13 @@ async function ensureRelease(token, repo, tag, title) {
       release = await (await api(token, tagUrl)).json();
     }
   }
-  if (release.name !== title) {
+  if (release.name !== title || release.prerelease !== prerelease) {
     release = await (await api(token, `https://api.github.com/repos/${repo}/releases/${release.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: title }),
+      body: JSON.stringify({ name: title, prerelease }),
     })).json();
-    log(`updated release title -> ${title}`);
+    log(`updated release metadata -> title="${title}", prerelease=${prerelease}`);
   }
   return release;
 }
@@ -99,15 +100,21 @@ export async function run(argv) {
 
   const upstreamDoc = await readJson(resolveRepo('upstream.json'));
   const upstreamTagVersion = String(upstreamDoc.tracking.pin).replace(/^kimi-code(-desktop)?@/, '');
-  const title = releaseTitle(version, upstreamTagVersion);
-  const repo = repoFromRemote();
-  const tag = `v${version}`;
+  const tag = argv['--tag'] || `v${version}`;
+  const trackId = trackOfReleaseTag(tag);
+  const title = argv['--title'] || (trackId
+    ? releaseTitleForTrack(version, upstreamTagVersion, trackId)
+    : releaseTitle(version, upstreamTagVersion));
+  const prerelease = argv['--prerelease'] !== undefined
+    ? (argv['--prerelease'] === true || argv['--prerelease'] === 'true')
+    : (trackId ? prereleaseFlagForTrack(trackId) : false);
+  const repo = argv['--repo'] || process.env.GITHUB_REPOSITORY || repoFromRemote();
   const size = statSync(name).size;
   const localDigest = await sha256(name);
   const assetName = path.basename(name);
   const token = ghToken();
 
-  const release = await ensureRelease(token, repo, tag, title);
+  const release = await ensureRelease(token, repo, tag, title, { prerelease });
   const stale = (release.assets ?? []).filter((a) => a.name === assetName);
   const same = stale.find((a) => a.size === size && a.state === 'uploaded' && String(a.digest ?? '').replace(/^sha256:/, '') === localDigest);
   if (same && argv['--force'] !== true) {

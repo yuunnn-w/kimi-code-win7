@@ -1403,7 +1403,20 @@ test('CI workflows: Git upstream release pipeline gates release on build success
   assert.ok(gwf.indexOf('release upload') < gwf.indexOf('git push origin'), 'main only advances after release assets publish');
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
   assert.ok(ci.includes("if: github.event_name != 'pull_request'"), 'ci.yml publish step does not publish on PRs');
-  assert.ok(ci.includes('dist/git/Git-*-Win7-x64.exe'), 'ci.yml uploads standalone Git installer too');
+  const { findStandaloneGitAssets } = await import('../tools/release/upload.mjs');
+  assert.deepEqual(
+    findStandaloneGitAssets([
+      { id: 1, name: 'kimi-code-win7-0.2.1+upstream-1.8.0-win-x64.exe' },
+      { id: 2, name: 'Git-2.56.1.2-Win7-x64.exe' },
+      { id: 3, name: 'PowerShell-7.2.24-win-x64.msi' },
+    ]).map((a) => a.id),
+    [2],
+    'only legacy standalone Git installer assets are selected for cleanup',
+  );
+  for (const wfText of [ci, gwf, readFileSync('.github/workflows/upstream-sync.yml', 'utf8')]) {
+    assert.ok(!wfText.includes('gh release upload'), 'workflows never attach the standalone Git installer to Releases');
+    assert.ok(!wfText.includes('git_assets='), 'workflows no longer collect dist/git Git installers for upload');
+  }
   for (const wf of [['ci.yml', ci], ['git-upstream-sync.yml', gwf]]) {
     assert.ok(wf[1].includes('release prune --mode tracks'), `${wf[0]} prunes releases in per-track mode after publish`);
     assert.ok(wf[1].indexOf('gh release edit') < wf[1].indexOf('release prune --mode tracks'), `${wf[0]} prune runs after release notes publish`);
@@ -1464,12 +1477,17 @@ test('release render: bundled Git version and zero-declared surface summary rend
     drift: null,
     appliedEdition: null,
     kit: null,
-    artifacts: ['dist/git/Git-2.56.1.2-Win7-x64.exe'],
+    artifacts: ['work/apps/desktop/dist-app/kimi-code-win7-0.1.0+upstream-1.8.0.test-win-x64.exe'],
     gates: {},
     verdict: '## 当前结论（测试）\n\n结论正文\n\n## 历史\nSUPERSEDED_HISTORY_SENTINEL',
     surfaces,
     statusFindings: [],
   });
+  const { isMainInstallerName } = await import('../tools/release/prepare.mjs');
+  assert.ok(isMainInstallerName('kimi-code-win7-0.1.0+upstream-1.8.0.test-win-x64.exe', '1.8.0.test'));
+  assert.ok(!isMainInstallerName('Git-2.56.1.2-Win7-x64.exe', '1.8.0.test'), 'standalone Git installer is never listed as a release artifact');
+  assert.ok(!body.includes('附带独立 Git 安装包') && body.includes('已内嵌进主安装包'));
+  assert.ok(body.includes('kimi-code-win7-0.1.0+upstream-1.8.0.test-win-x64.exe') && !body.includes('dist/git/Git-'));
   assert.ok(body.includes('Git for Windows Win7 适配版 `v2.56.1.windows.2`'));
   assert.ok(body.includes('结论正文') && !body.includes('SUPERSEDED_HISTORY_SENTINEL'));
 });

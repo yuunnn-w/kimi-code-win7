@@ -20,6 +20,11 @@ export function releaseTitle(version, upstreamTagVersion) {
   return `v${version} (Kimi Code Desktop ${upstreamTagVersion})`;
 }
 
+/** Legacy standalone Git installer assets: Git ships embedded inside the main installer only. */
+export function findStandaloneGitAssets(assets) {
+  return (assets ?? []).filter((a) => /^Git-.+-Win7-x64\.exe$/.test(a?.name ?? ''));
+}
+
 /** owner/name from the origin remote - the release we publish to is the one this checkout pushes to. */
 function repoFromRemote() {
   const r = spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' });
@@ -115,6 +120,10 @@ export async function run(argv) {
   const token = ghToken();
 
   const release = await ensureRelease(token, repo, tag, title, { prerelease });
+  for (const extra of findStandaloneGitAssets(release.assets)) {
+    await api(token, `https://api.github.com/repos/${repo}/releases/assets/${extra.id}`, { method: 'DELETE' });
+    log(`removed standalone Git installer asset ${extra.name} (${extra.id}) — Git is embedded in the main installer`);
+  }
   const stale = (release.assets ?? []).filter((a) => a.name === assetName);
   const same = stale.find((a) => a.size === size && a.state === 'uploaded' && String(a.digest ?? '').replace(/^sha256:/, '') === localDigest);
   if (same && argv['--force'] !== true) {

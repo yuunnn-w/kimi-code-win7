@@ -50,8 +50,7 @@ upstream.json ──▶ .cache/upstream.git ──▶ work/（pin）
                        patches/series ──────▶└─▶ git am --3way，一条补丁一个 commit
                                              │
 config/build.json ──▶ tools/build/run.mjs ──▶ 上游自己的 pnpm/vite/tsdown/electron-builder
-modules/git-for-windows-win7/config.json ──▶ tools/git/{adapt,package} ──▶ dist/git/Git-*.exe ──▶ 主 NSIS 内嵌（默认勾选）
-                                                                                └──▶ GitHub Release 独立资产（CI 上传）
+modules/git-for-windows-win7/config.json ──▶ tools/git/{adapt,package} ──▶ dist/git/Git-*.exe ──▶ 主 NSIS 内嵌（默认勾选；Release 只挂主包）
 compat/ ───────────────────────────────────▶ compat/out/*.dll ─▶ 打包时 extraFiles 到 exe 同目录
 reports/ ◀── tools/audit + tools/win7（清单与门禁）
 ```

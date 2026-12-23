@@ -106,11 +106,6 @@ jobs:
           git config user.email "patchset@kimi-code-win7.invalid"
           TAG=$(node tools/cli.mjs release track-tag)
           node tools/cli.mjs release upload --tag "$TAG"
-          shopt -s nullglob
-          git_assets=(dist/git/Git-*-Win7-x64.exe)
-          if [ "${#git_assets[@]}" -gt 0 ]; then
-            gh release upload "$TAG" "${git_assets[@]}" --clobber
-          fi
           node tools/cli.mjs release prepare --tag "$TAG"
           gh release edit "$TAG" --notes-file dist/release-notes.md
           git push origin "HEAD:main"

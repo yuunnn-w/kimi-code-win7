@@ -43,7 +43,7 @@
 
 ### 5. 所有发布路径统一发轨道 Release，清理统一用轨道模式
 
-- 轨道 Release 每个文件自带内嵌 Git 安装包与独立 Git 安装包资产。
+- 轨道 Release 只挂主安装包资产（Git 与 PowerShell 7.2 均已内嵌其中），不再单独上传独立 Git 安装包。
 - `release prune --mode tracks`（纯函数 `selectTrackReleasesToPrune`）只保留每个轨道最新一份非草稿 Release；轨道内新旧**按上游 tag 的版本号/canary 时间戳比较**，而不是按 `published_at` 或任务完成先后（避免旧上游构建晚完成反而顶掉最新上游版本）；其它非轨道 `v*` 遗留 Release 一并删除；草稿不动、git tag 保留不动。删除基于快照 ID 列表（快照后新创建的 Release 不在删除列表中），并容忍并发 404，因此两个矩阵 job 并发清理是安全的，最终收敛到 `{最新 Stable, 最新 Canary}` 两份。
 - `ci.yml`（非 PR `[build-app]` / `upstream: pin` / 手动构建）与 `git-upstream-sync.yml` 也统一用 `release track-tag`（当前 `upstream.json` pin 对应轨道 tag）上传并用 `--mode tracks` 清理，杜绝再产生会被立刻清掉的非轨道 `v*` Release 或误删自身。
 - `upload.mjs` 的 `ensureRelease` 支持 `--tag` 并把 `prerelease` 纳入 PATCH 同步，保证已有轨道 Release 的 `prerelease` 标志始终正确。

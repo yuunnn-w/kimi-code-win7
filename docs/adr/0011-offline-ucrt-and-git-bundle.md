@@ -41,8 +41,8 @@
   `libSkiaSharp.dll` delay 导入，命令行 git/bash 不用，放在模块 kit 里既让整树门禁全绿又不扩大主包 kit 表。
   教训：不要把 Win7 已有的普通函数（如 `Sleep`）塞进 shim 重定向列表，否则 kit 不给它们生成前转导出而断链。
 - UCRT 16 个 DLL 直接复制到 Git 树内 12 个导入 UCRT 的 PE 目录，因此 Git 在无系统 UCRT 的 Win7 上也能就地加载。
-- 产出 `dist/git/Git-<version>-Win7-x64.exe`：既内嵌进主安装包默认勾选安装，也作为**独立资产**上传到同一 GitHub Release，
-  方便只需要 Win7 Git 的用户单独下载。
+- 产出 `dist/git/Git-<version>-Win7-x64.exe`：作为构建中间产物**内嵌进主安装包**默认勾选安装。
+  （2026-12-23 修订：Release 只挂主安装包，不再单独上传独立 Git 安装包资产；`release upload` 会自动清理 Release 上遗留的 `Git-*-Win7-x64.exe` 附件。）
 
 ### 3. 版本比较升级与卸载隔离
 

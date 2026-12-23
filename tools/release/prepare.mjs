@@ -15,6 +15,11 @@ export function upstreamVersionOf(pin) {
   return pin.replace(/^kimi-code(-desktop)?@/, '');
 }
 
+// Releases carry only the main installer (which already embeds Git and PowerShell 7.2).
+export function isMainInstallerName(name, fragment = '') {
+  return /^kimi-code-win7-.+-win-x64\.exe$/.test(name) && (!fragment || name.includes(fragment));
+}
+
 export async function gather(version, releaseTag = null) {
   const doc = await readUpstream();
   const rootPkg = await readJson(resolveRepo('package.json'));
@@ -52,11 +57,10 @@ export async function gather(version, releaseTag = null) {
   const verdict = (await exists(verdictPath)) ? await readText(verdictPath) : null;
   const artifacts = [];
   const currentUpstreamArtifactFragment = upstreamVersionOf(doc.tracking.pin).replace(/-/g, '.');
-  const searchDirs = [DIST_DIR, resolveRepo('dist', 'git'), resolveRepo('work', 'apps', 'desktop', 'dist-app')];
+  const searchDirs = [DIST_DIR, resolveRepo('work', 'apps', 'desktop', 'dist-app')];
   const seen = new Set();
   for (const base of searchDirs) for (const name of await readdir(base).catch(() => [])) {
-    if (!/^kimi-code-win7-.+-win-x64\.exe$|^Git-.+-Win7-x64\.exe$/.test(name)) continue;
-    if (!/^Git-/.test(name) && !name.includes(currentUpstreamArtifactFragment)) continue;
+    if (!isMainInstallerName(name, currentUpstreamArtifactFragment)) continue;
     if (!seen.has(name)) {
       seen.add(name);
       artifacts.push(path.relative(resolveRepo('.'), path.join(base, name)).replace(/\\/g, '/'));
@@ -146,7 +150,7 @@ export function render(data) {
   lines.push('## 捆绑组件 / Bundled components');
   lines.push('- PowerShell 7.2 LTS `7.2.24`（首次默认勾选离线安装，升级时默认沿用上次勾选；已装版本低于嵌入版本时升级，高于或等于则保留；卸载本软件不卸载 PowerShell）。');
   if (data.git) {
-    lines.push(`- Git for Windows Win7 适配版 \`${data.git.tag}\`（\`${data.git.version}\`，默认勾选安装并附带独立 Git 安装包；已装版本低于嵌入版本时升级，高于或等于则保留；原地升级已注册安装目录（含自定义目录），清理旧目录残留文件并先关闭该目录下的运行进程；卸载本软件不卸载 Git）。`);
+    lines.push(`- Git for Windows Win7 适配版 \`${data.git.tag}\`（\`${data.git.version}\`，已内嵌进主安装包，默认勾选安装；已装版本低于嵌入版本时升级，高于或等于则保留；原地升级已注册安装目录（含自定义目录），清理旧目录残留文件并先关闭该目录下的运行进程；卸载本软件不卸载 Git）。`);
   }
   lines.push('- 离线 UCRT：仅当系统无 `ucrtbase.dll` 时把 UCRT DLL 旁加载到目标程序目录（从不写 `System32`）；系统已有 UCRT 时完全不启用。');
   lines.push('');

@@ -12,6 +12,7 @@
 - **跨版本兼容：L1 `optional: true` 可选别名规则**：`overlay/companion/build/index.mjs` 导出 `activeReplacementRules`（插件、`check-stubs.mjs`、`check-bundle.mjs` 三处共用）——`optional: true` 的规则仅当目标 `upstreamPath` 在当前上游源码树里存在时生效并纳入 `check-bundle` 必触发清单；老 pin 没有该文件时自动跳过。本系列同时兼容 `f36086c`（12 条基础规则）、`1.8.0` 正式版与更新 canary（12 + 3 = 15 条全部触发）。
 - **商业面补齐：配额重置卡（quota reset）**：上游在 `1.8.0` 及更新 canary 的 `planUsage.ts` 新增 5 个配额重置辅助导出（`extractQuotaResetPercent` 等），并在设置与移动设置里新增 `useQuotaResetCards` composable 和 `QuotaResetCardsSection.vue` / `QuotaResetHistoryPage.vue` 组件。`stubs/planUsage.ts` 补齐 5 个惰性安全导出（`check-stubs` 只要求不缺导出，老 pin 允许多余导出）；用 3 条 `optional: true` L1 规则把 composable 替换为零网络请求的空控制器、两个 `.vue` 替换为不渲染组件。`config/package-assertions.json` 新增渲染产物 `noStringsIn` 断言 `qr-sec-count`（配额重置卡组件独有 CSS 类名，全树仅出现在该 `.vue` 中），证明新轨道上该商业 UI 确实未进入打包产物。
 - **测试与文档**：新增轨道分类/选最新/保留策略/门控独立暂停与自愈/optional 规则生效等纯函数单测与 CI 接线断言；`Makefile` 的 `release-prune` 支持 `MODE=tracks`（默认轨道模式）与 `DRY_RUN=1` 预览；同步更新 README、`docs/upstream-sync-runbook.md`、`docs/architecture.md` 并新增 ADR-0014。
+- **Release 只挂主安装包（不再单独挂独立 Git 安装包）**：Git 适配版仍照常编译并内嵌进主安装包默认勾选安装，但 `upstream-sync.yml`、`ci.yml`、`git-upstream-sync.yml` 不再把 `dist/git/Git-*-Win7-x64.exe` 单独上传到 Release；`release upload` 会自动删除目标 Release 上遗留的独立 Git 附件（即使主包已是最新无需重传也会清理），`release prepare` 的产物列表与捆绑组件文案只描述主安装包，线上现有轨道 Release 的独立 Git 附件已同步清理。
 
 ## [0.2.1] - 2026-12-23
 

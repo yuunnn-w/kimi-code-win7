@@ -2043,3 +2043,9 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   - **4 个线上资产下载实测 sha256 全部与 API `digest` 一致**。
 - **两份线上包本身在 Win7（`6.1.7601`）实测 `allOk=true`**：Stable 包装后 `DisplayVersion=1.8.0`、模型+Bash 对话过；带运行中 Stable 进程升级到 Canary 包 `rc=0`、旧进程清零、`DisplayVersion=1.8.0-canary.20261223053650-fba9543`、模型+Bash 对话再过；PS `skipped-same` 等规则正常，配置/官方/System32 未动。证据 `reports/manual/win7-dual-track-online-verification-2026-12-23.{md,json}` 与 `dual-track-online-release-metadata-2026-12-23.json`。
 - 两份 Release 正文末尾已附「线上包 Win7 真机复核补记」，`edit` 后已核对标题/`prerelease` 标志与资产 `size/digest/state` 完全未变。Win7 当前留有线上最新 Canary 轨道包安装（未驻留运行），官方版未受影响。
+
+## 2026-12-23 Release 只保留主安装包（不再单独挂独立 Git 安装包）
+
+- 用户要求 Release 附件干净：Git 仍内嵌在主安装包默认勾选安装，但不再把 `dist/git/Git-*-Win7-x64.exe` 单独传为 Release 资产。
+- 已改：`upstream-sync.yml`/`ci.yml`/`git-upstream-sync.yml` 删除 `git_assets` + `gh release upload` 步骤；`tools/release/upload.mjs` 新增 `findStandaloneGitAssets` 并在 `run` 里（`same` 提前返回之前）自动删除目标 Release 上的 `Git-*-Win7-x64.exe` 旧附件；`tools/release/prepare.mjs` 新增 `isMainInstallerName`，`gather` 只搜 `dist/` 与 `work/apps/desktop/dist-app` 的当前 pin 主安装包，文案改为「已内嵌进主安装包，默认勾选安装」；同步 README/README.zh-CN/ADR-0011/0013/0014/runbook/architecture/模块 README/CHANGELOG 与 `tests/tools.test.mjs`。
+- 线上两份 Release（`win7-1.8.0` 与 `win7-1.8.0-canary.20261223053650-fba9543`）的独立 Git 附件已手动删除、正文旧「附带独立 Git 安装包」与 `dist/git/` 产物行已清理；主安装包 size/digest 未变。

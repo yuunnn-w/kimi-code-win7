@@ -26,11 +26,11 @@ Kimi Code Desktop 的**补丁项目**：把上游 [MoonshotAI/kimi-code](https:/
 
 
   - **PowerShell 7.2.24 LTS**：官方原版 MSI（sha256 与官方 `hashes.sha256` 一致）离线内嵌，装到 `C:\Program Files\PowerShell\7`，**完全不修改或替换系统自带的 PowerShell 2.0**。
-  - **Git for Windows Win7 适配版**（独立模块 `modules/git-for-windows-win7/`，pin 上游最新 tag，当前 `v2.56.1.windows.2`）：自研适配后编译出独立 NSIS 安装包（同时作为独立资产挂到 GitHub Release），默认安装到 `C:\Program Files\Git` 并把 `C:\Program Files\Git\cmd` 去重加入系统 PATH。升级时优先从注册表（32/64 位视图均已同步）读取已装目录原地升级（含自定义目录），先结束该 Git 目录下正在运行的进程、再清理旧目录文件后全新释放（不留旧版残留文件）。上游 `locateWindowsGitBash` 优先查系统 Git Bash，通过上游探针后 Kimi 的 Bash 工具就会用它；若已装官方 Inno 版 Git 会先跑它自己的静默卸载器再装，不留下双卸载项。
+  - **Git for Windows Win7 适配版**（独立模块 `modules/git-for-windows-win7/`，pin 上游最新 tag，当前 `v2.56.1.windows.2`）：自研适配后编译出 NSIS 安装包并内嵌进主安装包（GitHub Release 只挂主安装包），默认安装到 `C:\Program Files\Git` 并把 `C:\Program Files\Git\cmd` 去重加入系统 PATH。升级时优先从注册表（32/64 位视图均已同步）读取已装目录原地升级（含自定义目录），先结束该 Git 目录下正在运行的进程、再清理旧目录文件后全新释放（不留旧版残留文件）。上游 `locateWindowsGitBash` 优先查系统 Git Bash，通过上游探针后 Kimi 的 Bash 工具就会用它；若已装官方 Inno 版 Git 会先跑它自己的静默卸载器再装，不留下双卸载项。
 
   - **版本升级/跳过规则（默认相等跳过）**：两个组件默认都是——未安装则安装、已装版本更低则升级、**已装版本与内嵌版本相等则跳过不重装**、高于内嵌版本则保留不降级。
 
-  - **Git 由 Git 安装包自己的逻辑处理版本**：Git 内嵌包被调用后，安装、升级、相等跳过、保留高版本、以及用户显式要求时的重装，全部由 Git 安装包自身（`modules/git-for-windows-win7/nsis/installer.nsi`）决定；主安装器不再重复做 Git 版本比较，单独运行 Release 里的独立 Git 安装包也是同一套逻辑。目录解析使用 Git 安装器内的 `InstallDirRegKey`（32/64 位视图同步）与 `/D=`。
+  - **Git 由 Git 安装包自己的逻辑处理版本**：Git 内嵌包被调用后，安装、升级、相等跳过、保留高版本、以及用户显式要求时的重装，全部由 Git 安装包自身（`modules/git-for-windows-win7/nsis/installer.nsi`）决定；主安装器不再重复做 Git 版本比较，内嵌释放出来的 Git 安装包本身跑的就是这套逻辑。目录解析使用 Git 安装器内的 `InstallDirRegKey`（32/64 位视图同步）与 `/D=`。
 
   - **可选强制重装/修复**：需要主动重装或修复同版本时，传 `/KIMI_REINSTALL_PS72`、`/KIMI_REINSTALL_GIT` 或 `/KIMI_REINSTALL_BUNDLES`（会同时选中对应组件；`/KIMI_NO_*` 仍优先）。PS 走 MSI `REINSTALL=ALL REINSTALLMODE=vamus` 修复重装，Git 走内部 `/KIMI_REINSTALL` 干净重装；高版本仍不会被降级。两边处理动作分别记录在 `HKLM\Software\GitForWindowsWin7` 的 `LastInstallAction` 和应用注册表键的 `KimiLastPs72Action`。
 
@@ -119,7 +119,7 @@ make bump-next APPLY=1                  # 通过后移动 pin 并回写 patches/
 
 CI：`ci.yml` 在 push 到 `main`、PR 或手动 `workflow_dispatch` 时触发（`series` 每次都跑；`app` 全量构建在全部门禁后在提交信息含 `[build-app]`、`upstream: pin`、手动 `workflow_dispatch` 或 `bump/*` PR 时运行；PR 只验证不发资产）。`upstream-sync.yml`（每小时 UTC 第 23 分定时检查、可手动 `workflow_dispatch` 带 `force=true`）**独立跟踪上游两条轨道**：最新**正式版**（`kimi-code-desktop@X.Y.Z`）与最新**预发布 canary**（`kimi-code-desktop@X.Y.Z-canary.*`）。因为上游预发布的基础版本号/时间戳常高于新出的正式版（新正式版发布时版本号常低于当前最新预发布），所以**只在各自轨道内部找最新 tag，绝不跨轨道按版本号比较**。**Release 只保留两份，分别是上游两条轨道最新版本对应的最新构建**：各自放在轨道 Release tag `win7-<上游版本>`（正式版标题带 `[Stable]` 且 `prerelease=false`，预发布带 `[Canary]` 且 `prerelease=true`）。每次构建只在该轨道 Release 缺失/不完整、或该轨道未被「上次构建失败且本仓库无新提交」暂停时才运行（两轨道矩阵并行、`fail-fast: false` 互不取消；runner 本地 `upstream sync --ref --write` 指定构建 tag，绝不回推改 `main` 的 pin）；构建与发布全部成功后执行 `release prune --mode tracks`（`tools/release/prune.mjs`），删除该轨道更旧的 Release 以及所有非轨道遗留 `v*` Release（轨道内按上游版本/时间戳排序而非完成时间排序，旧上游构建晚完成也不会顶掉最新上游版本；git tag 保留不动），并重新拉 API 校验。`ci.yml` 非 PR 发布与 `git-upstream-sync.yml` 发布也统一发布到当前 pin 所属轨道 tag 并按轨道清理，不会再出现非轨道 `v*` Release。本地可用 `DRY_RUN=1 make release-prune` 预览、`make release-prune` 执行（默认轨道模式）。为兼容正式版与预发布之间上游模块增减，新增 `optional: true` L1 可选别名（当前用于屏蔽新版配额重置卡相关模块，老 pin 无此文件则自动跳过）。
 
-`upstream-sync.yml`（上游 Kimi 新 release）与 `git-upstream-sync.yml`（上游 Git for Windows 新 release）都只在新版本出现时运行，并且上一次失败而本仓库至今没有新提交时跳过（`tools/ci/upstream-gate.mjs`、`tools/ci/git-upstream-gate.mjs`）。Git 同步流程在 runner 上跑完 `build dist` 全部门禁后，才发布 Kimi 安装包、独立 Git 安装包并更新 release 正文、推进 `main` 的 pin 提交；`ci.yml` 的发布步骤在非 PR 事件下同样会上传独立 Git 安装包并同步正文。
+`upstream-sync.yml`（上游 Kimi 新 release）与 `git-upstream-sync.yml`（上游 Git for Windows 新 release）都只在新版本出现时运行，并且上一次失败而本仓库至今没有新提交时跳过（`tools/ci/upstream-gate.mjs`、`tools/ci/git-upstream-gate.mjs`）。Git 同步流程在 runner 上跑完 `build dist` 全部门禁后，才发布内嵌了 Git 的 Kimi 主安装包（Release 只挂这一个主安装包）并更新 release 正文、推进 `main` 的 pin 提交；`ci.yml` 的发布步骤在非 PR 事件下同样只发布主安装包并同步正文。
 
 尚未做 / 边界（按影响排序，如实列出）：
 

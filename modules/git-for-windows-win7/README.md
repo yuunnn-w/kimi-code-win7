@@ -98,6 +98,6 @@ Kimi Code 的 Bash 工具就会优先使用它，同时机器上也有了完整�
    导致失败后每小时出现「跳过当成功 → 重跑失败」交替，`pickRelevantPriorRun` 专门处理这一点，有单测覆盖）。
 2. 门控通过后，在 `windows-latest` 上运行 `git bump-pin` → `git package`（先快速验证 Git 适配）→ `check` 与 `node --test`
    → 完整 `build dist`（含全部 Win7/内容/别名打包门禁）。
-3. **只有全部构建门禁通过**后，才运行 `release upload` 更新 Kimi 安装包、`gh release upload` 更新独立 Git 安装包、
+3. **只有全部构建门禁通过**后，才运行 `release upload` 更新内嵌了 Git 的 Kimi 主安装包（不单独上传 Git 安装包到 Release）、
    `release prepare` + `gh release edit` 刷新 release 正文，最后 `git push origin HEAD:main` 提交 `upstream: git pin …`。
    因为 `build dist` 失败发生在任何 push 之前，仓库不会产生新提交，下一次定时运行会被规则 2 自动跳过，直到有人提交修复。

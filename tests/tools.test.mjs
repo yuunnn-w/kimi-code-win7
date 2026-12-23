@@ -1197,7 +1197,7 @@ test('NSIS bundle persistence, exact DisplayVersion, and Git install-dir-aware u
 });
 
 test('Git standalone NSIS clean upgrade: mirrored registry views, ExecWait PS2 path-scoped stop, stale cleanup guards', () => {
-  const nsi = readFileSync('modules/git-for-windows-win7/nsis/installer.nsi', 'utf8');
+  const nsi = readFileSync('modules/git-for-windows-win7/nsis/installer.nsi', 'utf8').replace(/\r\n/g, '\n');
   assert.ok(nsi.includes('InstallDirRegKey HKLM "${REG_APP}" "InstallLocation"'), 'native InstallDirRegKey enabled (mirrored views make it work before .onInit)');
   assert.ok(nsi.includes('SetRegView 32\n  WriteRegStr HKLM "${REG_APP}" "InstallLocation"'), 'InstallLocation also written in 32-bit view for pre-onInit InstallDirRegKey lookup');
   assert.ok(nsi.includes('SetRegView 32\n  DeleteRegKey HKLM "${REG_APP}"'), '32-bit mirrored REG_APP key removed on uninstall');

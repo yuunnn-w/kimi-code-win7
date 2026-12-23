@@ -81,7 +81,7 @@ jobs:
       # main's pin and patch history stay stable while stable and canary builds run independently.
       - name: fetch and pin this track tag locally on the runner
         run: |
-          node tools/cli.mjs upstream sync --ref "${{ matrix.tag }}" --write
+          node tools/cli.mjs upstream sync --ref "${{ matrix.tag }}" --depth 2000 --write
       - run: node tools/cli.mjs work prepare
       - name: verify overlay and stub surfaces on this track upstream
         run: |

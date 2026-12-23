@@ -1387,7 +1387,7 @@ test('dual-track upstream-sync workflow wiring matches gate and track prune mode
   assert.ok(w.includes('node tools/ci/upstream-tracks-gate.mjs'), 'gate runs per-track gate script');
   assert.ok(w.includes('name: track-${{ matrix.track }}'), 'matrix job names match track-<track> used by pickRelevantPriorTrackRun');
   assert.ok(w.includes('fail-fast: false'), 'one track failing never cancels the other track');
-  assert.ok(w.includes('upstream sync --ref "${{ matrix.tag }}" --write'), 'runner-local upstream.json pinned per track tag');
+  assert.ok(w.includes('upstream sync --ref "${{ matrix.tag }}" --depth 2000 --write'), 'runner-local upstream.json pinned per track tag with enough depth for 3-way base blobs');
   assert.ok(!w.includes('git push origin'), 'track builds never push pin changes back to main');
   assert.ok(w.includes('release upload --tag "$TAG"') && w.includes('release prune --mode tracks --tag "$TAG"'), 'publishes and prunes in track mode');
   assert.ok(w.includes('build-dist-log-${{ matrix.track }}'), 'per-track log artifact names avoid upload-artifact name collisions');

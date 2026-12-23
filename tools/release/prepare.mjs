@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
-// `make release-notes VERSION=0.1.0` — assemble the release body from data this repo already
+// `make release-notes VERSION=0.2.0` — assemble the release body from data this repo already
 // keeps, instead of hand-writing notes that drift away from what shipped. A release of a patch
 // project is identified by a pair: our version and the upstream version + commit.
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
@@ -135,11 +135,21 @@ export function render(data) {
   lines.push('');
 
   lines.push('## 捆绑组件 / Bundled components');
-  lines.push('- PowerShell 7.2 LTS `7.2.24`（默认勾选离线安装；已装版本低于嵌入版本时升级，高于或等于则保留；卸载本软件不卸载 PowerShell）。');
+  lines.push('- PowerShell 7.2 LTS `7.2.24`（首次默认勾选离线安装，升级时默认沿用上次勾选；已装版本低于嵌入版本时升级，高于或等于则保留；卸载本软件不卸载 PowerShell）。');
   if (data.git) {
-    lines.push(`- Git for Windows Win7 适配版 \`${data.git.tag}\`（\`${data.git.version}\`，默认勾选安装并附带独立 Git 安装包；已装版本低于嵌入版本时升级，高于或等于则保留；卸载本软件不卸载 Git）。`);
+    lines.push(`- Git for Windows Win7 适配版 \`${data.git.tag}\`（\`${data.git.version}\`，默认勾选安装并附带独立 Git 安装包；已装版本低于嵌入版本时升级，高于或等于则保留；原地升级已注册安装目录（含自定义目录），清理旧目录残留文件并先关闭该目录下的运行进程；卸载本软件不卸载 Git）。`);
   }
   lines.push('- 离线 UCRT：仅当系统无 `ucrtbase.dll` 时把 UCRT DLL 旁加载到目标程序目录（从不写 `System32`）；系统已有 UCRT 时完全不启用。');
+  lines.push('');
+
+  lines.push('## 升级 / Upgrading');
+  lines.push('To upgrade from a previous community release, simply run the new installer (GUI or `/S`). No manual uninstall is needed: user config, sessions and settings are preserved, and the official `Kimi Code` desktop is never touched. Keep PowerShell 7 / Git if you do not want to change them: both are only upgraded when older than the bundled version, and the app uninstaller never removes them.');
+  lines.push('- **直接覆盖安装，无需先卸载**：运行新版安装包（向导或 `/S`）会自动先卸旧社区版再装新版；早期按用户安装（`%LOCALAPPDATA%\\Programs\\KimiCodeCommunity`）的旧版会被自动卸载并迁移到按机器安装目录，不会留下两份安装或双卸载项。');
+  lines.push('- **运行中也可升级（已修 Win7 假成功缺陷）**：覆盖安装时若社区版仍在运行，安装器通过 `customCheckAppRunning` 用原生 `tasklist`/`taskkill /F` 只关闭 `KimiCodeCommunity.exe`（绝不动官方 `Kimi Code.exe`）；若极端情况下关不掉，安装器明确以非零退出码 `2` 失败退出，绝不出现「返回 0 却没换文件」的假成功。GUI 升级会先询问是否关闭运行中的应用。');
+  lines.push('- **数据完整保留、程序目录干净换新**：`~/.kimi-code-community`（`config.toml`、会话、登录信息）与 `%APPDATA%\\KimiCodeCommunity`（界面设置）都不会被卸载或覆盖删除；程序目录则是先清后装，不会混入上一版的残留文件。合盖电源设置不会在升级过程中被重置。');
+  lines.push('- **版本号显示**：「程序和功能」中的 `DisplayVersion` 显示精确上游 tag 版本（如 `' + '`1.8.0-canary...`' + '`）；应用内部 `app.getVersion()` 为对应基础语义版本（如 `1.8.0`），以避免触发上游 canary 分支的 `app.setName(\'Kimi Code Canary\')` 改名、AppUserModelID 多 `.canary` 后缀不一致，以及 PR Preview 从上游下载未经 Win7 适配的安装包。');
+  lines.push('- **捆绑组件默认选择记忆**：首次安装 PS 7.2 与 Git 默认勾选；之后升级时复选框默认沿用上次安装时的勾选状态。静默参数：`/KIMI_NO_PS72` / `/KIMI_NO_GIT` 强制跳过，`/KIMI_WITH_PS72` / `/KIMI_WITH_GIT` 强制启用（同时给出时 `NO` 优先）。已装版本高于或等于嵌入版本时始终保留不降级。');
+  lines.push('- **不提供应用内自动更新（有意为之）**：上游自动更新源指向官方商业版本，自动更新会把社区版替换成官方版，因此本版关闭了应用内自动更新。请从本仓库 GitHub Releases 下载最新安装包手动覆盖升级；上游 Kimi 或 Git 出新 release 时 CI 会自动构建发布对应新版本。');
   lines.push('');
 
   lines.push('## 商业面 / Commercial surfaces');

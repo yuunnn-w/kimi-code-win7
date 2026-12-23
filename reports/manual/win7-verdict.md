@@ -4,7 +4,17 @@
 
 当前上游 pin：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（commit `f36086cd81b196f75c5afcbee90434342a6716a4`）。**Electron `45.1.0` / Chromium `156.0.8078.49`、msys2-runtime `3.6.11`、bash `5.3.20(2)` 均未降版本**。兼容层内置于安装包，不要求安装 VxKex 或任何第三方运行环境；运行时不注入、不 hook、不改 `C:\Windows\System32`。
 
-**如何核对线上当前资产**：线上 `v0.1.0` 资产的实时名称、大小与 sha256 以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/v0.1.0` 返回的 `assets[].name / size / digest` 为准（`release upload` 也会在上传后核对 GitHub 返回的 size/digest/state）。下文出现的本机或某次上传的字节数、sha256 是对应那次测量记录的存档，不是对未来 CI 重传资产的静态断言。
+**如何核对线上当前资产**：本 Release 对应 tag 下资产的实时名称、大小与 sha256 以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/<tag>`（或 GitHub Release 网页）返回的 `assets[].name / size / digest` 为准（`release upload` 也会在上传后核对 GitHub 返回的 size/digest/state）。下文出现的本机或某次上传的字节数、sha256 是对应那次测量记录的存档，不是对未来 CI 重传资产的静态断言。
+
+### 〇、0.2.0 覆盖升级与版本显示修复（同源码本地包在 Win7 SP1 x64 `6.1.7601` 真机实测全部通过）
+
+完整记录见 `reports/manual/win7-upgrade-verification-2026-12-23.md` 与 `win7-upgrade-verification-2026-12-23.json`（本包 `build dist` 全门禁 exit=0，`package-check` 670×2、`check-bundle` 12/12，`npm test` 50/50，`make check` 7/7）：
+
+- **运行中覆盖升级（修复上游 Win7 假成功缺陷）**：从已安装线上 `v0.1.0`（`DisplayVersion=1.7.2`）带着 **7 个运行中的 `KimiCodeCommunity.exe` 进程**直接运行新安装包 `/S`：退出码 `0`、旧 PID 全部退出、程序目录残留标记文件清除、`app.asar` sha256 精确换成新构建值（不再是上游 electron-builder 在 Win7 下 `taskkill` 漏 `/F` 后 `Quit` 返回 0 的假成功）。新增 `customCheckAppRunning` 原生 `tasklist`/`taskkill` 关闭逻辑（避开 Win7 PS 2.0 在 `nsExec` 管道下无法启动的限制），宏探针验证运行中的官方同名诱饵 `Kimi Code.exe` 进程原样存活；关不掉或取消时以非零退出码 `2` 失败。
+- **版本号如实反映上游 pin**：升级后「程序和功能」`DisplayVersion` 为精确上游 tag `1.8.0-canary.20261222081704-f36086c`（`DisplayName` 为 `KimiCodeCommunity 1.8.0`），exe `FileVersion` 为 `1.8.0`；升级后启动日志横幅实测 `[launch] version=1.8.0 ... log=~\.kimi-code-community\logs\kimi-code-desktop.log`（`app.getVersion()` 为基础版本 `1.8.0`），同时保持社区身份、AUMID 与截图快捷键正常，且不会触发上游 canary PR Preview 下载未适配二进制。
+- **数据保留与选择记忆**：`config.toml` sha256 不变、用户标记文件保留；安装器持久化 `KimiPs72Selected`/`KimiGitSelected`，升级默认沿用上次勾选，`/KIMI_WITH_PS72`、`/KIMI_WITH_GIT` 与 `/KIMI_NO_*`（`NO` 优先）均实测生效。
+- **Git 原地干净升级（含自定义目录）**：主安装器从注册表读取已装 Git 目录并传 `/D=` 原地升级；Git 安装包在 32/64 位视图同步 `InstallLocation`（修复 `InstallDirRegKey` 在 32 位视图早读导致的目录错位），升级前用 `ExecWait` PS 2.0 只停止本 Git 目录内运行进程并清旧目录残留后再释放新文件。实测带空格自定义目录里的 `2.50.1.1` 原地升级为 `2.56.1.windows.2` 且系统 `C:\Program Files\Git` 未动，卸载清理干净且外部无关 PowerShell 进程存活。
+- **线上资产复核状态说明**：本节上述结论为同源代码本地构建包在 Win7 真机的实测记录；线上 CI 发布资产以其 GitHub API `digest` 与后续下载复核记录为准，绝不把本机包哈希静态断言为线上 CI 包哈希。
 
 ### 一、本 Goal 新增能力在 Windows 7 SP1 x64（`6.1.7601`）真机的实测结果（全部通过）
 

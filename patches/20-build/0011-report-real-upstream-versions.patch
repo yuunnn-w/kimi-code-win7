@@ -1,0 +1,55 @@
+From 1e10e1d546375e949f9bb3b5c353f11710606146 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
+Date: Wed, 23 Dec 2026 12:21:12 +0800
+Subject: [PATCH 19/19] 20-build/0011: report real upstream base and display
+ versions
+
+Upstream canary tags do not rewrite apps/desktop/package.json in the git tree, so packaged builds report an older static version (1.7.2) in app.getVersion(), identity(), exe version info and Windows DisplayVersion even as upstream pins advance. Stamp extraMetadata.version with the pin base semver and pass the exact upstream tag version via KIMI_UPSTREAM_DISPLAY_VERSION for NSIS DisplayVersion. Do not stamp -canary. into app version: that flips isCanaryVersion() branches (app.setName('Kimi Code Canary'), windowsAppId .canary mismatch with shortcuts, screenshot shortcut off, PR Preview downloading unpatched builds).
+
+Upstream: not-required
+
+Topic: 20-build
+
+Risk: low
+
+Anchors: apps/desktop/electron-builder.config.cjs#extraMetadata, apps/desktop/electron-builder.config.cjs#ps72MsiPath
+
+Verified: 2026-12-23 f36086c
+---
+ apps/desktop/electron-builder.config.cjs | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
+index 4e042417..914990bc 100644
+--- a/apps/desktop/electron-builder.config.cjs
++++ b/apps/desktop/electron-builder.config.cjs
+@@ -32,6 +32,11 @@ if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_
+ // never which bytes end up in the installer.
+ const electronDist = process.env.KIMI_WIN7_ELECTRON_DIST ? path.resolve(process.env.KIMI_WIN7_ELECTRON_DIST) : null;
+ const ps72MsiPath = path.resolve(__dirname, '..', '..', '..', 'vendor', 'downloads', 'PowerShell-7.2.24-win-x64.msi');
++const upstreamPinPath = path.resolve(__dirname, '..', '..', '..', 'upstream.json');
++const upstreamPinRaw = fs.existsSync(upstreamPinPath) ? JSON.parse(fs.readFileSync(upstreamPinPath, 'utf8')).tracking.pin : null;
++const upstreamTagVersion = upstreamPinRaw ? upstreamPinRaw.replace(/^kimi-code(-desktop)?@/, '') : null;
++const appBaseVersion = upstreamTagVersion ? upstreamTagVersion.split('-')[0] : null;
++process.env.KIMI_UPSTREAM_DISPLAY_VERSION = upstreamTagVersion || process.env.KIMI_UPSTREAM_DISPLAY_VERSION || require('./package.json').version;
+ const gitInstallerMetaPath = path.resolve(__dirname, '..', '..', '..', 'dist', 'git-installer.json');
+ const gitWin7InstallerMeta = fs.existsSync(gitInstallerMetaPath) ? JSON.parse(fs.readFileSync(gitInstallerMetaPath, 'utf8')) : null;
+ const ucrtX64Dir = path.resolve(__dirname, '..', '..', '..', 'vendor', 'ucrt-x64');
+@@ -367,7 +372,16 @@ module.exports = {
+     allowToChangeInstallationDirectory: true,
+   },
+ 
+-  extraMetadata: { desktopName: canary ? 'kimi-code-canary.desktop' : 'kimi-code.desktop' },
++  // kimi-code-win7: package.json on upstream canary commits stays at an older base (e.g. 1.7.2)
++  // because upstream stamps versions in CI (canary-version.mjs --stamp). Set app version to the
++  // pin's base semver (1.8.0) so app.getVersion(), identity() and installer ProductVersion reflect
++  // the tracked line, without flipping isCanaryVersion() (which renames the app to 'Kimi Code Canary',
++  // appends .canary to windowsAppId() only, and enables PR Preview that downloads unpatched builds).
++  // NSIS customInstall writes the exact tag version (1.8.0-canary...) into DisplayVersion.
++  extraMetadata: {
++    desktopName: canary ? 'kimi-code-canary.desktop' : 'kimi-code.desktop',
++    ...(win7 && appBaseVersion ? { version: appBaseVersion } : {}),
++  },
+ 
+   linux: {
+     syncDesktopName: true,

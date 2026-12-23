@@ -29,16 +29,21 @@
 
 ## 独立安装包行为（`nsis/installer.nsi`）
 
-- **管理员权限按机器安装**：`RequestExecutionLevel admin`，`SetRegView 64`，默认目录 `$PROGRAMFILES64\Git`
+- **管理员权限按机器安装**：`RequestExecutionLevel admin`，默认目录 `$PROGRAMFILES64\Git`（即 `C:\Program Files\Git`），支持 `/S` 静默安装与 `/D=路径` 自定义目录（NSIS 原生 `/D=` 优先级最高）。目录复用使用 `InstallDirRegKey` 并**同步写 32/64 位两个 `HKLM` 视图的 `HKLM\Software\GitForWindowsWin7`（`InstallLocation`、`Version`）**，卸载时同样删除两个视图中的键——因为 32 位 NSIS 在 `.onInit` 的 `SetRegView 64` 之前以 32 位视图读 `InstallDirRegKey`，只写 64 位会读不到而错回默认目录。
+
   （即 `C:\Program Files\Git`），支持 `/S` 静默安装与 `/D=路径` 自定义目录。
 - **默认注册 Git for Windows 独立卸载项** `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Git_for_Windows_Win7`
   （含 `DisplayVersion`、`QuietUninstallString`），并写 `HKLM\Software\GitForWindowsWin7`（`InstallLocation`、`Version`）。
-- **已有旧官方 Inno 版 Git（`Git_is1`）时**：先运行其自带卸载器 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`
+- **先停本目录内占用进程**：安装 Section 与卸载 Section 开头都用 `ExecWait`（**不是 `nsExec`**——Win7 PowerShell 2.0 在 `nsExec` 管道句柄下启动即报「对路径的访问被拒绝」）调系统 `powershell.exe`（PS 2.0 兼容 `Get-WmiObject Win32_Process`），仅结束 `ExecutablePath` 位于 `$INSTDIR\` 下的进程，绝不杀其它目录的 Git/Bash 进程或其它软件。
+
+- **已有旧官方 Inno 版 Git（`Git_is1`）时**：先运行其自带卸载器 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 静默卸载（不会留下双卸载项）；随后对先前装过 Git 的目录（本模块 `InstallLocation` 匹配或存在 `cmd\git.exe`）执行带安全护栏（`$INSTDIR` 长度 > 3 且非 `Program Files`/`Windows`/`$PROFILE`）的清目录 `RMDir /r` 再 `File /r` 全新释放——**干净原地升级，不残留新版本已删除的旧文件**，用户的 `~/.gitconfig`（在用户主目录而非 `$INSTDIR`）不受影响。
+
   静默卸载，再写入本目录，绝不留下两个卸载项指向同一目录的烂摊子；本模块自身的旧版则原地覆盖升级。
 - **系统 PATH**：默认把 `$INSTDIR\cmd` 追加到系统 `Path`（`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`，
   `REG_EXPAND_SZ` 原样保留 `%SystemRoot%` 等变量），用纯 `StrCpy`/`StrCmp` 逐 token 扫描去重，发 `WM_SETTINGCHANGE`
   广播。`/KIMI_NO_PATH` 可跳过 PATH 写入（供构建机测试不污染自身 PATH）。
-- **卸载**：只删除 `$INSTDIR`（护栏排除空、`Program Files` 根、`Windows` 目录）、移除 `Path` 中等于 `$INSTDIR\cmd` 的段、
+- **卸载**：先停 `$INSTDIR` 下运行进程，再删除 `$INSTDIR`（护栏排除长度 ≤ 3 的根目录、`Program Files`、`Windows` 和 `$PROFILE`）、移除 `Path` 中等于 `$INSTDIR\cmd` 的段、删除两个视图下本模块的注册表键与卸载项键。**不触碰其它软件或用户 `~/.gitconfig`**。
+
   删除本模块自己的两个注册表键。**不触碰其它软件或用户 `~/.gitconfig`**。
 
 ## 为什么 Kimi Code 会优先用它
@@ -51,10 +56,13 @@ Kimi Code 的 Bash 工具就会优先使用它，同时机器上也有了完整�
 
 ## 主安装包中的捆绑策略
 
-- 安装向导在安装目录页之后显示两个**默认勾选**的复选框：PowerShell 7.2.24 与 Git for Windows（版本号来自 `config.json`）。
+- 安装向导在安装目录页之后显示两个**默认勾选**的复选框（升级时默认沿用上次勾选并持久化到注册表）：PowerShell 7.2.24 与 Git for Windows（版本号来自 `config.json`）。
+
 - 安装时读取已装 `git.exe --version` 与嵌入版本比较（`KimiCleanVersionStr` 提取数字与点、`KimiCompareVersions` 逐段数值比较）：
-  已装版本低于嵌入版本 → 执行升级；高于或等于 → 跳过不降级；未安装 → 全新安装。PowerShell 7.2.24 同理。
-- 静默参数 `/KIMI_NO_PS72`、`/KIMI_NO_GIT` 可分别跳过，供 `package install-check` 在构建机上隔离测试。
+  已装版本低于嵌入版本 → 执行升级（Git 从 `HKLM\Software\GitForWindowsWin7` 读取已装目录并向内嵌安装包传 `/D=` 原地升级，含自定义目录）；高于或等于 → 跳过不降级；未安装 → 全新安装。PowerShell 7.2.24 同理（MSI 原地升级）。
+
+- 静默参数：`/KIMI_NO_PS72`、`/KIMI_NO_GIT` 强制跳过；`/KIMI_WITH_PS72`、`/KIMI_WITH_GIT` 强制启用（同时给出时 `NO` 优先）。
+
 - 卸载社区版主程序**绝不卸载** PowerShell 7 或 Git（它们各有自己的 Windows 卸载项与卸载器）。
 
 ## 上游更新与 CI

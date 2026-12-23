@@ -1,7 +1,7 @@
 From b7f3342e7f0a2fbeec14c796ac824176d9f59b60 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 23:55:29 +0800
-Subject: [PATCH 16/18] 10-win7/0003: make the power-settings mutex lock work
+Subject: [PATCH 16/19] 10-win7/0003: make the power-settings mutex lock work
  on PowerShell 2.0
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

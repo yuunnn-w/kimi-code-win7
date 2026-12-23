@@ -22,14 +22,28 @@ Kimi Code Desktop 的**补丁项目**：把上游 [MoonshotAI/kimi-code](https:/
 安装形态与 PowerShell 7.2 选项（2026-12-23 起，已在 Win7 真机实测）：
 
 - **默认管理员权限安装到正确路径**：安装器默认按机器安装（`nsis.perMachine=true`），启动由 Windows UAC 请求管理员权限，默认安装到 **`C:\Program Files\KimiCodeCommunity`**（与官方 `C:\Program Files\Kimi Code` 完全分开），安装向导中也可自行更改安装目录。
-- **默认勾选两个捆绑组件（各自可取消）**：向导在安装目录页后显示两个**默认勾选**的复选框——PowerShell 7.2.24 LTS 与 Win7 适配版 Git for Windows（静默参数 `/KIMI_NO_PS72`、`/KIMI_NO_GIT` 可分别跳过）。
+- **两个捆绑组件首次默认勾选（升级记忆上次选择）**：向导在安装目录页后显示两个复选框——PowerShell 7.2.24 LTS 与 Win7 适配版 Git for Windows。首次安装默认都勾选；再次安装/升级时默认沿用上次勾选状态。静默参数：`/KIMI_NO_PS72`、`/KIMI_NO_GIT` 强制跳过，`/KIMI_WITH_PS72`、`/KIMI_WITH_GIT` 强制启用（同时给出时 `NO` 优先）。
+
   - **PowerShell 7.2.24 LTS**：官方原版 MSI（sha256 与官方 `hashes.sha256` 一致）离线内嵌，装到 `C:\Program Files\PowerShell\7`，**完全不修改或替换系统自带的 PowerShell 2.0**。
-  - **Git for Windows Win7 适配版**（独立模块 `modules/git-for-windows-win7/`，pin 上游最新 tag，当前 `v2.56.1.windows.2`）：自研适配后编译出独立 NSIS 安装包（同时作为独立资产挂到 GitHub Release），默认安装到 `C:\Program Files\Git` 并把 `C:\Program Files\Git\cmd` 去重加入系统 PATH。上游 `locateWindowsGitBash` 优先查系统 Git Bash（PATH 中的 `Git\cmd\git.exe` 与固定 `C:\Program Files\Git` 都会命中 `bin\bash.exe`），通过上游探针后 Kimi 的 Bash 工具就会用它；若已装官方 Inno 版 Git 会先跑它自己的静默卸载器再装，不留下双卸载项。
+  - **Git for Windows Win7 适配版**（独立模块 `modules/git-for-windows-win7/`，pin 上游最新 tag，当前 `v2.56.1.windows.2`）：自研适配后编译出独立 NSIS 安装包（同时作为独立资产挂到 GitHub Release），默认安装到 `C:\Program Files\Git` 并把 `C:\Program Files\Git\cmd` 去重加入系统 PATH。升级时优先从注册表（32/64 位视图均已同步）读取已装目录原地升级（含自定义目录），先结束该 Git 目录下正在运行的进程、再清理旧目录文件后全新释放（不留旧版残留文件）。上游 `locateWindowsGitBash` 优先查系统 Git Bash，通过上游探针后 Kimi 的 Bash 工具就会用它；若已装官方 Inno 版 Git 会先跑它自己的静默卸载器再装，不留下双卸载项。
+
   - **按版本比较升级，不降级**：两个组件都读取已装版本与嵌入版本做数值比较——已装版本更低则升级，高于或等于则跳过保留，未安装则全新安装。
   - **离线 UCRT（系统有才不用）**：当系统缺少 `ucrtbase.dll` 时，安装器给 PowerShell MSI 传 `UNIVERSAL_C_RUNTIME_INSTALLED=1` 并把从微软 KB2999226 `.msu`（sha256 固定、`expand.exe` 解包）提取的 16 个 x64 UCRT DLL 释放到 `pwsh.exe` **所在目录旁加载**；系统已有 UCRT 时完全不启用该机制（不释放、不加覆盖属性），全程绝不写 `C:\Windows\System32`。
-  - 因同时内嵌 PowerShell MSI（约 105.9 MB）与 Git 安装包（约 78 MB），主安装包体积实测 332,273,967 字节（约 316.9 MiB），换来目标机完全离线零前置。
+  - 因同时内嵌 PowerShell MSI（约 105.9 MB）与 Git 安装包（约 78 MB），主安装包约 335 MB（随捆绑版本与压缩率略有浮动），换来目标机完全离线零前置。
+
 - **卸载社区版不卸载 PowerShell 或 Git**：卸载器只移除社区应用本身；PowerShell 7 与 Git 各有自己在 Windows「程序和功能」里的独立卸载项和卸载器，互不连带。
-- **升级提示**：如果之前装过按用户安装的旧版（`%LOCALAPPDATA%\Programs\KimiCodeCommunity`），请先卸载旧的按用户版本，再运行本安装包，避免两个安装目录并存。
+- **可覆盖升级（直接运行新安装包即可，无需先手动卸载）**：
+
+  - **升级方式**：本版有意关闭了应用内自动更新（上游自动更新源指向官方商业渠道，自动更新会把社区版替换成官方版）。升级时请从 GitHub Releases 下载新版安装包直接运行（GUI 下一步或 `/S` 静默），安装器会先静默卸载旧社区版再装新版，并在程序目录放置垃圾残留文件的测试中证明是干净替换而非脏覆盖。NSIS 主程序不卡版本号比较，新版覆盖旧版、同版本重装均可。
+
+  - **早期按用户安装的旧版自动迁移**：若旧版装在 `%LOCALAPPDATA%\Programs\KimiCodeCommunity`（per-user，`HKCU` 卸载项），新版按机器安装包会自动调用旧卸载器把它卸载干净，迁移到 `C:\Program Files\KimiCodeCommunity`（`HKLM` 卸载项），不会留下两个目录或两个卸载项（已在 Win7 真机跨版本实测）。
+
+  - **运行中也能升级（修复 Win7 假成功缺陷）**：若升级时社区版正在运行，安装器通过 `customCheckAppRunning` 宏接管进程关闭，用原生 `tasklist`/`findstr`/`taskkill`（先不带 `/F` 尝试关闭再 `/F` 强制）只处理精确映像名 `KimiCodeCommunity.exe`——绝不碰官方 `Kimi Code.exe`。若极端情况下仍关不掉，安装器以非零退出码 `2` 明确失败，绝不出现 electron-builder 原生逻辑在 Win7 上「`taskkill` 漏 `/F` 后 `Quit` 返回 0、一个文件都没换」的假成功。GUI 模式会先弹框询问是否关闭应用，用户取消也会返回退出码 `2`。
+
+  - **数据完整保留、配置不丢**：升级只换程序目录；`~/.kimi-code-community`（`config.toml`、会话、登录状态）与 `%APPDATA%\KimiCodeCommunity`（界面设置）完全保留。合盖电源设置恢复脚本在升级（`--updated`）时自动跳过，不会在升级中途改电源配置。卸载社区版永远不卸载 PowerShell 7 或 Git（各自有自己的卸载项）。
+
+  - **版本号显示**：「程序和功能」里的 `DisplayVersion` 显示精确上游 tag 版本（如 `1.8.0-canary.20261222081704-f36086c`）；应用内部 `app.getVersion()` 为该 pin 的基础语义版本（如 `1.8.0`）。刻意不把 `-canary.` 写进应用版本号：否则会触发上游 `isCanaryVersion()` 分支（`app.setName('Kimi Code Canary')` 抢名、`windowsAppId()` 多出 `.canary` 后缀与快捷方式 AUMID 不一致、截图快捷键被关、PR Preview 去上游下载未经 Win7 适配的包）。
+
 - **Win7 真机已验证（2026-12-23）**：在 `6.1.7601` 真机默认 `/S` 安装实测通过——旧 Inno Git `2.46.2` 自动升级为 `2.56.1.windows.2`（无双卸载项），Git Bash 可用并被 Kimi 优先选为 Bash 运行时（`Windows Bash selected ... C:\Program Files\Git\bin\bash.exe`），PowerShell 全新装到 `7.2.24` 且系统 2.0 不变；低版本升级、高版本跳过、卸载不卸 PS/Git 均实测通过；系统已有 UCRT 时未释放本地 UCRT（同宏释放分支 16/16 在 Win7 验证）。完整记录见 `reports/manual/win7-verdict.md` 当前结论。
 - **如实边界与额外修复**：交互终端在装了 PowerShell 7.2 后默认可使用 `pwsh.exe`；但在只有 WMF 2.0 的 Win7 上，`pwsh` 内的 `Get-CimInstance` 实测仍不可用（且 PS7 移除了 `Get-WmiObject`），因此后台进程查询保留 `powershell.exe` 兼容回退（`10-win7/0002`）。此外补丁 `10-win7/0003` 修复了上游卸载时电源设置锁脚本在 PowerShell 2.0 下失败导致每次卸载卡 **185 秒**的问题（修复后实测约 2 秒完成）。完整实测记录见 `reports/manual/win7-installer-ps72-permachine-verification.md`。
 
@@ -48,7 +62,7 @@ make gate                               # 用 YY.Depends.Analyzer 检查产物�
 make win7-imports DIR=work/node_modules  # 扫描依赖里真实的 native 产物
 make win7-relink DIR=work/node_modules/electron/dist  # 重写预编译 PE 里无法解析的导入
 make build-dist                       # 完整链路：kit → 构建 → 打包 → 两道门禁
-make release-notes VERSION=0.1.0        # 生成带上游版本号与 commit 的发布说明
+make release-notes VERSION=0.2.0        # 生成带上游版本号与 commit 的发布说明
 make vendor && make win7-symbols    # 取回真实导出表/分析器，校验 Win7 API 表
 ```
 
@@ -77,7 +91,7 @@ make bump-next APPLY=1                  # 通过后移动 pin 并回写 patches/
 
 ## 当前状态
 
-**v0.1.0**：安装包内置自研兼容层（不要求用户安装 VxKex 或任何第三方组件，不注入、不 hook、不写系统目录）。
+**当前版本 [v0.2.0](https://github.com/yuunnn-w/kimi-code-win7/releases/tag/v0.2.0)**（取代预发布 v0.1.0，最新构建始终以 GitHub Releases 页面为准）：安装包内置自研兼容层（不要求用户安装 VxKex 或任何第三方组件，不注入、不 hook、不写系统目录）。
 在真实 Windows 7 SP1 x64（`6.1.7601`）真机上，干净安装包在**裸 Win7（无 VxKex）且安装后零手工替换文件**的条件下已端到端跑通：
 
 - **导入与打包门禁**：`package-check` 668 项全过（`win-unpacked` 与 `install-check` 装出的树各 668/668），`win7 imports` 0 未覆盖、0 UCRT，

@@ -20,6 +20,55 @@
   !define BST_CHECKED 1
 !endif
 
+; electron-builder defines customCheckAppRunning hook (checked by CHECK_APP_RUNNING macro).
+; Upstream _CHECK_APP_RUNNING detects PowerShell via Get-CimInstance (absent on Win7 PowerShell 2.0)
+; and its tasklist fallback omits $0 (/F) for INSTALL_MODE_PER_ALL_USERS, so running KimiCodeCommunity
+; processes survive taskkill and NSIS Quit exits with 0 without replacing any file (false success).
+; This hook uses native tasklist/findstr/taskkill (exact image filename, never matches "Kimi Code.exe").
+; PowerShell 2.0 (powershell.exe) fails to start inside nsExec pipe handles on Win7 ("access denied"),
+; so process detection and termination here deliberately avoid PowerShell entirely.
+; Defined outside BUILD_UNINSTALLER so both installer and uninstaller builds use it, and it runs
+; before initMultiUser in un.onInit so it must not depend on $installMode or SetShellVarContext.
+!macro customCheckAppRunning
+  StrCpy $R8 0
+  ${Do}
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+    Pop $0
+    ${If} $0 != 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $R8 == 0
+      ${IfNot} ${Silent}
+        StrCpy $R7 0
+        MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK +2
+          StrCpy $R7 1
+        ${If} $R7 == 1
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    DetailPrint "Closing running ${PRODUCT_NAME} processes..."
+    ; Native Win32 tools via nsExec (Win7 PS 2.0 fails to start under nsExec pipe handles).
+    nsExec::Exec `"$SYSDIR\taskkill.exe" /IM "${APP_EXECUTABLE_FILENAME}"`
+    Pop $0
+    Sleep 1500
+    nsExec::Exec `"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}"`
+    Pop $0
+    Sleep 1000
+    IntOp $R8 $R8 + 1
+  ${LoopUntil} $R8 >= 5
+
+    nsExec::Exec `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${APP_EXECUTABLE_FILENAME}\""`
+  Pop $0
+  ${If} $0 == 0
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP|MB_OK "$(appCannotBeClosed)" /SD IDOK
+    ${EndIf}
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+!macroend
 
 !ifndef BUILD_UNINSTALLER
 
@@ -123,9 +172,27 @@ Function KimiCompareVersions
 FunctionEnd
 
 !macro customInit
+  SetRegView 64
   StrCpy $KimiPs72Selected "1"
   StrCpy $KimiGitSelected "1"
+  ; On upgrades/reinstalls, default to what this machine last chose; first installs default to on.
+  ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected"
+  ${If} $0 == "0"
+    StrCpy $KimiPs72Selected "0"
+  ${EndIf}
+  ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiGitSelected"
+  ${If} $0 == "0"
+    StrCpy $KimiGitSelected "0"
+  ${EndIf}
   ${GetParameters} $R0
+  ${GetOptions} $R0 "/KIMI_WITH_PS72" $R1
+  ${IfNot} ${Errors}
+    StrCpy $KimiPs72Selected "1"
+  ${EndIf}
+  ${GetOptions} $R0 "/KIMI_WITH_GIT" $R1
+  ${IfNot} ${Errors}
+    StrCpy $KimiGitSelected "1"
+  ${EndIf}
   ${GetOptions} $R0 "/KIMI_NO_PS72" $R1
   ${IfNot} ${Errors}
     StrCpy $KimiPs72Selected "0"
@@ -251,9 +318,20 @@ Function KimiInstallPs72
 FunctionEnd
 
 ; Git for Windows install/upgrade with version check against bundled KIMI_GIT_VERSION.
+; Respects existing Git install directory from HKLM\Software\GitForWindowsWin7 InstallLocation
+; (falling back to C:\Program Files\Git), passes it via /D= so custom-directory installs upgrade
+; in place instead of creating a second Git tree. The bundled Git installer stops processes
+; running from that directory and cleans stale files before extracting the new version.
 Function KimiInstallGit
   ${If} $KimiGitSelected != "0"
+    SetRegView 64
     StrCpy $R5 "$PROGRAMFILES64\Git"
+    ReadRegStr $R6 HKLM "Software\GitForWindowsWin7" "InstallLocation"
+    ${If} $R6 != ""
+      ${If} ${FileExists} "$R6\cmd\git.exe"
+        StrCpy $R5 $R6
+      ${EndIf}
+    ${EndIf}
     ${If} ${FileExists} "$R5\cmd\git.exe"
       nsExec::ExecToStack '"$R5\cmd\git.exe" --version'
       Pop $R0
@@ -263,7 +341,7 @@ Function KimiInstallGit
       StrCpy $kimiVcB "$%KIMI_GIT_VERSION%"
       Call KimiCompareVersions
       ${If} $kimiVcOut == "-1"
-        DetailPrint "Installed Git ($kimiVcA) is older than bundled $%KIMI_GIT_VERSION%: upgrading..."
+        DetailPrint "Installed Git ($kimiVcA at $R5) is older than bundled $%KIMI_GIT_VERSION%: upgrading..."
         Goto kimi_git_do_install
       ${Else}
         DetailPrint "Installed Git version $kimiVcA >= $%KIMI_GIT_VERSION%: keeping existing Git."
@@ -271,13 +349,13 @@ Function KimiInstallGit
       ${EndIf}
     ${EndIf}
     kimi_git_do_install:
-    DetailPrint "Installing bundled Git for Windows $%KIMI_GIT_VERSION% (Win7 build)..."
+    DetailPrint "Installing bundled Git for Windows $%KIMI_GIT_VERSION% (Win7 build) into $R5..."
     ${GetFileName} "$%KIMI_GIT_WIN7_INSTALLER%" $R4
     SetOutPath "$PLUGINSDIR\kimi-git"
     File "$%KIMI_GIT_WIN7_INSTALLER%"
-    ExecWait '"$PLUGINSDIR\kimi-git\$R4" /S' $R0
+    ExecWait '"$PLUGINSDIR\kimi-git\$R4" /S /D=$R5' $R0
     ${If} $R0 == 0
-      DetailPrint "Bundled Git for Windows $%KIMI_GIT_VERSION% installed/updated at $PROGRAMFILES64\Git."
+      DetailPrint "Bundled Git for Windows $%KIMI_GIT_VERSION% installed/updated at $R5."
     ${Else}
       DetailPrint "Bundled Git installer returned $R0 - continuing application install."
     ${EndIf}
@@ -290,6 +368,15 @@ Function KimiInstallGit
 FunctionEnd
 
 !macro installKimiPowerShell72
+  ; Persist bundle selections so subsequent upgrades default to this choice (customInit reads them
+  ; before uninstallOldVersion removes the app registry key, and here they are written again).
+  WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected" "$KimiPs72Selected"
+  WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiGitSelected" "$KimiGitSelected"
+  ; registryAddInstallInfo already wrote DisplayVersion=${VERSION} (upstream base version); replace
+  ; it with the exact upstream tag version so Windows Programs and Features shows the real build.
+  ${If} "$%KIMI_UPSTREAM_DISPLAY_VERSION%" != ""
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion" "$%KIMI_UPSTREAM_DISPLAY_VERSION%"
+  ${EndIf}
   ${If} $KimiPs72Selected != "0"
     Call KimiInstallPs72
   ${Else}

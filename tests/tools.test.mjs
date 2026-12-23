@@ -1172,6 +1172,64 @@ test('PowerShell72 NSIS include: $$ escaping, Function+Call, no ${__LINE__} labe
   assert.ok(raw.includes('Function KimiCompareVersions') && raw.includes('Function KimiCleanVersionStr'));
 });
 
+test('NSIS upgrade running-process hook: native tools only, shared by installer and uninstaller, never fake exit 0', () => {
+  const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
+  const macroStart = raw.indexOf('!macro customCheckAppRunning');
+  assert.ok(macroStart > 0, 'customCheckAppRunning hook is defined');
+  assert.ok(macroStart < raw.indexOf('!ifndef BUILD_UNINSTALLER'), 'hook defined outside BUILD_UNINSTALLER so uninstaller uses it too');
+  const macroEnd = raw.indexOf('!macroend', macroStart) + '!macroend'.length;
+  const body = raw.slice(macroStart, macroEnd);
+  assert.ok(!body.includes('powershell.exe'), 'never call powershell.exe via nsExec (Win7 PS 2.0 fails to start in nsExec pipe handles)');
+  assert.ok(body.includes('tasklist') && body.includes('findstr') && body.includes('taskkill.exe') && body.includes('/F /IM "${APP_EXECUTABLE_FILENAME}"'), 'uses native tasklist/findstr and force taskkill scoped to exact image name');
+  const quitIdx = [];
+  for (let at = body.indexOf('Quit'); at !== -1; at = body.indexOf('Quit', at + 4)) quitIdx.push(at);
+  assert.ok(quitIdx.length >= 2, 'explicit quit paths exist');
+  for (const q of quitIdx) assert.ok(body.slice(Math.max(0, q - 40), q).includes('SetErrorLevel 2'), 'every Quit in running-check is preceded by SetErrorLevel 2 (no false exit 0)');
+});
+
+test('NSIS bundle persistence, exact DisplayVersion, and Git install-dir-aware upgrade', () => {
+  const raw = readFileSync('overlay/companion/nsis/powershell72.nsh', 'utf8');
+  assert.ok(raw.includes('ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected"') && raw.includes('ReadRegStr $0 HKLM "${INSTALL_REGISTRY_KEY}" "KimiGitSelected"'), 'customInit reads last bundle choices');
+  assert.ok(raw.includes('WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiPs72Selected"') && raw.includes('WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "KimiGitSelected"'), 'customInstall persists bundle choices');
+  assert.ok(raw.includes('/KIMI_WITH_PS72') && raw.includes('/KIMI_WITH_GIT') && raw.includes('/KIMI_NO_PS72') && raw.includes('/KIMI_NO_GIT'), 'both positive and negative silent overrides supported');
+  assert.ok(raw.includes('WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion" "$%KIMI_UPSTREAM_DISPLAY_VERSION%"'), 'DisplayVersion gets exact upstream tag version');
+  assert.ok(raw.includes('ReadRegStr $R6 HKLM "Software\\GitForWindowsWin7" "InstallLocation"') && raw.includes('/D=$R5'), 'KimiInstallGit upgrades the registered Git directory via /D=');
+});
+
+test('Git standalone NSIS clean upgrade: mirrored registry views, ExecWait PS2 path-scoped stop, stale cleanup guards', () => {
+  const nsi = readFileSync('modules/git-for-windows-win7/nsis/installer.nsi', 'utf8');
+  assert.ok(nsi.includes('InstallDirRegKey HKLM "${REG_APP}" "InstallLocation"'), 'native InstallDirRegKey enabled (mirrored views make it work before .onInit)');
+  assert.ok(nsi.includes('SetRegView 32\n  WriteRegStr HKLM "${REG_APP}" "InstallLocation"'), 'InstallLocation also written in 32-bit view for pre-onInit InstallDirRegKey lookup');
+  assert.ok(nsi.includes('SetRegView 32\n  DeleteRegKey HKLM "${REG_APP}"'), '32-bit mirrored REG_APP key removed on uninstall');
+  assert.ok(!nsi.includes('nsExec::Exec `"$SYSDIR\\WindowsPowerShell'), 'never run Windows PowerShell via nsExec in Git installer either');
+  assert.ok(nsi.includes('ExecWait `"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe"') && nsi.includes('Get-WmiObject Win32_Process') && nsi.includes('ExecutablePath.ToLower().StartsWith'), 'ExecWait PS2 stops only processes inside target Git directory');
+  assert.ok(nsi.includes('KimiCleanGitDir') && nsi.includes('RMDir /r "$INSTDIR"') && nsi.includes('StrLen $R6 $INSTDIR'), 'clean wipe of prior Git dir with root/system directory guards');
+});
+
+test('release version patch and release notes upgrading section are wired', () => {
+  const series = readFileSync('patches/series', 'utf8').split(/\r?\n/);
+  const entry = series.find((l) => l.startsWith('20-build/0011-'));
+  assert.ok(entry, 'series includes 20-build/0011 version reporting patch');
+  const p = readFileSync(`patches/${entry}`, 'utf8');
+  const added = p.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++')).join('\n');
+  assert.ok(added.includes('version: appBaseVersion') && added.includes('KIMI_UPSTREAM_DISPLAY_VERSION'), 'patch sets extraMetadata version to base semver and DisplayVersion env to exact tag');
+  const prepare = readFileSync('tools/release/prepare.mjs', 'utf8');
+  assert.ok(prepare.includes('## 升级 / Upgrading'), 'release notes include main app upgrading instructions');
+});
+
+test('release 0.2.0 version metadata and automatic release creation/title wiring', async () => {
+  const { releaseTitle } = await import('../tools/release/upload.mjs');
+  assert.equal(releaseTitle('0.2.0', '1.8.0-canary.20261222081704-f36086c'), 'v0.2.0 (Kimi Code Desktop 1.8.0-canary.20261222081704-f36086c)');
+  assert.equal(releaseTitle('0.3.0', '1.9.0'), 'v0.3.0 (Kimi Code Desktop 1.9.0)', 'title helper stays generic for future bumps');
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/, 'package.json version is plain semver');
+  const changelog = readFileSync('CHANGELOG.md', 'utf8');
+  assert.ok(changelog.includes(`## [${pkg.version}]`), 'CHANGELOG has a section matching package.json version');
+  const uploadSrc = readFileSync('tools/release/upload.mjs', 'utf8');
+  assert.ok(uploadSrc.includes('if (err.status !== 404) throw err') && uploadSrc.includes('tag_name: tag') && uploadSrc.includes("method: 'POST'"), 'upload creates missing GitHub Release on 404');
+  assert.ok(uploadSrc.includes('method: \'PATCH\'') && uploadSrc.includes('name: title'), 'upload keeps release title in sync with upstream tag version');
+});
+
 test('commercial surface inventory is fully decided: 9 implemented, 3 kept unchanged, 0 declared', async () => {
   const es = JSON.parse(readFileSync('config/edition-surface.json', 'utf8'));
   const count = (s) => es.signals.filter((x) => x.status === s).length;

@@ -410,8 +410,10 @@ VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它
 - **不降版本**：pin 上游最新 Git tag（当前 `v2.56.1.windows.2`），不改主包 `compat/` 与 `config/win7-missing.json`。适配链：`PortableGit` sha256 校验解压 → 16 个 UCRT DLL 本地旁加载 → `etc/gitconfig` 的 `helper = helper-selector` 置空（防 Win7 弹 GUI 凭据助手选择器）→ subsystem 降 6.1 → `relink` + 导入表改指模块自有 `.cache/git-win7/kit/win7fixups.dll`（主包 shim 计划 + `kit-extra.c` 的 6 个导出）→ 编译并铺设 19 个 api-set 前转 DLL（能前转 kit 的前转 kit，其余前转回 Win7 真实宿主 DLL）。
 - **6 个模块专属补桩**：4 个 XState API（`GetEnabledXStateFeatures`、`InitializeContext`、`LocateXStateFeature`、`SetXStateFeaturesMask`）仅 `git-credential-manager.exe` 静态导入，缺导出时在 Win7 回退 0/FALSE/NULL；`D3DCompile`、`D3D12SerializeRootSignature` 仅 `libSkiaSharp.dll` delay 导入，回退 `E_FAIL`（`0x80004005`）并置输出指针 `NULL`。主命令行 git/bash 链不使用它们，但补齐后整棵 PortableGit 树的静态门禁全绿。
 - **模块门禁**（`tools/git/adapt.mjs`）：`win7 imports` **0 unhandled**，`win7 graph` 对 6 条入口镜像（`cmd/git.exe`、`bin/bash.exe`、`usr/bin/bash.exe`、`ucrt64/bin/git.exe`、`git-remote-https.exe`、`git-lfs.exe`）**全部 0 unresolved**（不继承主包的 `--known-open` 豁免）。
-- **Git 独立安装包**（`tools/git/package.mjs` → `dist/git/Git-<version>-Win7-x64.exe`）：`RequestExecutionLevel admin`、`SetRegView 64`、默认 `$PROGRAMFILES64\Git`。已有官方 Inno Git（`Git_is1`）先调它自己的卸载器 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` 再写入；系统 PATH 用纯 `StrCpy` 逐段扫描去重追加 `$INSTDIR\cmd`（`WriteRegExpandStr` 保留 `%VAR%` 原文），卸载时只移除该段并删自身目录与两个注册表键（带 `Program Files`/`Windows` 护栏）。支持 `/KIMI_NO_PATH` 供测试。
-- **与主包捆绑与 Bash 选择关系**：主 NSIS 默认勾选安装它，做 `git --version` 版本比较（低于嵌入版本升级，高于或等于保留），卸载主程序不动它。上游 `resolveWindowsBashEnv` 先 `KIMI_SHELL_PATH`、再 `locateWindowsGitBash`（搜 PATH 中的 `git.exe` 推导 `<root>\bin\bash.exe`，并查 `C:\Program Files\Git` 等固定根）、最后回退包内自带 `windows-bash`。因此装上 Win7 适配 Git 后，只要 `checkSystemBash` 探针在真机通过，Kimi 的 Bash 工具就会优先用这个最新 Git Bash；若探针未过则回退包内 bash。系统 Git 优先策略按用户要求保留。
+- **Git 独立安装包**（`tools/git/package.mjs` → `dist/git/Git-<version>-Win7-x64.exe`）：`RequestExecutionLevel admin`、`SetRegView 64`、默认 `$PROGRAMFILES64\Git`，支持 `/D=路径` 自定义目录。目录解析使用原生 `InstallDirRegKey`，并把 `InstallLocation`/`Version` 同步写入/删除 32 位与 64 位两个 `HKLM` 视图（因为 32 位 NSIS 在 `.onInit` 的 `SetRegView 64` 之前就读 `InstallDirRegKey`，只写 64 位视图会导致启动时读不到而回退默认目录——此坑由 Win7 实测抓出并修复，`/D=` 原生优先级亦经探针验证）。安装/升级先通过 `ExecWait` 调 Windows PowerShell 2.0（`Get-WmiObject` 按 `ExecutablePath` 前缀过滤，只停 `$INSTDIR` 内的进程，不用 `nsExec` 调 PS 2.0）结束占用进程；已有官方 Inno Git（`Git_is1`）先跑它自己的卸载器 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`；对本模块已安装过的目录（注册表匹配或存在 `cmd\git.exe`）做带安全护栏（长度 > 3，且非 `Program Files`/`Windows`/用户根目录）的清目录后再 `File /r`，保证旧版残留文件不遗留。系统 PATH 用纯 `StrCpy` 去重追加 `$INSTDIR\cmd` 并在卸载时只移除该段；支持 `/KIMI_NO_PATH` 供测试。
+
+- **与主包捆绑与 Bash 选择关系**：主 NSIS 默认勾选安装它（升级时默认沿用上次勾选），做 `git --version` 版本比较（低于嵌入版本升级，高于或等于保留），并从 `HKLM\Software\GitForWindowsWin7` 读取已装目录传 `/D=` 原地升级（自定义目录不会被装成双份），卸载主程序不动它。上游 `resolveWindowsBashEnv` 先 `KIMI_SHELL_PATH`、再 `locateWindowsGitBash`（搜 PATH 中的 `git.exe` 推导 `<root>\bin\bash.exe`，并查 `C:\Program Files\Git` 等固定根）、最后回退包内自带 `windows-bash`。因此装上 Win7 适配 Git 后，只要 `checkSystemBash` 探针在真机通过，Kimi 的 Bash 工具就会优先用这个最新 Git Bash；若探针未过则回退包内 bash。系统 Git 优先策略按用户要求保留。
+
 
 ### Win7 真机复核结果（2026-12-23，`6.1.7601` 全过）
 
@@ -420,7 +422,24 @@ VxKex 的方法经过完整源码核对（见 `docs/adr/0010` 对照表）：它
 - 版本比较升级（假 `2.50.1.1` → 真 `2.56.1.windows.2`）与跳过（假 `9.9.9.9` 保持且 `pwsh.exe` mtime 不变）均实测通过。
 - 系统已有 UCRT 时默认安装未向 PS 目录释放捆绑 UCRT（0/16 匹配，`System32` 哈希不变）；同宏跳过与强制释放（16/16 sha256 一致）在 Win7 实测通过。物理无 UCRT 整机未拆机测试。
 - 用 `http://192.168.0.112:8080/v1`（`qwen3.8-flash-next-iq3_s`）在独立社区配置下完成两轮真实对话与 Bash 工具写文件实测（`bash-proof.txt` 落盘且工具输出/文件内容精确一致，第二轮回复精确为标记串）。证据见 `reports/manual/win7-llm-sideeffect-verification-2026-12-23.json` 与 `win7-verdict.md`。
+## 覆盖升级与版本显示机制
+
+
+
+- **主程序覆盖升级链路**：electron-builder NSIS（`oneClick: false`、`perMachine: true`、固定 `nsis.guid`）发现旧卸载项时，先把旧卸载器复制到 `$PLUGINSDIR\old-uninstaller.exe` 并 `ExecWait` 以 `/S /KEEP_APP_DATA /allusers --updated _?=<旧目录>` 执行；旧卸载器因 `--updated` 置 `${isUpdated}` 为真，跳过 `--restore-lid-sleep-on-uninstall` 电源恢复与 `userData` 删除，清空程序目录后退出；新安装器随后释放新文件并写注册表（`registryAddInstallInfo`）。主 NSIS 不比较新旧版本号，同版本或跨版本覆盖都可走通。
+
+- **per-user 旧版自动迁移**：`installSection.nsh` 在 `$installMode == "all"` 时还会执行 `uninstallOldVersion HKEY_CURRENT_USER`，因此早期 `HKCU` / `%LOCALAPPDATA%\Programs\KimiCodeCommunity` 旧版会被自动静默卸载并迁移到 `C:\Program Files\KimiCodeCommunity`，不留双目录双键（Win7 真机跨 pin 实测验证）。
+
+- **运行中升级不再假成功**：electron-builder 原生 `_CHECK_APP_RUNNING` 用 `Get-CimInstance` 探测 PowerShell，Win7 PS 2.0 没有该 cmdlet 导致落入 `tasklist`/`taskkill` 分支；其 `INSTALL_MODE_PER_ALL_USERS` 分支漏拼 `$0`（`/F`），实测 Win7 `taskkill` 不带 `/F` 无法终止 `KimiCodeCommunity.exe`（报只能强制终止），循环超限后 `MessageBox /SD IDCANCEL` → `Quit` 退出码为 0，安装器根本没执行替换。我们的 `powershell72.nsh` 在 `!ifndef BUILD_UNINSTALLER` 之外定义 `customCheckAppRunning`（上游 `CHECK_APP_RUNNING` 宏检测到该宏即用它替换原生实现，安装器 Section 与卸载器 `un.checkAppRunning` 同时生效）：只用原生 `tasklist`/`findstr`/`taskkill`（精确 `${APP_EXECUTABLE_FILENAME}`），失败或取消时 `SetErrorLevel 2` 再 `Quit`（退出码 2）。**关键底层事实**：Win7 `powershell.exe` 2.0 在 `nsExec` 的管道句柄下启动即报「对路径的访问被拒绝」（exit 1，连 `Write-Output` 都跑不了），而 `pwsh.exe`（PS 7）正常；需要跑 Windows PowerShell 2.0 脚本时须用 `ExecWait`（Git 目录内进程关闭即采用 `ExecWait`）。
+
+- **版本号双层呈现**：上游 git 树里 `apps/desktop/package.json` 是未盖章的静态版本（pin `f36086c` 时为 `1.7.2`），上游官方靠 CI `scripts/canary-version.mjs --stamp` 改写。补丁 `20-build/0011` 从 `upstream.json` 解析 pin：写 `extraMetadata.version = base semver`（如 `1.8.0`），使 `app.getVersion()`、`identity().version` 与安装器 `ProductVersion` 反映当前跟踪的大版本线；同时把精确 tag 版本（如 `1.8.0-canary.20261222081704-f36086c`）经 `process.env.KIMI_UPSTREAM_DISPLAY_VERSION` 传给 NSIS，在 `customInstall`（位于 `registryAddInstallInfo` 之后）覆写 `DisplayVersion`。不把 `-canary.` 放进 `app.getVersion()` 的原因：上游 `app/index.ts` 会对 `-canary.` 调 `app.setName('Kimi Code Canary')`，`release-channel.ts` 的 `windowsAppId()` 会追加 `.canary` 导致与快捷方式 AUMID 不一致，`isScreenshotShortcutEnabled` 会关截图快捷键，`isCanaryChannelEnabled` 会开启 PR Preview 下载未经 Win7 适配的上游二进制。
+
+- **捆绑选择持久化**：`customInit` 先默认 `"1"`，再读 `HKLM\Software\<guid>` 下 `KimiPs72Selected`/`KimiGitSelected`（升级时 `uninstallOldVersion` 删键前已读入变量），再应用 `/KIMI_WITH_*` 与 `/KIMI_NO_*`（`NO` 最后执行优先级最高）；`installKimiPowerShell72` 在 `customInstall` 内把选择写回 `${INSTALL_REGISTRY_KEY}`，并用 `SHELL_CONTEXT` 覆写 `DisplayVersion`。
+
+
+
 ## 其它真实风险（清单见 `config/win7-surface.json`）
+
 
 - **内置 POSIX shell**：上游用 `apps/desktop/build/windows-bash-packages.lock.json` 钉住 msys2 包（当前 `msys2-runtime` 3.6.11、`bash` 5.3.20）。
   实测不需要降 msys2 版本：其导入的 Win8 原语缺口由 PE relink/shimimports + `win7fixups.dll` 吸收后，bash 与全部辅助工具、文件往返已在裸 Win7 通过（见 `docs/adr/0005-bundled-shell-floor.md`）。上游未来若升级 msys2 引入新缺口，优先在兼容层补齐，只有原语无法在用户态实现时才评估 override。

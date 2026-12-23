@@ -1,7 +1,7 @@
 From de5328918a46ae39459c7e49c5eced3faa267524 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:43:20 +0800
-Subject: [PATCH 05/18] 20-build/0002: pin which dependencies may run install
+Subject: [PATCH 05/19] 20-build/0002: pin which dependencies may run install
  scripts
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

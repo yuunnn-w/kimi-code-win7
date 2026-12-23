@@ -1,7 +1,7 @@
 From 1f4eb21302c4c51dc999d168b40775d72dfc7b90 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 05:36:14 +0800
-Subject: [PATCH 12/18] 20-build/0007: stage the kit only from the packaged
+Subject: [PATCH 12/19] 20-build/0007: stage the kit only from the packaged
  binaries
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

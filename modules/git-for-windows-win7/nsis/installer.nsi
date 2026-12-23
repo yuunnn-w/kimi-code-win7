@@ -10,6 +10,9 @@ Unicode True
 Name "${APP_NAME}"
 OutFile "${OUT_FILE}"
 InstallDir "$PROGRAMFILES64\Git"
+; InstallDirRegKey is read by NSIS before .onInit in the default 32-bit view. We mirror
+; InstallLocation into both 32-bit and 64-bit HKLM views on install (and delete both on
+; uninstall) so NSIS native lookup finds custom directories and native /D= still overrides.
 InstallDirRegKey HKLM "${REG_APP}" "InstallLocation"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -21,6 +24,7 @@ SetCompressor /SOLID lzma
 
 !define MUI_ABORTWARNING
 Var KimiSkipPath
+Var KimiCleanGitDir
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -35,6 +39,19 @@ Var KimiSkipPath
 
 Section "Git for Windows" SEC_GIT
   SectionIn RO
+  SetRegView 64
+  ; Stop only processes whose executable lives inside $INSTDIR (PS 2.0 compatible Get-WmiObject,
+  ; no Get-CimInstance and no cross-bitness MainModule.Path access). Never touches processes of
+  ; other Git installations elsewhere on the machine. $R9 = $INSTDIR without trailing backslash.
+  DetailPrint "Stopping any running processes from $INSTDIR before replacing Git files..."
+  StrCpy $R9 "$INSTDIR"
+  StrCpy $R8 $R9 1 -1
+  ${If} $R8 == "\"
+    StrCpy $R9 $R9 -1
+  ${EndIf}
+  ExecWait `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -WindowStyle Hidden -Command "$$d = ('$R9' + '\').ToLower(); Get-WmiObject Win32_Process -ErrorAction SilentlyContinue | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.ToLower().StartsWith($$d) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"` $0
+  Sleep 500
+
   ; If official Inno-based Git for Windows is installed, uninstall it cleanly via its own
   ; uninstaller first so the machine is never left with two uninstall entries over one directory.
   ReadRegStr $0 HKLM "${REG_INNO_UNINSTALL}" "UninstallString"
@@ -44,11 +61,42 @@ Section "Git for Windows" SEC_GIT
     DetailPrint "Previous Inno Git uninstaller returned $2"
   ${EndIf}
 
+  ; Clean upgrade: remove stale files from an earlier Git installation at this directory so
+  ; files deleted by newer upstream releases never linger. Only clean directories that actually
+  ; held Git (our registry InstallLocation match, or an existing cmd\git.exe) and pass safety guards.
+  StrCpy $KimiCleanGitDir "0"
+  ReadRegStr $1 HKLM "${REG_APP}" "InstallLocation"
+  ${If} $1 != ""
+  ${AndIf} $1 == $INSTDIR
+    StrCpy $KimiCleanGitDir "1"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\cmd\git.exe"
+    StrCpy $KimiCleanGitDir "1"
+  ${EndIf}
+  StrLen $R6 $INSTDIR
+  ${If} $KimiCleanGitDir == "1"
+    ${If} $R6 > 3
+    ${AndIf} $INSTDIR != $PROGRAMFILES64
+    ${AndIf} $INSTDIR != $PROGRAMFILES
+    ${AndIf} $INSTDIR != $WINDIR
+    ${AndIf} $INSTDIR != $PROFILE
+      DetailPrint "Removing previous Git directory $INSTDIR for clean upgrade..."
+      SetOutPath "$TEMP"
+      RMDir /r "$INSTDIR"
+      SetOutPath "$INSTDIR"
+    ${EndIf}
+  ${EndIf}
+
   SetOutPath "$INSTDIR"
   File /r "${GIT_SRC_DIR}\*"
 
+  SetRegView 64
   WriteRegStr HKLM "${REG_APP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${REG_APP}" "Version" "${APP_VERSION}"
+  SetRegView 32
+  WriteRegStr HKLM "${REG_APP}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${REG_APP}" "Version" "${APP_VERSION}"
+  SetRegView 64
 
   WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayName" "Git for Windows Win7 ${APP_VERSION}"
   WriteRegStr HKLM "${REG_UNINSTALL}" "DisplayVersion" "${APP_VERSION}"
@@ -117,10 +165,23 @@ Function KimiGitAddToPath
 FunctionEnd
 
 Section "Uninstall"
-  ${If} $INSTDIR != ""
+  SetRegView 64
+  StrCpy $R9 "$INSTDIR"
+  StrCpy $R8 $R9 1 -1
+  ${If} $R8 == "\"
+    StrCpy $R9 $R9 -1
+  ${EndIf}
+  ExecWait `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -WindowStyle Hidden -Command "$$d = ('$R9' + '\').ToLower(); Get-WmiObject Win32_Process -ErrorAction SilentlyContinue | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.ToLower().StartsWith($$d) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"` $0
+  Sleep 500
+  StrLen $R6 $INSTDIR
+  ${If} $R6 > 3
     ${If} $INSTDIR != $PROGRAMFILES64
-      ${If} $INSTDIR != $WINDIR
-        RMDir /r "$INSTDIR"
+      ${If} $INSTDIR != $PROGRAMFILES
+        ${If} $INSTDIR != $WINDIR
+          ${If} $INSTDIR != $PROFILE
+            RMDir /r "$INSTDIR"
+          ${EndIf}
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -128,10 +189,17 @@ Section "Uninstall"
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
   DeleteRegKey HKLM "${REG_UNINSTALL}"
   DeleteRegKey HKLM "${REG_APP}"
+  SetRegView 32
+  DeleteRegKey HKLM "${REG_APP}"
+  SetRegView 64
 SectionEnd
 
 Function un.onInit
   SetRegView 64
+  ReadRegStr $0 HKLM "${REG_APP}" "InstallLocation"
+  ${If} $0 != ""
+    StrCpy $INSTDIR $0
+  ${EndIf}
 FunctionEnd
 
 Function un.KimiGitRemoveFromPath

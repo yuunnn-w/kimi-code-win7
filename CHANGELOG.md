@@ -5,14 +5,22 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 上游 pin 保持最新：`kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（Electron 45.1.0 / Chromium 156，不降版本）。
 本节记录**已实现并在本机验证**的扩展；标注「待 Win7 真机复核」的项在用户给测试机开机后补真机证据再发布线上资产。
 
 ### 新增
+- **主安装包可覆盖升级与升级体验完善**：新版安装包直接覆盖运行即可升级（无需先手动卸载）；早期按用户安装（per-user `HKCU`）的旧版会被自动卸载并迁移到按机器安装（`HKLM`）且不留双卸载项；用户配置、会话（`~/.kimi-code-community`）与界面设置（`%APPDATA%\KimiCodeCommunity`）完整保留，程序目录先清后装无残留。修复了升级时软件仍在运行会导致的假成功（详见下方「修复」）。安装器现在把两个捆绑组件的勾选结果持久化到注册表，升级默认沿用上次勾选，并新增 `/KIMI_WITH_PS72` / `/KIMI_WITH_GIT` 强制启用参数（`/KIMI_NO_*` 优先）。
+
+- **版本号如实反映上游 pin**：补丁 `20-build/0011` 给 `extraMetadata.version` 写入上游 pin 的基础语义版本（如 `1.8.0`），并通过 `KIMI_UPSTREAM_DISPLAY_VERSION` 让 NSIS `customInstall` 把精确上游 tag 版本（如 `1.8.0-canary.20261222081704-f36086c`）写入卸载项 `DisplayVersion`。此前上游 `package.json` 静态 `1.7.2` 会导致每次发版「程序和功能」都显示 `1.7.2`。不把 `-canary.` 放进 `app.getVersion()` 是为避开上游 `isCanaryVersion()` 的改名、AUMID `.canary` 后缀不一致和 PR Preview 未适配包下载。
+- **发版工具支持新版本号自动建 Release**：`tools/release/upload.mjs` 在目标 tag 的 GitHub Release 不存在（HTTP 404）时自动用 `POST /releases` 创建正式 Release（`prerelease: false`、`tag_name: v<package.json version>`），并复用纯函数 `releaseTitle(version, upstreamTagVersion)` 维持 `vX.Y.Z (Kimi Code Desktop <upstreamTagVersion>)` 标题（已存在但标题不一致时 `PATCH` 修正）。因此发布 `0.2.0` 或后续任意新版本号只需 bump `package.json` 并触发 `[build-app]`，`ci.yml` 与 `git-upstream-sync.yml` 无需改工作流即可把资产与正文发到对应新 tag。
+
 
 - **离线 UCRT 本地旁加载（系统有才不用）**：`vendor/manifest.json` 新增微软官方 `Windows6.1-KB2999226-x64.msu`（sha256 `43234d29…` pin），`tools/vendor/ucrt.mjs` 仅用 `expand.exe` 提取 16 个 x64 UCRT DLL（`ucrtbase.dll` + 15 个 `api-ms-win-crt-*.dll`）到 `vendor/ucrt-x64/`。安装器只在系统 `ucrtbase.dll` 缺失时给 PowerShell MSI 传 `UNIVERSAL_C_RUNTIME_INSTALLED=1` 并把 UCRT DLL 释放到 `pwsh.exe` 所在目录旁加载；系统已有 UCRT 时完全不启用该机制，永不写 `System32`。
 - **Git for Windows Win7 独立适配模块与捆绑安装包**：新增 `modules/git-for-windows-win7/`（pin `v2.56.1.windows.2` / `2.56.1.2`）与 `tools/git/{adapt,package,bump-pin}.mjs`。产出独立安装包 `dist/git/Git-<version>-Win7-x64.exe`，合并进主安装包作为**默认勾选**选项（安装到 `C:\Program Files\Git`、去重追加系统 PATH），并作为独立资产随 Release 发布。模块内完成 subsystem 6.1、导入重定向到自有 `win7fixups.dll`（含 `kit-extra.c` 的 6 个补充导出）、19 个 api-set 前转 DLL 和 UCRT 本地旁加载，门禁 0 unhandled / 6 条入口链 0 unresolved；`etc/gitconfig` 关闭 GUI helper-selector。
-- **捆绑组件按版本升级**：PowerShell 7.2.24 与 Git 都读取已装版本与嵌入版本做数值比较——低则升级、高或等则保留不降级、未装则安装。卸载社区主程序**不卸载** PowerShell 或 Git。支持独立静默开关 `/KIMI_NO_PS72`、`/KIMI_NO_GIT`。
+- **捆绑组件按版本升级**：PowerShell 7.2.24 与 Git 都读取已装版本与嵌入版本做数值比较——低则升级、高或等则保留不降级、未装则安装。卸载社区主程序**不卸载** PowerShell 或 Git。支持静默开关 `/KIMI_NO_PS72`、`/KIMI_NO_GIT`（强制跳过）与 `/KIMI_WITH_PS72`、`/KIMI_WITH_GIT`（强制启用，`NO` 优先），升级时默认沿用上次勾选。
+
 - **Git 上游同步 CI（`.github/workflows/git-upstream-sync.yml`）**：上游 Git 出新 release 且上次运行成功或本仓库有新提交时，在 `windows-latest` 上跑完整 `build dist` 全部门禁，通过后发布 Kimi 安装包、独立 Git 安装包并更新 release 正文、推进 `main` pin 提交；上次失败且本仓库无新提交时跳过。`ci.yml` 发布步骤也加上非 PR 限制、上传独立 Git 安装包并同步 release 正文，单测对 Git tag 断言改为格式与一致性断言以支持自动 bump。
 - **商业面 3 项新机制（L1 别名 + 1 个小补丁）**：
   - `feedback-survey`：L1 替换 `packages/account/src/managed-feedback.ts`（14/14 导出）与 `managed-feedback-upload.ts`（14/14 导出）——所有提交/更新/预签名/完成上传函数返回上游 `{ kind: 'error' }` 分支形状且**从不调用 `fetch()`**（同时覆盖 `kap-server` 与 `agent-core-v2` 两条路径）；L1 替换 `GlobalFeedbackDialog.vue` 不渲染弹窗。
@@ -24,6 +32,10 @@
 - **测试**：新增 Git tag 四元组比较与门禁两条规则、`bump-pin` 资产/sha256 解析、Git 安装包 PATH 纯函数、商业面状态与版本比较升级等单测；NSIS 版本比较（9 组）与真实 `nsExec` 探测均经 makensis `-WX` 编译运行实测通过。
 
 ### 修复（模块内）
+- **修复升级时软件运行中导致 Win7 假成功（上游 NSIS 缺陷）**：electron-builder `allowOnlyOneInstallerInstance.nsh` 在 `perMachine=true` 且 `Get-CimInstance` 不可用（Win7 PS 2.0）的回退分支里，`taskkill` 命令漏传 `$0` 中的 `/F`，而实测 Win7 不带 `/F` 的 `taskkill` 杀不掉 `KimiCodeCommunity.exe`；重试失败后 `Quit` 默认退出码为 `0`，造成 `/S` 返回成功但旧进程仍在、文件完全未替换。现通过上游预留的 `customCheckAppRunning` 钩子（同时覆盖安装器与卸载器 `un.checkAppRunning`）改用原生 `tasklist`/`findstr`/`taskkill /F` 按精确映像名 `KimiCodeCommunity.exe` 关闭（绝不动 `Kimi Code.exe`），关不掉或用户取消时 `SetErrorLevel 2` 后以非零码退出。过程中还发现 **Win7 的 Windows PowerShell 2.0 在 `nsExec` 管道句柄下根本无法启动**（报「对路径的访问被拒绝」exit 1，PowerShell 7 无此问题），因此进程检测/关闭完全不依赖 `powershell.exe`。已在 Win7 用同名诱饵验证：目标进程被杀、官方 `Kimi Code.exe` 进程原样存活、退出码真实为 0。
+
+- **修复 Git 独立安装包自定义目录与残留文件问题**：原 `InstallDirRegKey` 在 `.onInit` 的 `SetRegView 64` 之前被 32 位 NSIS 以 32 位注册表视图读取（读不到 64 位键），导致自定义目录安装后升级又装回 `C:\Program Files\Git`、卸载器 `$INSTDIR` 错位；且原先直接覆盖不清理已删旧文件、不停运行中的 Git 进程。现把 `InstallLocation` 同步写入/删除 32 位与 64 位两个 `HKLM` 视图让 NSIS 原生 `InstallDirRegKey` 在启动阶段即命中（`/D=` 原生优先级已由 NSIS 探针验证）；升级前用 `ExecWait` 调 PS 2.0 `Get-WmiObject` 仅停止 `ExecutablePath` 位于 `$INSTDIR` 下的进程（外部其它进程不受影响），并清理带护栏的旧 Git 目录后再 `File /r`；卸载同样先停该目录下进程再删目录与双视图键。主安装器 `KimiInstallGit` 同步改为从 `HKLM\Software\GitForWindowsWin7` 解析安装目录并传 `/D=$R5` 原地升级自定义目录。
+
 
 - 修正 Git 独立安装包 `installer.nsi` 早期 PATH 段的注册表键丢反斜杠、`$INSTDIRcmd` 少路径分隔符、循环 `IntCmp` 漏检最后一项、以及 `WordFind` 覆写 `$R` 寄存器破坏累加器等问题：改为纯 `StrCpy`/`StrCmp` 的 `Function` 实现（已用 HKCU 隔离测试键跑 13 组真实编译运行断言全过），并对旧 Inno `Git_is1` 先静默卸载避免双卸载项；卸载 `RMDir` 加目录护栏；统一 `SetRegView 64`。
 
@@ -48,7 +60,7 @@
 
 ### 安装包形态与 PowerShell 7.2 LTS 选项更新（2026-12-23）
 
-- **默认申请管理员权限按机器安装**（补丁 `20-build/0009`）：`nsis.perMachine=true`，安装器 manifest 请求 UAC 管理员权限（`RequestExecutionLevel admin`），默认安装到 `C:\Program Files\KimiCodeCommunity`（与官方 `C:\Program Files\Kimi Code` 不同目录），向导允许更改安装路径。升级提示：旧版若按「仅为我安装（per-user，`%LOCALAPPDATA%\Programs\KimiCodeCommunity`）」安装，请先卸载旧版本再装本版。
+- **默认申请管理员权限按机器安装**（补丁 `20-build/0009`）：`nsis.perMachine=true`，安装器 manifest 请求 UAC 管理员权限（`RequestExecutionLevel admin`），默认安装到 `C:\Program Files\KimiCodeCommunity`（与官方 `C:\Program Files\Kimi Code` 不同目录），向导允许更改安装路径。（后续版本已支持直接覆盖升级并自动卸载迁移按用户安装的旧版，见 [Unreleased]。）
 - **新增安装选项「同时安装 PowerShell 7.2.24 LTS」，默认勾选、可取消**：PowerShell 7.2 LTS 的最后版本为 `7.2.24`，其官方原版 `PowerShell-7.2.24-win-x64.msi`（`105,902,080` 字节，sha256 `9433f116d15d366d5900db68d76410683a3fce1492aeeb003f2ab9e6af89a7f9`，与官方 `hashes.sha256` 核对一致）经 `vendor/manifest.json` pin 并在构建配方中下载校验，离线内嵌进 NSIS 安装器（安装包因此增大约 104 MB 至 `253,368,228` 字节，约 241.6 MiB）。用户取消勾选则不安装；机器上已存在任意版本 `pwsh.exe` 时自动跳过、不降级覆盖。
 - **不动系统自带 PowerShell 2.0**：不安装 WMF 4.0/5.1、不修改 `C:\Windows\System32`。原版 PowerShell 7 MSI 的 `LaunchCondition` 要求 `PWRSHPLUGIN_VERSION`（仅为 WinRM 远程处理插件前提，而 `EnablePSRemoting` 默认不开）；安装器通过给原版 MSI 传 `PWRSHPLUGIN_VERSION=4.0.0.0` 绕过该属性检查（不修改 MSI 文件本身），并以 `/qn /norestart USE_MU=0 ENABLE_MU=0` 静默安装到 `C:\Program Files\PowerShell\7`。真机验证：安装后 `pwsh.exe` 版本为 `7.2.24`，系统 `powershell.exe` 仍为 `2.0`。
 - **卸载社区版绝不卸载 PowerShell**：PowerShell 7 由 Windows「程序和功能」里的独立 MSI 卸载项管理。真机实测卸载社区版后社区主程序约 2 秒内删除，PowerShell `7.2.24` 完整保留。

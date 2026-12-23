@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
-// `make release-upload VERSION=0.1.0` — put the installer on the release, through node's own HTTP.
+// `make release-upload VERSION=0.2.0` — put the installer on the release, through node's own HTTP.
 //
 // Publishing a patch project means publishing a large binary, and this machine reaches GitHub's upload
 // endpoints inconsistently: the CLI git/HTTP client fails TLS through the local proxy and occasionally
@@ -14,8 +14,10 @@ import { Readable, Transform } from 'node:stream';
 import { fail, log, readJson, resolveRepo } from '../lib/fsx.mjs';
 import { findArtifact } from '../lib/artifact.mjs';
 
-// Where the artifact is lives in tools/lib/artifact.mjs - the same answer the install check uses, so
-// "what we published" and "what we verified by installing" can never be two different files.
+/** Release title convention: our version plus the exact upstream tag version it was built from. */
+export function releaseTitle(version, upstreamTagVersion) {
+  return `v${version} (Kimi Code Desktop ${upstreamTagVersion})`;
+}
 
 /** owner/name from the origin remote - the release we publish to is the one this checkout pushes to. */
 function repoFromRemote() {
@@ -40,8 +42,45 @@ async function api(token, url, options = {}) {
     ...options,
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', ...(options.headers ?? {}) },
   });
-  if (!response.ok) throw new Error(`${url} -> HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  if (!response.ok) {
+    const err = new Error(`${url} -> HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    err.status = response.status;
+    throw err;
+  }
   return response;
+}
+
+async function ensureRelease(token, repo, tag, title) {
+  const tagUrl = `https://api.github.com/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`;
+  let release = null;
+  try {
+    release = await (await api(token, tagUrl)).json();
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    // A brand-new package version (e.g. 0.2.0 -> tag v0.2.0) has no GitHub Release yet: create it so
+    // ci.yml and git-upstream-sync.yml can upload assets right after `release upload` without 404s.
+    try {
+      release = await (await api(token, `https://api.github.com/repos/${repo}/releases`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ tag_name: tag, target_commitish: 'main', name: title, body: '', draft: false, prerelease: false }),
+      })).json();
+      log(`created release ${tag} (title: ${title})`);
+    } catch (createErr) {
+      // Race with another publisher: if the tag now exists, use it; otherwise rethrow.
+      if (createErr.status !== 422) throw createErr;
+      release = await (await api(token, tagUrl)).json();
+    }
+  }
+  if (release.name !== title) {
+    release = await (await api(token, `https://api.github.com/repos/${repo}/releases/${release.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: title }),
+    })).json();
+    log(`updated release title -> ${title}`);
+  }
+  return release;
 }
 
 export async function run(argv) {
@@ -50,16 +89,17 @@ export async function run(argv) {
   // is pwsh). --version stays as an override for publishing an older release.
   const version = argv['--version'] ?? argv._?.[0] ?? (await readJson(resolveRepo('package.json'))).version;
   if (typeof version !== 'string' || version.length === 0) {
-    fail('usage: node tools/cli.mjs release upload [--version 0.1.0] [--file dist/….exe]');
+    fail('usage: node tools/cli.mjs release upload [--version 0.2.0] [--file dist/….exe]');
   }
-  // The artifact name carries our version and upstream's, which is exactly the part a hand-typed
-  // command gets wrong. Find it instead: the newest matching file under dist/.
   const wanted = argv['--file']
     ? path.resolve(argv['--file'])
     : findArtifact(version);
   if (!wanted || !statSyncSafe(wanted)) fail(`no artifact for ${version} under dist/ - build the package first, or pass --file`);
   const name = wanted;
 
+  const upstreamDoc = await readJson(resolveRepo('upstream.json'));
+  const upstreamTagVersion = String(upstreamDoc.tracking.pin).replace(/^kimi-code(-desktop)?@/, '');
+  const title = releaseTitle(version, upstreamTagVersion);
   const repo = repoFromRemote();
   const tag = `v${version}`;
   const size = statSync(name).size;
@@ -67,7 +107,7 @@ export async function run(argv) {
   const assetName = path.basename(name);
   const token = ghToken();
 
-  const release = await (await api(token, `https://api.github.com/repos/${repo}/releases/tags/${tag}`)).json();
+  const release = await ensureRelease(token, repo, tag, title);
   const stale = (release.assets ?? []).filter((a) => a.name === assetName);
   const same = stale.find((a) => a.size === size && a.state === 'uploaded' && String(a.digest ?? '').replace(/^sha256:/, '') === localDigest);
   if (same && argv['--force'] !== true) {

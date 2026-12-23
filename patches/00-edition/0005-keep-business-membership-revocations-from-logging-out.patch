@@ -1,7 +1,7 @@
 From 8518d3e679b21cd7c48a9fd32f391875ed2caaa1 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Wed, 23 Dec 2026 01:59:00 +0800
-Subject: [PATCH 18/18] 00-edition/0005: keep business membership revocations
+Subject: [PATCH 18/19] 00-edition/0005: keep business membership revocations
  from logging out
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>

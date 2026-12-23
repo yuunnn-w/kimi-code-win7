@@ -1964,3 +1964,18 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   - 独立 Git 包 `Git-2.56.1.2-Win7-x64.exe`（78,314,469 字节，sha256 `11e7ca15a6d5c085216db99b9208a84a71c1e010f23bf7a8f6deef9054240a2b`）。
 - Win7 `6.1.7601` 对**线上包本身**实测全过（证据在 `reports/manual/win7-online-*-2026-12-23.json`、`win7-online-git-isolated-result-2026-12-23.json`、`win7-online-release-verification-2026-12-23.md`）：先卸 Git 强制走线上主包内嵌 CI Git 安装默认 `/S` exit 0 且 11/11 断言 PASS；独立 Git 自定义目录安装/运行/卸载 PASS；线上包 `ui-ready at=+1468ms`、Bash 选 `C:\Program Files\Git\bin\bash.exe`、LLM 两轮对话 + Bash 写 `bash-proof.txt` 全 PASS（第二轮回复精确 `KIMI_WIN7_BASH_FILE_OK`）；官方日志 732,806 字节与 `System32` UCRT 哈希不变。Release 正文 10 项一致性检查全 true。
 - 测试机 Win7 上当前留有：社区版（由线上主安装包装好且正在运行）、PowerShell 7.2.24、Win7 适配 Git 2.56.1.windows.2（均正常工作）；用户自己的 `~/.kimi-code-community/config.toml` 指向局域网测试模型 `192.168.0.112:8080/v1`（`qwen-local` 默认模型，可随时在设置里改回自己的 BYOK 或账号登录）。
+
+
+---
+
+## 里程碑追加：0.2.0 覆盖升级与版本号修复 + 发版工具自动建 Release（2026-12-23）
+
+- **起因**：用户问安装包能否覆盖升级，真机测试发现 Win7 上软件运行中升级假成功（electron-builder `allowOnlyOneInstallerInstance.nsh` 在 `perMachine=true` + PS 2.0 无 `Get-CimInstance` 回退分支漏传 `/F`，`taskkill` 失败后裸 `Quit` 返回 0）。随后用户要求把能修的全部修掉、推云端，并发布 **0.2.0** 版本。
+- **关键底层事实（后续维护务必记住）**：Win7 的 Windows PowerShell **2.0** 在 NSIS **`nsExec`** 管道句柄下**启动即失败**（报「对路径的访问被拒绝」，exit 1，连 `Write-Output` 都跑不了，与 `$OUTDIR`/环境变量无关）；改用 **`ExecWait`** 调同一 `powershell.exe` 则 `exit=0` 正常。PowerShell 7 (`pwsh.exe`) 在 `nsExec` 下正常。因此：
+  - 主包 `customCheckAppRunning`（定义在 `!ifndef BUILD_UNINSTALLER` 之前，安装器与卸载器共用）只用原生 `tasklist`/`findstr`/`taskkill`（先普通后 `/F`，精确 `${APP_EXECUTABLE_FILENAME}`），失败/取消 `SetErrorLevel 2` + `Quit`（退出码 2）。宏探针实测目标被杀 exit 0、诱饵 `Kimi Code.exe` 存活。
+  - Git 安装器 `installer.nsi` 里按 `$INSTDIR` 路径前缀停 `ExecutablePath`（`Get-WmiObject Win32_Process`）改用 `ExecWait -WindowStyle Hidden` 调 PS 2.0（不用 `nsExec`）。
+- **Git 目录解析**：32 位 NSIS 在 `.onInit` 的 `SetRegView 64` 之前读 `InstallDirRegKey`，且 NSIS 内核会从 `$CMDLINE`/`GetParameters` 剥离 `/D=` 并把 `$INSTDIR` 设好（不要自己写覆盖 `$INSTDIR` 的逻辑去猜 `/D`）。正确做法：恢复 `InstallDirRegKey`，安装时把 `InstallLocation`/`Version` 写进 32 位与 64 位两个 `HKLM` 视图、卸载两个视图都删；`un.onInit` 再读 64 位 `InstallLocation` 兜底。升级用 `KimiCleanGitDir` + `StrLen > 3` 等护栏 `RMDir /r` 清旧目录再 `File /r`（清残留）。主包 `KimiInstallGit` 从 `HKLM\Software\GitForWindowsWin7` 读目录并传 `/D=$R5`。
+- **版本号**：补丁 `20-build/0011` 从 `upstream.json` 取 pin：写 `extraMetadata.version = base semver`（`1.8.0`）让 `app.getVersion()` 是基础版本（避免 `-canary.` 触发上游 `app.setName('Kimi Code Canary')`、AUMID 多 `.canary`、关截图快捷键、开 PR Preview 下载未适配包），NSIS `customInstall` 写注册表 `DisplayVersion = $%KIMI_UPSTREAM_DISPLAY_VERSION%`（精确 tag `1.8.0-canary.20261222081704-f36086c`）。捆绑勾选 `KimiPs72Selected`/`KimiGitSelected` 持久化到 `${INSTALL_REGISTRY_KEY}`，新增 `/KIMI_WITH_PS72`、`/KIMI_WITH_GIT`（`NO` 优先），支持 choice 记忆。
+- **发版 0.2.0**：根 `package.json` `version` 升为 `0.2.0`，`CHANGELOG.md` 归档 `## [0.2.0]`。`tools/release/upload.mjs` 新增 `ensureRelease`：目标 tag Release 404 时自动 `POST /releases` 创建（`prerelease: false`），并用 `releaseTitle(version, upstreamTagVersion)` 维持 `vX.Y.Z (Kimi Code Desktop <tagVer>)` 标题。CI `ci.yml`/`git-upstream-sync.yml` 无需改动即按 `package.json` 版本发布到 `v0.2.0`。
+- **验证证据**：本地 `build dist` 全门禁 `exit=0`（`package-check` 670×2、`install-check`、`runcheck` 5/5、`check-bundle` 12/12）；`make check` 7/7、`npm test` 50/50、`stub-check` 12/12；`customInit` 6 组编译运行用例全过；独立 Git 隔离升级/卸载在 Win7 全过（`ALL_PASS=true`）；Win7 主安装包全套真机升级验证记录在 `reports/manual/win7-upgrade-verification-2026-12-23.{md,json}`（运行中 7 进程升级 rc=0 全换、版本号 1.8.0 / 精确 DisplayVersion、配置保留、自定义目录带空格 Git 原地升级系统 Git 不动、官方未动）。
+- 提交包含 `[build-app]` 推送 `main` 触发 CI 发布 `v0.2.0`，之后还需下载线上 `v0.2.0` 资产核对 `digest` 并在 Win7 复核。

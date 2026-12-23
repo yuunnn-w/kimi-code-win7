@@ -25,12 +25,23 @@ never committed here; a built app contains both, and the reservation reaches onl
 
 Pinned upstream: `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`.
 
-Installer shape on Windows 7: the NSIS installer defaults to **per-machine** installation with UAC administrator elevation (`C:\Program Files\KimiCodeCommunity`, separate from official `C:\Program Files\Kimi Code`). On the page after the install directory it shows two **selected-by-default** options (each can be unchecked, and each has its own `/KIMI_NO_PS72` / `/KIMI_NO_GIT` silent switch):
+Installer shape on Windows 7: the NSIS installer defaults to **per-machine** installation with UAC administrator elevation (`C:\Program Files\KimiCodeCommunity`, separate from official `C:\Program Files\Kimi Code`). On the page after the install directory it shows two bundled options (checked by default on first install; on upgrades they default to what you last chose). Silent switches: `/KIMI_NO_PS72` / `/KIMI_NO_GIT` force skip, `/KIMI_WITH_PS72` / `/KIMI_WITH_GIT` force enable (`NO` wins if both are passed):
+
 
 - **PowerShell 7.2.24 LTS** (final 7.2 release, official MSI embedded offline and sha256-pinned): installs into `C:\Program Files\PowerShell\7` and never modifies the system PowerShell 2.0. Installed versions are compared numerically against `7.2.24`: a lower version is upgraded, an equal or newer version is kept (never downgraded). **Offline UCRT**: if system `ucrtbase.dll` is missing, the installer adds the MSI's `UNIVERSAL_C_RUNTIME_INSTALLED=1` override and extracts 16 x64 UCRT DLLs (from the sha256-pinned Microsoft KB2999226 `.msu`, via `expand.exe` only) **next to `pwsh.exe`**, never into `System32`. If system UCRT is already present, that local-UCRT mechanism is not enabled at all.
-- **Git for Windows (Win7 build)** (module `modules/git-for-windows-win7/`, pinned to upstream latest, e.g. `v2.56.1.windows.2`): our own adaptation module patches imports, subsystem and kit forwarders and builds a standalone NSIS installer embedded here (and also uploaded on its own to the GitHub Release). It installs into `C:\Program Files\Git` and appends `C:\Program Files\Git\cmd` to system PATH (deduplicated), with the same version rule: lower upgrades, equal/newer is kept. Upstream's `locateWindowsGitBash` checks `C:\Program Files\Git` and PATH-derived Git roots, so when Git Bash passes upstream's `checkSystemBash` probe Kimi Code's Bash tool uses it, and `git` works on the command line. Pre-existing official Inno Git is cleanly uninstalled via its own uninstaller first so no duplicate uninstall entry remains.
+- **Git for Windows (Win7 build)** (module `modules/git-for-windows-win7/`, pinned to upstream latest, e.g. `v2.56.1.windows.2`): our own adaptation module patches imports, subsystem and kit forwarders and builds a standalone NSIS installer embedded here (and also uploaded on its own to the GitHub Release). It installs into `C:\Program Files\Git` by default and appends `C:\Program Files\Git\cmd` to system PATH (deduplicated), with version comparison: lower upgrades, equal/newer is kept. Upgrades resolve the existing Git directory from the registry (mirrored in 32-bit and 64-bit HKLM views so NSIS `InstallDirRegKey` and `/D=` both work), upgrade in place even in a custom directory, stop only processes whose executable lives inside that Git directory (via `ExecWait` PowerShell `Get-WmiObject`, never `nsExec` with Windows PowerShell 2.0 which fails to start under `nsExec` pipes), and wipe the previous Git directory (safety-guarded) before extracting so no stale files from older versions linger. Pre-existing official Inno Git is cleanly uninstalled via its own uninstaller first so no duplicate uninstall entry remains.
 
-Uninstalling the community app does **not** uninstall PowerShell 7 or Git (each keeps its own Windows "Programs and Features" entry and uninstaller). Upgrading from an earlier per-user install (`%LOCALAPPDATA%\Programs\KimiCodeCommunity`)? Uninstall that per-user copy first. Bundling the PowerShell MSI and Git installer brings the installer to 332,273,967 bytes (~316.9 MiB) measured on the local `build package` run (offline self-contained, nothing downloaded on the target).
+
+Uninstalling the community app does **not** uninstall PowerShell 7 or Git (each keeps its own Windows "Programs and Features" entry and uninstaller). Bundling both brings the main installer to roughly 335 MB (varies slightly with bundled versions and compression) for a fully offline target install.
+
+
+
+**Upgrading from a previous community release**: just run the new installer (GUI or `/S`) — no manual uninstall required. Earlier per-user installs (`%LOCALAPPDATA%\Programs\KimiCodeCommunity`) are automatically uninstalled and migrated to the per-machine install (`C:\Program Files\KimiCodeCommunity`, single `HKLM` uninstall entry). Running `KimiCodeCommunity.exe` processes are closed automatically by our `customCheckAppRunning` macro (native `tasklist`/`findstr`/`taskkill` only; never touches official `Kimi Code.exe`). If they cannot be closed, the installer exits with non-zero code `2` instead of electron-builder's default Win7 behavior where `taskkill` lacks `/F` and NSIS `Quit` exits `0` without replacing any files. Program files are replaced cleanly (old program directory removed first), while `~/.kimi-code-community` (`config.toml`, sessions, login) and `%APPDATA%\KimiCodeCommunity` (UI settings) are preserved. In-app auto-update is intentionally disabled so the commercial feed can never replace this community build with the official one.
+
+
+
+**Version strings**: Windows "Programs and Features" `DisplayVersion` shows the exact upstream tag version (e.g. `1.8.0-canary.20261222081704-f36086c`). Internal `app.getVersion()` is the pin's base semver (`1.8.0`), deliberately avoiding upstream `isCanaryVersion()` branches that rename the app to `Kimi Code Canary`, append `.canary` to `windowsAppId()` (mismatching shortcut AUMID), disable screenshot shortcuts, and enable PR Preview downloads of unpatched upstream builds.
+
 
 Win7 boundary honestly noted: on a machine with only WMF/PowerShell 2.0, `pwsh` 7.2 runs modern syntax and `ConvertTo-Json` fine, but its `Get-CimInstance` still fails (and PowerShell 7 removed `Get-WmiObject`). Interactive GUI terminals use PowerShell 7.2 once installed (`pwsh.exe` is upstream's first choice), while background process-list inspection keeps our `powershell.exe` `Get-WmiObject` fallback. Patch `10-win7/0003` also fixes upstream's uninstall lid-sleep restore mutex script for PowerShell 2.0 (otherwise uninstall stalled for 185 s on lock timeout; now ~2 s).
 
@@ -53,7 +64,7 @@ make win7-runcheck DIR=work/apps/desktop/dist-app/win-unpacked # start the image
 make win7-imports DIR=work/node_modules # scan the real native artifacts of the dependency tree
 make win7-relink DIR=work/node_modules/electron/dist  # retarget imports a Win7 loader cannot resolve
 make build-dist                         # kit → build → package → both gates
-make release-notes VERSION=0.1.0        # release body carrying both version numbers
+make release-notes VERSION=0.2.0        # release body carrying both version numbers
 make bump-next                          # try the newest upstream tag without moving the pin
 ```
 
@@ -85,7 +96,7 @@ CI: `ci.yml` runs on our own pushes/PRs (`series` always; `app` build + full gat
 
 ## Status
 
-**v0.1.0 is published (pre-release).** The compatibility layer ships inside the installer, so the
+**Current release: [v0.2.0](https://github.com/yuunnn-w/kimi-code-win7/releases/tag/v0.2.0)** (supersedes pre-release v0.1.0; GitHub Releases always lists the newest build). The compatibility layer ships inside the installer, so the
 user installs one .exe and nothing else; the result is a separate application from the official
 desktop — own name, executable, AppUserModelID, `userData`, `~/.kimi-code-community`, URL scheme
 and uninstall entry (`docs/adr/0007-community-product-identity.md`).

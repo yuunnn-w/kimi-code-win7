@@ -52,7 +52,7 @@
       "features": [
         "plan.usage"
       ],
-      "evidence": "L1 alias rule for packages/app-core/src/lib/planUsage.ts (all exports on current pin covered, plus 5 inert quota-reset helpers for pins >=1.8.0 where they exist; optional L1 stubs also close useQuotaResetCards and the two quota-reset .vue files where present); the bundle contains none of limit5h, isCodeMembershipPlan or qr-sec-count"
+      "evidence": "L1 alias rules cover both layouts of planUsage.ts (packages/app-core/src/lib/planUsage.ts on <=1.8.x pins and apps/desktop/src/renderer/core/lib/planUsage.ts on 1.9.0+ renderer-inlined pins, both optional so only the existing path activates; all exports covered plus 5 inert quota-reset helpers on pins >=1.8.0; optional L1 stubs also close useQuotaResetCards and the two quota-reset .vue files where present); the bundle contains none of limit5h, isCodeMembershipPlan or qr-sec-count"
     },
     {
       "id": "upgrade-prompts",
@@ -69,7 +69,7 @@
       "features": [
         "plan.upgradePrompts"
       ],
-      "evidence": "alias rule for packages/app-core/src/lib/upgrade.ts (5/5 exports); the renderer bundle contains no `from=kimi_code_desktop` / `www.kimi.ai`"
+      "evidence": "L1 alias rules cover both layouts of upgrade.ts (packages/app-core/src/lib/upgrade.ts on pre-1.9.0 pins and apps/desktop/src/renderer/core/lib/upgrade.ts on 1.9.0+ pins, optional so only the existing path activates; 5/5 exports each); the renderer bundle contains no `from=kimi_code_desktop` / `www.kimi.ai`"
     },
     {
       "id": "desktop-announcement",
@@ -135,7 +135,7 @@
       "features": [
         "feedback.upload"
       ],
-      "evidence": "three L1 alias rules proven in a real build by edition check-bundle: packages/account/src/managed-feedback.ts (14/14 exports; fetchSubmitFeedback/fetchUpdateFeedback/postFeedbackJson return upstream's { kind: 'error' } result without calling fetch) and managed-feedback-upload.ts (14/14 exports; presign/complete never call fetch), plus GlobalFeedbackDialog.vue rendering null. Covers both kap-server services/feedback and agent-core-v2 features/feedback through the account barrel. survey-controller matches only apps/kimi-code (CLI TUI, not desktop bundle); session-rating survey recording is already gated off by the kap-server telemetry stub (isServerTelemetryDisabled)"
+      "evidence": "L1 alias leaf rules for both feedback client layouts plus the null-rendered GlobalFeedbackDialog.vue: on <=1.8.x pins packages/account/src/managed-feedback.ts and managed-feedback-upload.ts (optional), on 1.9.0+ pins packages/agent-core-v2/src/features/feedback/feedbackClient.ts and feedbackUploadClient.ts (optional, same 14-export surface each). fetchSubmitFeedback/fetchUpdateFeedback/postFeedbackJson/fetchCreateFeedbackUploadUrl/fetchCompleteFeedbackUpload all return { kind: error } without calling fetch(), so kap-server services/feedback and agent-core-v2 feedbackService never POST or receive presigned upload URLs. survey-controller matches only CLI TUI; session-rating recording is gated off by the kap-server telemetry stub"
     },
     {
       "id": "auto-update-channel",

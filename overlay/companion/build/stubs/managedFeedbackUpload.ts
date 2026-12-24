@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /**
- * Community-edition replacement for packages/account/src/managed-feedback-upload.ts.
+ * Community-edition replacement for packages/account/src/managed-feedback-upload.ts
+ * and (on 1.9.0+)
+ * packages/agent-core-v2/src/features/feedback/feedbackUploadClient.ts.
  *
  * Presigned upload-URL creation and upload completion are the attachment/session upload half of
  * feedback. Both return upstream's `{ kind: 'error', message }` result immediately and never call

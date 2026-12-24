@@ -2065,3 +2065,17 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   - `reports/` 下所有 ignored 的生成 JSON 和 3 个临时 `.log`（`make check` 会临时重新生成 3 个 JSON，属正常行为）
 - **单测临时目录泄漏已修**：`tests/tools.test.mjs` 新增 `tempDir(prefix)` + 顶层 `after` 钩子统一清理全部 6 处 `mkdtempSync`（以前 `kimi-zip-src-` 和 `shimdelay-` 不清理，每次 `npm test` 漏上百个目录到 `%TEMP%`）。修后实测 `npm test` 55 pass / 0 fail / 2 skip（跳过的是依赖 `compat/out` 的两条 fixture 测试，因 `compat/out` 已按构建产物清除而按设计 `t.skip`）且 `%TEMP%` 零新增残留；`make check` 离线 7/7 通过。
 - 若要恢复本地完整打包：需走 `vendor fetch` / `vendor ucrt` → `kit build` → `git adapt` + `git package` → `build dist`（vendor 下载需代理）。
+
+## 2026-12-24 预览版未追到 1.9.0 的原因、修复与当前状态
+
+- **原因链（均有线上 run `51567878047` 证据）**：
+  1. 上游 `1.9.0-canary...024c2ec` 于 12-24 `04:03Z` 发布、`1.9.0-canary.20261224082645-23f733c` 于 `08:54Z` 发布；最新 Stable 仍是 `1.8.0`（`5ee2c92`）。GitHub Actions 定时器在 `02:46Z`–`10:41Z` 间漏投约 7 小时 `schedule` 事件（`git-upstream-sync` 同期同样从 03:42 跳到 10:56）。
+  2. `10:41Z` gate 正确选中 `23f733c` 并只跑 `track-canary`（轨道机制本身没坏），但 `work prepare` 在 `00-edition/0001` 失败（`apps/desktop/package.json` 上下文冲突）；上游 1.9.0 把 7 个 `packages/app-*` 内联进 `apps/desktop/src/renderer/...`（`packages/app-client` 删除），`0005` 也冲突（`package.json` deleted-by-them、`auth.ts` import 改动、feedback 文件从 `packages/account` 挪到 `packages/agent-core-v2/src/features/feedback/{feedbackClient,feedbackUploadClient}.ts`）。
+  3. 失败后按「该轨道上次构建失败且本仓库无新提交则暂停」规则，canary 被暂停在 HEAD `59ebd28`。
+- **已做的修复（本次提交）**：
+  - `0001` 改用三版本（`f36086c`/`1.8.0`/`1.9.0`）共有 3 行上下文锚点，并在根 `package.json` devDependencies 加 `@kimi-win7/edition`（替代已删除的 `packages/app-client/package.json` 依赖声明，使旧布局 `app-client` 能向上找到根 `node_modules`）。`0005` 只改两个 `.ts`（旧 `packages/app-client/src/...` 路径），靠 `git am --3way` rename 检测在 1.9.0 落到 `apps/desktop/src/renderer/client/...` 且不复活旧目录。
+  - `aliases.json`：8 条恒定 non-optional + 11 条 `optional`（4 组新旧双路径 pair：旧 `upgrade`/`planUsage`/`managed-feedback`/`managed-feedback-upload` 与对应 1.9.0 新路径各标 optional；加原 3 条配额重置卡 optional）。主 pin 激活 12、`1.8.0` 激活 15、`1.9.0` 激活 15，复用原 4 个 stub（导出面实测全部匹配）。
+  - `upstream-sync.yml` cron 改为 `7,27,47 * * * *`（20 分钟错峰，防 GitHub 漏投单点）；`upstream-sync.yml`/`ci.yml` 日志归档 `if-no-files-found: ignore`。
+  - `main` `upstream.json` 仍保持主开发 pin `f36086c`（`ci.yml series` 测它；轨道构建各自 runner-local `--ref` 指定 tag）。
+- **本地已验证**：三版本顺序 `git am --3way` 均 19/19；三版本 `work prepare` + `check-stubs`（15/15/12）+ `overlay check` + `audit statusFindings=[]` 全过；主 pin `npm test` 56 pass/2 skip（`compat/out` 已清理的预期跳过）、`make check` 7/7。stub 无任何 `@moonshot-ai/*` 运行时 import。
+- **下一步（接手时先查这里）**：推送后立即 `workflow_dispatch upstream-sync.yml force=true` 并行重建 `win7-1.8.0` 与 `win7-1.8.0-canary.20261224082645-23f733c`（`force` 会覆盖失败暂停与已最新跳过），盯完整 `status=completed`（不要依赖 `gh run watch`，矩阵一红它会提前退），核对线上恰好两份 Release、各只有 1 个主安装包资产，旧 `win7-1.8.0-canary.20261223053650-fba9543` 被 prune 清掉。重点看 CI 的 `check-bundle`（15 条新路径规则是否全部触发）和 `package-check`（`mustContain` 反馈禁用字符串、`noStringsIn` 指纹）。

@@ -1277,8 +1277,9 @@ test('commercial surface inventory is fully decided: 9 implemented, 3 kept uncha
   assert.equal(edition.features['feedback.upload'], false);
   assert.equal(edition.features['remoteControl'], false);
   const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
-  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 12, '12 base commercial rules');
-  assert.equal(aliases.replacements.filter((r) => r.optional).length, 3, '3 optional cross-version quota-reset rules');
+  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 8, '8 layout-independent base commercial rules');
+  assert.equal(aliases.replacements.filter((r) => r.optional).length, 11, '11 cross-version optional rules (4 relocated old paths + 4 relocated new paths + 3 quota-reset rules)');
+  assert.equal(aliases.replacements.length, 19);
   const series = readFileSync('patches/series', 'utf8');
   assert.ok(series.includes('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
   assert.ok(existsSync('patches/00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
@@ -1401,6 +1402,10 @@ test('dual-track upstream-sync workflow wiring matches gate and track prune mode
   assert.ok(!w.includes('git push origin'), 'track builds never push pin changes back to main');
   assert.ok(w.includes('release upload --tag "$TAG"') && w.includes('release prune --mode tracks --tag "$TAG"'), 'publishes and prunes in track mode');
   assert.ok(w.includes('build-dist-log-${{ matrix.track }}'), 'per-track log artifact names avoid upload-artifact name collisions');
+  assert.ok(w.includes("cron: '7,27,47 * * * *'"), 'gate runs on staggered 20-minute ticks so a single dropped GitHub cron tick cannot stall tracking');
+  assert.ok(w.includes('if-no-files-found: ignore'), 'missing build transcript on early failure does not mask the real failure');
+  const ciWf = readFileSync('.github/workflows/ci.yml', 'utf8').split(String.fromCharCode(13, 10)).join('\n');
+  assert.ok(ciWf.includes('if-no-files-found: ignore'), 'ci.yml transcript upload tolerates early failure before build dist');
 });
 
 test('CI workflows: Git upstream release pipeline gates release on build success; ci app skips release on PRs', async () => {
@@ -1432,6 +1437,53 @@ test('CI workflows: Git upstream release pipeline gates release on build success
     assert.ok(wf[1].indexOf('gh release edit') < wf[1].indexOf('release prune --mode tracks'), `${wf[0]} prune runs after release notes publish`);
     assert.ok(wf[1].includes('keep only the latest release of each upstream track'), `${wf[0]} has a dedicated track-retention step`);
   }
+});
+
+test('relocated commercial modules activate the matching path pair per upstream layout', async () => {
+  const { activeReplacementRules } = await import('../overlay/companion/build/index.mjs');
+  const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
+  const oldSet = new Set([
+    'packages/app-core/src/lib/upgrade.ts',
+    'packages/app-core/src/lib/planUsage.ts',
+    'packages/account/src/managed-feedback.ts',
+    'packages/account/src/managed-feedback-upload.ts',
+  ]);
+  const newSet = new Set([
+    'apps/desktop/src/renderer/core/lib/upgrade.ts',
+    'apps/desktop/src/renderer/core/lib/planUsage.ts',
+    'packages/agent-core-v2/src/features/feedback/feedbackClient.ts',
+    'packages/agent-core-v2/src/features/feedback/feedbackUploadClient.ts',
+  ]);
+  const relPaths = (setPaths) => {
+    const set = new Set(setPaths);
+    return (fullPath) => {
+      const p = String(fullPath).split(String.fromCharCode(92)).join('/');
+      for (const candidate of set) if (p.endsWith('/' + candidate)) return true;
+      return false;
+    };
+  };
+  const quotaCards = [
+    'apps/desktop/src/renderer/composables/useQuotaResetCards.ts',
+    'apps/desktop/src/renderer/components/settings/QuotaResetCardsSection.vue',
+    'apps/desktop/src/renderer/components/settings/QuotaResetHistoryPage.vue',
+  ];
+  const mainPinActive = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(oldSet)).map((r) => r.upstreamPath);
+  assert.equal(mainPinActive.length, 12, 'main pin f36086c activates 8 base + 4 legacy optional rules');
+  assert.ok(mainPinActive.some((p) => oldSet.has(p)) && !mainPinActive.some((p) => newSet.has(p)));
+
+  const stable18Active = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...oldSet, ...quotaCards]))).map((r) => r.upstreamPath);
+  assert.equal(stable18Active.length, 15, '1.8.0 activates legacy paths + 3 quota-reset rules');
+
+  const layout19Base = new Set([...newSet]);
+  const canary19Active = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(layout19Base)).map((r) => r.upstreamPath);
+  assert.equal(canary19Active.length, 12, '1.9.0 layout without quota-reset cards activates 8 base + 4 new optional rules');
+  const canary19Full = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards]))).map((r) => r.upstreamPath);
+  assert.equal(canary19Full.length, 15, '1.9.0 activates new paths + 3 quota-reset rules');
+  assert.ok(canary19Active.includes('packages/agent-core-v2/src/features/feedback/feedbackClient.ts'));
+  assert.ok(canary19Active.includes('packages/agent-core-v2/src/features/feedback/feedbackUploadClient.ts'));
+  assert.ok(canary19Active.includes('apps/desktop/src/renderer/core/lib/planUsage.ts'));
+  assert.ok(!canary19Active.some((p) => oldSet.has(p)), 'legacy app-core/account paths never activate on 1.9.0 tree');
+  assert.ok(!activeReplacementRules(aliases.replacements, '/fake-root', relPaths(layout19Base)).some((r) => !r.optional && (oldSet.has(r.upstreamPath) || newSet.has(r.upstreamPath))));
 });
 
 test('release prune selection keeps newest two published (non-draft) releases and never over-counts', async () => {

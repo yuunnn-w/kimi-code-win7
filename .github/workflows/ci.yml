@@ -112,7 +112,7 @@ jobs:
         with:
           name: build-dist-log
           path: ci-build-dist.log
-          if-no-files-found: error
+          if-no-files-found: ignore
       - name: publish the installer on the release
         # Pull requests run the full build and every Win7 gate, but never write release assets
         # (PR tokens are read-only for forks and a PR's binary must not replace main's asset).

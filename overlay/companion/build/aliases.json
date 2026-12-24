@@ -5,7 +5,8 @@
     "(`./lib/upgrade`). The plugin resolves the request first, then matches the resolved id, so one",
     "rule covers every import style. `target` is relative to companion/build/.",
     "See docs/decommercialization.md for why each rule exists and what it must not become.",
-    "Rules with `optional: true` apply only when `upstreamPath` exists in the current upstream tree: they are skipped by the bundler plugin, check-stubs and check-bundle on older pins that lack the file, and REQUIRED to fire (with full export check) on pins that have it. Used for commercial modules introduced after pin f36086c so one patch series covers both stable and newer canary tracks."
+    "Rules with `optional: true` apply only when `upstreamPath` exists in the current upstream tree: they are skipped by the bundler plugin, check-stubs and check-bundle on older pins that lack the file, and REQUIRED to fire (with full export check) on pins that have it. Used for commercial modules introduced after pin f36086c so one patch series covers both stable and newer canary tracks.",
+    "For modules whose upstream path moved between releases (renderer packages inlined into apps/desktop in 1.9.0, feedback clients moved to agent-core-v2), BOTH the legacy and the new upstreamPath rules carry `optional: true`: on any given tree exactly one of each pair exists, so it becomes active and check-stubs/check-bundle verify it, while the absent sibling is skipped."
   ],
   "replacements": [
     {
@@ -13,14 +14,32 @@
       "upstreamPath": "packages/app-core/src/lib/upgrade.ts",
       "target": "stubs/upgrade.ts",
       "decision": "alias",
-      "why": "Upgrade/pricing deep links and the region probe are commercial; the community edition has no plan to upgrade to."
+      "why": "Upgrade/pricing deep links and the region probe are commercial; the community edition has no plan to upgrade to. Legacy package path (pre-1.9.0 layout).",
+      "optional": true
+    },
+    {
+      "from": "../../core/lib/upgrade",
+      "upstreamPath": "apps/desktop/src/renderer/core/lib/upgrade.ts",
+      "target": "stubs/upgrade.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Post-relocation location of upgrade.ts (moved from packages/app-core/src/lib/upgrade.ts when 1.9.0 inlined app-core into apps/desktop/src/renderer/core). Identical 5-export surface and identical commercial deep-link role; optional so 1.8.0 pins skip it."
     },
     {
       "from": "@moonshot-ai/app-core/lib/planUsage",
       "upstreamPath": "packages/app-core/src/lib/planUsage.ts",
       "target": "stubs/planUsage.ts",
       "decision": "alias",
-      "why": "Quota rows, plan tiers and price formatting are commercial; BYOK usage is token counts only."
+      "why": "Quota rows, plan tiers and price formatting are commercial; BYOK usage is token counts only. Legacy package path (pre-1.9.0 layout).",
+      "optional": true
+    },
+    {
+      "from": "../../core/lib/planUsage",
+      "upstreamPath": "apps/desktop/src/renderer/core/lib/planUsage.ts",
+      "target": "stubs/planUsage.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Post-relocation location of planUsage.ts (moved from packages/app-core/src/lib/planUsage.ts into apps/desktop/src/renderer/core/lib on 1.9.0). Identical export surface; optional so 1.8.0 pins skip it."
     },
     {
       "from": "../diagnostics/telemetry",
@@ -62,14 +81,32 @@
       "upstreamPath": "packages/account/src/managed-feedback.ts",
       "target": "stubs/managedFeedback.ts",
       "decision": "alias",
-      "why": "All feedback submit/update JSON POSTs (kap-server and agent-core-v2 both go through this leaf via the account barrel) return { kind: 'error' } without calling fetch(), so no feedback data or bearer token is ever sent."
+      "why": "All feedback submit/update JSON POSTs (kap-server and agent-core-v2 both go through this leaf via the account barrel) return { kind: 'error' } without calling fetch(), so no feedback data or bearer token is ever sent. Legacy account-package location (pre-1.9.0 layout).",
+      "optional": true
+    },
+    {
+      "from": "@moonshot-ai/agent-core-v2/features/feedback/feedbackClient",
+      "upstreamPath": "packages/agent-core-v2/src/features/feedback/feedbackClient.ts",
+      "target": "stubs/managedFeedback.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "On 1.9.0 feedback network client moved from packages/account/src/managed-feedback.ts to agent-core-v2 features/feedback/feedbackClient.ts (default URL https://api.kimi.com/coding/v1/feedback). Called by both kap-server feedback service and agent-core-v2 feedbackService. Same 14-export surface as managedFeedback stub; returns { kind: error } without calling fetch()."
     },
     {
       "from": "./managed-feedback-upload",
       "upstreamPath": "packages/account/src/managed-feedback-upload.ts",
       "target": "stubs/managedFeedbackUpload.ts",
       "decision": "alias",
-      "why": "Presigned upload-URL creation and upload completion never contact Kimi servers or object storage: both return { kind: 'error' } locally."
+      "why": "Presigned upload-URL creation and upload completion never contact Kimi servers or object storage: both return { kind: 'error' } locally. Legacy account-package location (pre-1.9.0 layout).",
+      "optional": true
+    },
+    {
+      "from": "@moonshot-ai/agent-core-v2/features/feedback/feedbackUploadClient",
+      "upstreamPath": "packages/agent-core-v2/src/features/feedback/feedbackUploadClient.ts",
+      "target": "stubs/managedFeedbackUpload.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "On 1.9.0 feedback attachment client moved from packages/account/src/managed-feedback-upload.ts to agent-core-v2 features/feedback/feedbackUploadClient.ts. Presign and complete return { kind: error } without calling fetch(), so uploadArchive receives no presigned object-storage URLs and uploads nothing."
     },
     {
       "from": "./manager",

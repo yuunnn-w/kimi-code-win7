@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /**
- * Community-edition replacement for `packages/app-core/src/lib/upgrade.ts`.
+ * Community-edition replacement for `upgrade.ts` (`packages/app-core/src/lib/upgrade.ts`
+ * before 1.9.0, `apps/desktop/src/renderer/core/lib/upgrade.ts` on 1.9.0+).
  *
  * Selected by companion/build/aliases.json at bundle time — no upstream line is edited.
  * The public surface mirrors the original exactly (tools/edition/check-stubs.mjs enforces it),
- * because app-core re-exports this file through its `lib` barrel.
+ * because it is re-exported through `lib` barrels.
  *
  * Types are deliberately structural (only the fields this file would read): an upstream type
  * change then cannot break the community build, and there is no import edge back into app-core.

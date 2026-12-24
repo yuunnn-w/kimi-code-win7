@@ -12,7 +12,11 @@ name: upstream-sync
 
 on:
   schedule:
-    - cron: '23 * * * *'
+    # Every 20 minutes off GitHub's peak minutes (0/15/30/45): upstream-sync gate is a ~15s job that
+    # no-ops when both tracks are current, and GitHub's scheduler occasionally drops/delays an hourly
+    # cron tick by hours (observed 2026-12-24: 7h with zero schedule events). Three staggered ticks per
+    # hour make missing a single tick harmless.
+    - cron: '7,27,47 * * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -115,4 +119,4 @@ jobs:
         with:
           name: build-dist-log-${{ matrix.track }}
           path: ci-track-build-dist.log
-          if-no-files-found: error
+          if-no-files-found: ignore

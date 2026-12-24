@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /**
- * Community-edition replacement for `packages/app-core/src/lib/planUsage.ts`.
+ * Community-edition replacement for `planUsage.ts` (both upstream locations:
+ * `packages/app-core/src/lib/planUsage.ts` on pre-1.9.0 pins and
+ * `apps/desktop/src/renderer/core/lib/planUsage.ts` on 1.9.0+ renderer-inlined pins).
  *
  * There is no subscription in this edition, so every plan/quota primitive reports "nothing to
  * show" instead of inventing numbers: the settings card renders empty and hides itself, and

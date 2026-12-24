@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 /**
- * Community-edition replacement for packages/account/src/managed-feedback.ts.
+ * Community-edition replacement for packages/account/src/managed-feedback.ts
+ * and (on 1.9.0+, where feedback clients moved out of the account package into agent-core-v2)
+ * packages/agent-core-v2/src/features/feedback/feedbackClient.ts.
  *
  * Every feedback submit/update/JSON POST to the Kimi service passes through this module (used by
  * both packages/kap-server and packages/agent-core-v2 via the @moonshot-ai/kimi-code-account barrel).

@@ -1606,3 +1606,14 @@ test('Git adaptation source pins root subdir to dot and uses nostdlib entry=0 fo
   assert.ok(src.includes("for (const sub of ['.', 'cmd'"), 'root subdir is dot');
   assert.ok(src.includes("'-shared', '-static', '-nostdlib', '-Wl,--entry=0'"), 'forwarder compile uses -nostdlib and entry 0');
 });
+
+test('0001 keeps companion workspace glob and desktop deps together; 0005 stays on cross-layout files', async () => {
+  const p1 = await parsePatch('00-edition/0001-register-companion-packages.patch');
+  assert.ok(p1.files.includes('pnpm-workspace.yaml') && p1.files.includes('apps/desktop/package.json'), '0001 must update pnpm-workspace.yaml and apps/desktop/package.json together');
+  const raw1 = readFileSync('patches/00-edition/0001-register-companion-packages.patch', 'utf8');
+  assert.ok(raw1.includes('+  - companion/*'), '0001 diff adds the companion/* workspace glob');
+  assert.ok(raw1.includes('"@kimi-win7/build-plugin": "workspace:*"') && raw1.includes('"@kimi-win7/edition": "workspace:*"'), '0001 diff links companion packages into desktop');
+  const p5 = await parsePatch('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch');
+  assert.ok(!p5.files.includes('packages/app-client/package.json'), '0005 must not edit packages/app-client/package.json (deleted on 1.9.0)');
+  assert.ok(p5.files.every((f) => f.endsWith('.ts') || f === 'package.json'), '0005 touches only root package.json and auth/lifecycle TS files that merge across rename');
+});

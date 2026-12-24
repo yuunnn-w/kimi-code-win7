@@ -1,6 +1,6 @@
-From dfc2f88663c40b2a5ae961ce8fbe0fa6f379c8bd Mon Sep 17 00:00:00 2001
+From 51bbfa5a7c86705f79acbd6af2e4f0800b646daf Mon Sep 17 00:00:00 2001
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
-Date: Thu, 24 Dec 2026 22:21:09 +0800
+Date: Thu, 24 Dec 2026 22:31:52 +0800
 Subject: [PATCH] 00-edition/0001: register the companion workspace packages
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>
@@ -19,7 +19,8 @@ Risk: low
 Verified: 2026-12-24 23f733c
 ---
  apps/desktop/package.json | 3 +++
- 1 file changed, 3 insertions(+)
+ pnpm-workspace.yaml       | 2 ++
+ 2 files changed, 5 insertions(+)
 
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
 index e15f29fc8..e63d715fe 100644
@@ -35,3 +36,16 @@ index e15f29fc8..e63d715fe 100644
      "@types/yazl": "^2.4.6",
      "@vitejs/plugin-vue": "^5.2.4",
      "@xterm/addon-fit": "^0.11.0",
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index d4ab5398a..9e0e36e55 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -7,6 +7,8 @@ packages:
+   - tests/scenarios
+   - tests/e2e
+   - docs
++  # kimi-code-win7: community-edition and Windows 7 support code. Added by overlay/, never by hand.
++  - companion/*
+ 
+ catalog:
+   zod: 4.3.6

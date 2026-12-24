@@ -6,10 +6,13 @@
 
 **如何核对线上当前资产**：本 Release 对应 tag 下资产的实时名称、大小与 sha256 以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/<tag>`（或 GitHub Release 网页）返回的 `assets[].name / size / digest` 为准（`release upload` 也会在上传后核对 GitHub 返回的 size/digest/state）。下文出现的本机或某次上传的字节数、sha256 是对应那次测量记录的存档，不是对未来 CI 重传资产的静态断言。
 
-### 双轨线上 Release 实测（Stable 1.8.0 + Canary fba9543）
+### 双轨线上 Release 实测（2026-12-24：Stable 1.8.0 + Canary 1.9.0-canary.20261224082645-23f733c）
 
-- 线上当前恰好保留两份 Release：`win7-1.8.0`（`[Stable]`，`prerelease=false`，跟随上游最新正式版 `kimi-code-desktop@1.8.0`）与 `win7-1.8.0-canary.20261223053650-fba9543`（`[Canary]`，`prerelease=true`，跟随上游最新 canary）。两份 Release 各只挂 1 个主安装包资产（共 2 个，均已下载实测 sha256 与 API `digest` 一致；Git 与 PS 7.2 内嵌在主包内，独立 Git 安装包不再单独挂到 Release）；门控稳态查询返回两轨道 `track-release-already-up-to-date`（定时复查不会重复构建）。
+- 线上当前恰好保留两份 Release：`win7-1.8.0`（`[Stable]`，`prerelease=false`，跟随上游最新正式版 `kimi-code-desktop@1.8.0`）与 `win7-1.9.0-canary.20261224082645-23f733c`（`[Canary]`，`prerelease=true`，跟随上游最新 canary `23f733c`）。两份 Release 各只挂 1 个主安装包资产（Git 与 PS 7.2 内嵌在主包内）；新 Canary 主包已下载实测 sha256 `706fd82acbc36bf682b176cd756d895e0abe160a8322c175c700225fab2ead02` 与 API `digest` 一致（Stable 主包 sha256 `2f894e28…` 为此前已在 Win7 实测通过的同一资产）。门控稳态查询返回两轨道 `track-release-already-up-to-date`、`include=[]`（定时复查不会重复构建）。
+- **线上 Canary `1.9.0` 包在 Win7 SP1 x64（`6.1.7601`）真机实测**：从旧线上 Canary `1.8.0-canary.20261223053650-fba9543` 直接 `/S` 覆盖升级线上新包，退出码 `0`（17 秒），`DisplayVersion=1.9.0-canary.20261224082645-23f733c`；PS `7.2.24` 与系统 PS `2.0` 不变、Git `2.56.1.2` `skipped-same`；桌面会话计划任务启动拉起 8 个进程并到达 `[startup] ui-ready at=+1643ms`（`launch version=1.9.0`、Electron `45.1.0`），Bash 选择 `C:\Program Files\Git\bin\bash.exe`；关闭后社区进程清零，官方 `Kimi Code.exe` sha256、`System32` UCRT sha256、`config.toml` sha256 均不变。本次局域网模型服务 `192.168.0.112:8080` 未运行（端口拒绝），未跑 LLM 对话轮。证据见 `reports/manual/win7-online-1.9.0-canary-verification-2026-12-24.md` 与同名 `.json`。
+- 上一轮（Stable 1.8.0 + 旧 Canary fba9543）线上两份安装包在 Win7 真机实测 `allOk=true`：Stable 包默认安装 `DisplayVersion=1.8.0`、真实模型 + Bash 工具对话通过；带运行中 Stable 进程升级 Canary 包退出码 0、旧进程清零、`DisplayVersion` 精确切换、PS/Git `skipped-same`、配置保留，模型 + Bash 对话同样通过。证据见 `reports/manual/win7-dual-track-online-verification-2026-12-23.md`。
 - 在 Win7 SP1 x64（`6.1.7601`）真机上对线上两份安装包本身实测（`allOk=true`）：Stable 包默认安装 `DisplayVersion=1.8.0`、真实模型 + Bash 工具对话通过；带运行中 Stable 进程升级线上 Canary 包，退出码 0、旧进程清零、`app.asar` 替换、`DisplayVersion=1.8.0-canary.20261223053650-fba9543`、PS/Git 默认 `skipped-same`、配置保留，Canary 包模型 + Bash 对话同样通过；官方与 `System32` 未改动。证据见 `reports/manual/win7-dual-track-online-verification-2026-12-23.md` 与 `win7-dual-track-online-verification-2026-12-23.json`。
+
 ### 0.2.1 Git 决策委托与相等跳过规则（Win7 SP1 x64 `6.1.7601` 真机实测全部通过）
 
 详细证据见 `reports/manual/win7-021-delegation-verification.md` 与 `win7-021-delegation-verification.json`（同源本地包 `package-check` 670×2、`install-check`、`runcheck` 5/5、`check-bundle` 12/12，`npm test` 51/51，`make check` 7/7）：

@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-24",
+  "ciRuns": {
+    "failedOldSeries_51567878047": "track-canary failed at work prepare on 00-edition/0001 against kimi-code-desktop@1.9.0-canary.20261224082645-23f733c",
+    "dispatchForceFirst_51604402423": "failed at build install (ERR_PNPM_WORKSPACE_PKG_NOT_FOUND) because regenerated 0001 had dropped pnpm-workspace.yaml hunk; fixed in 960d254",
+    "ciSeries_51605832468": { "conclusion": "success", "series": "success", "app": "skipped" },
+    "upstreamSyncGateDefault_51605832471": {
+      "conclusion": "success",
+      "headSha": "960d25495f195da1293f3fae40ef40c6e537a2be",
+      "matrix": ["track-canary"],
+      "stableSkippedByGate": true,
+      "failedPauseClearedByNewCommit": true
+    }
+  },
+  "onlineReleases": [
+    {
+      "track": "stable",
+      "tag_name": "win7-1.8.0",
+      "name": "v0.2.1 (Kimi Code Desktop 1.8.0) [Stable]",
+      "prerelease": false,
+      "upstreamTag": "kimi-code-desktop@1.8.0",
+      "assetCount": 1,
+      "asset": {
+        "name": "kimi-code-win7-0.2.1+upstream-1.8.0-win-x64.exe",
+        "size": 334867537,
+        "digest": "sha256:2f894e280d88a42fd51b3f76b9f285c56f93a3df4399de421d5b97d45373f715",
+        "state": "uploaded"
+      }
+    },
+    {
+      "track": "canary",
+      "tag_name": "win7-1.9.0-canary.20261224082645-23f733c",
+      "name": "v0.2.1 (Kimi Code Desktop 1.9.0-canary.20261224082645-23f733c) [Canary]",
+      "prerelease": true,
+      "upstreamTag": "kimi-code-desktop@1.9.0-canary.20261224082645-23f733c",
+      "assetCount": 1,
+      "asset": {
+        "name": "kimi-code-win7-0.2.1+upstream-1.9.0.canary.20261224082645.23f733c-win-x64.exe",
+        "size": 335082437,
+        "digest": "sha256:706fd82acbc36bf682b176cd756d895e0abe160a8322c175c700225fab2ead02",
+        "state": "uploaded",
+        "localDownloadSha256": "706fd82acbc36bf682b176cd756d895e0abe160a8322c175c700225fab2ead02",
+        "downloadShaMatch": true
+      }
+    }
+  ],
+  "steadyStateGate": {
+    "include": [],
+    "decisions": [
+      { "track": "stable", "run": false, "tag": "kimi-code-desktop@1.8.0", "reason": "track-release-already-up-to-date" },
+      { "track": "canary", "run": false, "tag": "kimi-code-desktop@1.9.0-canary.20261224082645-23f733c", "reason": "track-release-already-up-to-date" }
+    ]
+  },
+  "win7OnlineCanaryVerification": {
+    "host": "azusa@192.168.0.107",
+    "os": "6.1.7601",
+    "beforeDisplayVersion": "1.8.0-canary.20261223053650-fba9543",
+    "installRc": 0,
+    "installSeconds": 17,
+    "afterDisplayVersion": "1.9.0-canary.20261224082645-23f733c",
+    "appExeExists": true,
+    "appAsarExists": true,
+    "ps72Version": "7.2.24",
+    "gitVersion": "git version 2.56.1.windows.2",
+    "gitLastAction": "skipped-same",
+    "systemPsVersion": "2.0",
+    "launch": {
+      "schtasksCreateRc": 0,
+      "schtasksRunRc": 0,
+      "processesWhileRunning": 8,
+      "uiReady": true,
+      "launchLine": "2026-12-24T15:04:27.247Z INFO  [m4232] [launch] version=1.9.0 channel=stable launch=907237cec9a0 os=win32 6.1.7601 (kernel 6.1.7601) arch=x64 electron=45.1.0 chrome=156.0.8078.49 cpus=20 cpu_model=\"12th Gen Intel(R) Core(TM) i7-12700\" mem=65346MB log=~\\.kimi-code-community\\logs\\kimi-code-desktop.log",
+      "uiReadyLine": "2026-12-24T15:04:28.831Z INFO  [m4232] [startup] ui-ready at=+1643ms",
+      "bashLine": "2026-12-24T15:04:28.283Z INFO  [m4232] [kimi-desktop] Windows Bash selected bundled=false source=system path=\"C:\\Program Files\\Git\\bin\\bash.exe\""
+    },
+    "isolation": {
+      "commProcAfter": 0,
+      "officialProcBefore": 0,
+      "officialProcAfter": 0,
+      "officialShaUnchanged": true,
+      "ucrtShaUnchanged": true,
+      "configShaUnchanged": true
+    },
+    "llmRoundtripRun": false,
+    "llmSkippedReason": "local test model endpoint 192.168.0.112:8080 was not running (TCP connect_ex=10061)",
+    "allOk": true
+  }
+}

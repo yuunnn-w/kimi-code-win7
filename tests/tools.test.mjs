@@ -1278,8 +1278,8 @@ test('commercial surface inventory is fully decided: 9 implemented, 3 kept uncha
   assert.equal(edition.features['remoteControl'], false);
   const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
   assert.equal(aliases.replacements.filter((r) => !r.optional).length, 8, '8 layout-independent base commercial rules');
-  assert.equal(aliases.replacements.filter((r) => r.optional).length, 11, '11 cross-version optional rules (4 relocated old paths + 4 relocated new paths + 3 quota-reset rules)');
-  assert.equal(aliases.replacements.length, 19);
+  assert.equal(aliases.replacements.filter((r) => r.optional).length, 12, '12 cross-version optional rules (4 relocated old + 4 relocated new + 3 quota-reset + 1 engine telemetry)');
+  assert.equal(aliases.replacements.length, 20);
   const series = readFileSync('patches/series', 'utf8');
   assert.ok(series.includes('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
   assert.ok(existsSync('patches/00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
@@ -1479,6 +1479,11 @@ test('relocated commercial modules activate the matching path pair per upstream 
   assert.equal(canary19Active.length, 12, '1.9.0 layout without quota-reset cards activates 8 base + 4 new optional rules');
   const canary19Full = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards]))).map((r) => r.upstreamPath);
   assert.equal(canary19Full.length, 15, '1.9.0 activates new paths + 3 quota-reset rules');
+  const engineTelemetryPath = 'apps/desktop/src/engine/telemetry.ts';
+  const canary1b73a93 = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards, engineTelemetryPath]))).map((r) => r.upstreamPath);
+  assert.equal(canary1b73a93.length, 16, '1b73a93 activates new paths + 3 quota-reset + engine telemetry = 16 rules');
+  assert.ok(canary1b73a93.includes(engineTelemetryPath));
+  assert.ok(!canary19Full.includes(engineTelemetryPath), 'earlier 1.9.0 pin without engine/telemetry.ts skips its optional rule');
   assert.ok(canary19Active.includes('packages/agent-core-v2/src/features/feedback/feedbackClient.ts'));
   assert.ok(canary19Active.includes('packages/agent-core-v2/src/features/feedback/feedbackUploadClient.ts'));
   assert.ok(canary19Active.includes('apps/desktop/src/renderer/core/lib/planUsage.ts'));
@@ -1616,4 +1621,25 @@ test('0001 keeps companion workspace glob and desktop deps together; 0005 stays 
   const p5 = await parsePatch('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch');
   assert.ok(!p5.files.includes('packages/app-client/package.json'), '0005 must not edit packages/app-client/package.json (deleted on 1.9.0)');
   assert.ok(p5.files.every((f) => f.endsWith('.ts') || f === 'package.json'), '0005 touches only root package.json and auth/lifecycle TS files that merge across rename');
+});
+
+test('release upload cleanup removes superseded versioned main installer assets only after new asset is safe', async () => {
+  const { findSupersededMainInstallerAssets, findStandaloneGitAssets } = await import('../tools/release/upload.mjs');
+  const cur = 'kimi-code-win7-0.2.2+upstream-1.8.0-win-x64.exe';
+  const assets = [
+    { id: 1, name: cur },
+    { id: 2, name: 'kimi-code-win7-0.2.1+upstream-1.8.0-win-x64.exe' },
+    { id: 3, name: 'kimi-code-win7-0.2.0+upstream-1.8.0-win-x64.exe' },
+    { id: 4, name: 'Git-2.56.1.2-Win7-x64.exe' },
+  ];
+  assert.deepEqual(findSupersededMainInstallerAssets(assets, cur).map((a) => a.id), [2, 3], 'old version main installers selected, current main asset never selected');
+  assert.deepEqual(findStandaloneGitAssets(assets).map((a) => a.id), [4], 'standalone Git cleanup still separate');
+  const src = readFileSync('tools/release/upload.mjs', 'utf8');
+  const sameIdx = src.indexOf('if (same && argv[\'--force\'] !== true)');
+  const uploadIdx = src.indexOf('const body = Readable.toWeb');
+  assert.ok(sameIdx !== -1 && uploadIdx !== -1 && sameIdx < uploadIdx);
+  const sameBranch = src.slice(sameIdx, uploadIdx);
+  assert.ok(sameBranch.includes('findSupersededMainInstallerAssets'), 'already-up-to-date branch also cleans superseded main assets');
+  const okIdx = src.indexOf('if (ok) {', uploadIdx);
+  assert.ok(src.slice(okIdx, okIdx + 700).includes('findSupersededMainInstallerAssets'), 'post-upload cleanup runs only inside confirmed-ok branch');
 });

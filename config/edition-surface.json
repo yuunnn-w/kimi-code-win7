@@ -119,7 +119,7 @@
         "telemetry.product",
         "telemetry.crash"
       ],
-      "evidence": "two alias rules, both proven to fire in a real build (proven by edition check-bundle with 0 rules left unfired): apps/desktop/src/main/diagnostics/telemetry.ts (requested by apps/desktop/src/main/server/embedded-server.ts) and packages/kap-server/src/services/telemetry.ts (requested by packages/kap-server/src/services/sessionrating.ts). The shipped artifact is then checked directly: config/package-assertions.json scans every out/*.cjs inside resources/app.asar and finds no 'telemetry wired (cloud appender)' and no 'startPeriodicFlush'. telemetry.crash needs no mechanism: upstream's own crash-reporter starts with uploadToServer:false (local dumps only). An earlier rule for @moonshot-ai/kimi-telemetry was removed because the desktop bundle never imported that package (CLI only)."
+      "evidence": "L1 alias rules proven in real builds: main-process apps/desktop/src/main/diagnostics/telemetry.ts (wireDesktopTelemetry returns null — upstream telemetry-off shape) and packages/kap-server/src/services/telemetry.ts (returns disabled {}), plus optional L1 rule for apps/desktop/src/engine/telemetry.ts on pins >=1b73a93 that moved createCloudAppender into engine/telemetry.ts (wireEngineTelemetry returns null, countSessions returns 0 without IO, closing inline/utility-process/restart telemetry paths and keeping createCloudAppender and startPeriodicFlush out of out/*.cjs). Artifact checked by package-check noStringsIn for telemetry wired (cloud appender) and startPeriodicFlush. Crash reporter keeps upstream local-only uploadToServer:false"
     },
     {
       "id": "feedback-survey",

@@ -25,6 +25,18 @@ export function findStandaloneGitAssets(assets) {
   return (assets ?? []).filter((a) => /^Git-.+-Win7-x64\.exe$/.test(a?.name ?? ''));
 }
 
+/** Main installer assets left over from an older package version (different asset file name). */
+export function findSupersededMainInstallerAssets(assets, currentAssetName) {
+  return (assets ?? []).filter((a) => a?.name !== currentAssetName && /^kimi-code-win7-.+-win-x64\.exe$/.test(a?.name ?? ''));
+}
+
+async function removeAssetsById(token, repo, list, reason) {
+  for (const a of list) {
+    await api(token, `https://api.github.com/repos/${repo}/releases/assets/${a.id}`, { method: 'DELETE' });
+    log(`removed ${reason} asset ${a.name} (${a.id}, ${a.size} bytes)`);
+  }
+}
+
 /** owner/name from the origin remote - the release we publish to is the one this checkout pushes to. */
 function repoFromRemote() {
   const r = spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' });
@@ -127,6 +139,7 @@ export async function run(argv) {
   const stale = (release.assets ?? []).filter((a) => a.name === assetName);
   const same = stale.find((a) => a.size === size && a.state === 'uploaded' && String(a.digest ?? '').replace(/^sha256:/, '') === localDigest);
   if (same && argv['--force'] !== true) {
+    await removeAssetsById(token, repo, findSupersededMainInstallerAssets(release.assets, assetName), 'superseded main installer');
     log(`${assetName}: already on ${tag} (${size} bytes, state=uploaded) - nothing to do (use --force to re-upload)`);
     return { ok: true, uploaded: false, id: same.id };
   }
@@ -181,6 +194,7 @@ export async function run(argv) {
       await api(token, `https://api.github.com/repos/${repo}/releases/assets/${a.id}`, { method: 'DELETE' });
       log(`removed the superseded asset ${a.id} (${a.size} bytes)`);
     }
+    await removeAssetsById(token, repo, findSupersededMainInstallerAssets(release.assets, assetName), 'superseded main installer');
     if (asset.name !== assetName) {
       const renamed = await (await api(token, `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, {
         method: 'PATCH',

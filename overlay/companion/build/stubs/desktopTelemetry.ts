@@ -26,6 +26,13 @@ export interface DesktopTelemetryHandle {
 
 export interface DesktopTelemetryIdentity {
   readonly deviceId: string;
+  readonly engineProcess?: unknown;
+  readonly engineEventLoopDelay?: unknown;
+}
+
+export interface DesktopTelemetryEngine {
+  wireTelemetry(options: unknown): Promise<unknown>;
+  sessionCount(): Promise<number>;
 }
 
 const TRUE_ENV_VALUES = new Set(['1', 'true', 't', 'yes', 'y']);

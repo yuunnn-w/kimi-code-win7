@@ -21,6 +21,15 @@
 - **L1 别名跨布局双路径映射**：`upgrade.ts` 与 `planUsage.ts` 新增 1.9.0 新路径规则（复用原 stub，导出面一致），`feedbackClient.ts` 与 `feedbackUploadClient.ts` 复用 `managedFeedback` / `managedFeedbackUpload` stub（导出面 14/14 一致；反馈上传因 presign 失败返回而拿不到对象存储预签名 URL，物理阻断附件上传）。4 组新旧路径规则全部标 `optional: true`，每条上游树上每组恰好激活一个：共 8 条恒定规则 + 11 条 optional 规则（合计 19 条），主 pin `f36086c` 激活 12 条、`1.8.0` 与 `1.9.0` 各激活 15 条并全部由 `check-stubs` 验证导出一致。
 - **定时器漏跑与日志掩盖加固**：实测 GitHub Actions 在 2026-12-24 `02:46`–`10:41 UTC` 间漏投约 7 小时 `schedule` 事件，`upstream-sync.yml` 定时改为每 20 分钟错峰 `7,27,47 * * * *`（gate 每次约 15 秒、已最新即跳过）；`upstream-sync.yml` 与 `ci.yml` 的构建日志归档 `if-no-files-found` 改为 `ignore`，避免 `work prepare` 等前置步骤失败时额外报「日志文件不存在」。新增新旧路径成对激活单测（`npm test` 58 条），`make check` 7/7 通过。
 
+## [0.2.2] - 2026-12-25
+
+### 适配上游 `1.9.0` 预览版结构重组与引擎遥测外移（`1b73a93`）
+
+- **支持上游 `1.9.0` 预览包内联重组与跨布局补丁/别名（覆盖 Stable `1.8.0` 与最新预览）**：上游将 7 个 `packages/app-*` 包内联进 `apps/desktop/src/renderer/{client,core,...}` 并将反馈客户端移至 `packages/agent-core-v2/src/features/feedback/`。`00-edition/0001`（含 `pnpm-workspace.yaml` 的 `companion/*` 注册与根 `package.json` 的 `@kimi-win7/edition`）与 `00-edition/0005`（仅改 `.ts`、依靠 `git am --3way` rename 检测落到新旧两套路径）使用跨版本共有上下文锚点；4 组新旧路径 L1 别名全部标 `optional: true` 按树激活。相关细节同时见下方 `[Unreleased]` 中 12-24 的条目。
+- **封堵 `1b73a93` 的遥测引擎外移（新增 `engine/telemetry.ts`）**：上游在 `1b73a93` 把桌面云上报 `createCloudAppender` 逻辑从 `main/diagnostics/telemetry.ts` 下沉到新模块 `apps/desktop/src/engine/telemetry.ts`（`wireEngineTelemetry` / `countSessions` 被 `engine-host.ts` 直接引用，供内联引擎、引擎崩溃重启监督器与 utility 进程遥测 RPC 使用），并在原 `telemetry.ts` 新增 `DesktopTelemetryEngine` 类型导出和 `DesktopTelemetryIdentity` 可选字段。原方案只 stub `main/diagnostics/telemetry.ts` 时会在 `check-stubs` 报缺 `DesktopTelemetryEngine`，即便补齐也会把 `engine/telemetry.ts` 打进 `out/*.cjs` 触发 `startPeriodicFlush` 指纹断言并留下重启/utility 路径绕过的口子。修复：`stubs/desktopTelemetry.ts` 补齐 `DesktopTelemetryEngine` 接口与新可选字段；新增 `stubs/engineTelemetry.ts`（`wireEngineTelemetry` 返回 `null`、`countSessions` 本地返回 `0` 不做 IO、类型面一致）并以 `optional: true` 规则替换（该文件仅存在于 `1b73a93` 及更新树，`f36086c`/`1.8.0`/`23f733c` 自动跳过）。至此 `aliases.json` 共 8 条非 optional + 12 条 optional（合计 20 条），主 pin 激活 12 条、`1.8.0` 激活 15 条、`23f733c` 激活 15 条、`1b73a93` 激活 16 条。
+- **`release upload` 支持包版本号升级时清理旧主包资产**：当 `package.json` 版本号提升导致主安装包文件名（`kimi-code-win7-<version>+upstream-...`）变化时，旧版本号主包不会被同名 `stale` 匹配覆盖删除，会在同一 Release 残留两个主包。新增 `findSupersededMainInstallerAssets`：在新主包上传并核对 `size/digest/state` 确认成功后（或主包已确认 `same` 无需重传时）删除其它版本号的主安装包资产，新包未确认前绝不动旧包，保证每个轨道 Release 始终只有 1 个主安装包。
+- **版本号**：`package.json` 从 `0.2.1` 升至 `0.2.2`。
+
 ## [0.2.1] - 2026-12-23
 
 上游 pin 仍为 `kimi-code-desktop@1.8.0-canary.20261222081704-f36086c`（Electron `45.1.0`、内置 bash `5.3.20` 不降版本）。

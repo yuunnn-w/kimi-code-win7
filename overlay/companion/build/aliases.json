@@ -49,6 +49,14 @@
       "why": "Product telemetry is an upload to the Kimi service: the cloud appender needs an OAuth access token and an account identity. Returning null is upstream's own 'telemetry off' path, so no caller changes. Note the signal also matches packages/telemetry, which only apps/kimi-code imports - that rule was removed after the bundle proved it fired on nothing."
     },
     {
+      "from": "./telemetry",
+      "upstreamPath": "apps/desktop/src/engine/telemetry.ts",
+      "target": "stubs/engineTelemetry.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "On pins >= 1b73a93 desktop cloud appender wiring moved from main/diagnostics/telemetry.ts into apps/desktop/src/engine/telemetry.ts (used by engine-host.ts for inline, restart-supervisor and utility-process telemetry). Stubbing both modules keeps createCloudAppender out of out/*.cjs and closes restart/utility RPC paths that call wireTelemetry independently of main wireDesktopTelemetry. Only exists on newer pins, so optional."
+    },
+    {
       "from": "./services/telemetry",
       "upstreamPath": "packages/kap-server/src/services/telemetry.ts",
       "target": "stubs/serverTelemetry.ts",

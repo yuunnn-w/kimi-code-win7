@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-25",
+  "packageVersion": "0.2.2",
+  "rootCausePreviousMiss": {
+    "failedRunId": 51658960792,
+    "failedStep": "verify overlay and stub surfaces on this track upstream (check-stubs)",
+    "stubError": "apps/desktop/src/main/diagnostics/telemetry.ts stub missing DesktopTelemetryEngine export (interface added on 1b73a93)",
+    "additionalTelemetryMoveFound": "upstream 1b73a93 moved cloud appender wiring to new apps/desktop/src/engine/telemetry.ts (present only on newer pins; referenced at runtime by engine-host.ts for inline/restart/utility telemetry)",
+    "pauseReasonAfterFailure": "previous-run-failed-and-repo-unchanged (run 51694037285)",
+    "fixCommit": "66fa5e54c2422e03fd21321310736729ef9fc3ac"
+  },
+  "ci": {
+    "dualTrackForceRun": { "id": 51704176140, "conclusion": "success", "gate": "success", "trackStable": "success", "trackCanary": "success" },
+    "ciPushRun": { "id": 51704176493, "series": "success", "app": "skipped" }
+  },
+  "onlineReleases": {
+    "count": 2,
+    "stable": {
+      "tag_name": "win7-1.8.0",
+      "name": "v0.2.2 (Kimi Code Desktop 1.8.0) [Stable]",
+      "prerelease": false,
+      "assetCount": 1,
+      "assetName": "kimi-code-win7-0.2.2+upstream-1.8.0-win-x64.exe",
+      "size": 334873909,
+      "sha256": "d0bb89b8155954c270dc4e0f89ca133480cc7c783194ba5de89b8a9bddde7688",
+      "localDownloadSha256MatchesApi": true
+    },
+    "canary": {
+      "tag_name": "win7-1.9.0-canary.20261224185049-1b73a93",
+      "name": "v0.2.2 (Kimi Code Desktop 1.9.0-canary.20261224185049-1b73a93) [Canary]",
+      "prerelease": true,
+      "assetCount": 1,
+      "assetName": "kimi-code-win7-0.2.2+upstream-1.9.0.canary.20261224185049.1b73a93-win-x64.exe",
+      "size": 335137035,
+      "sha256": "ed8737f34312619c8cdd571eb89224dd2348ed3389ed500e07e320fc117b9899",
+      "localDownloadSha256MatchesApi": true
+    },
+    "superseded021StableAssetRemoved": true,
+    "oldCanary23f733cReleasePruned": true,
+    "steadyStateGate": {
+      "include": [],
+      "stableReason": "track-release-already-up-to-date",
+      "canaryReason": "track-release-already-up-to-date"
+    }
+  },
+  "win7Verification": {
+    "host": "azusa@192.168.0.107",
+    "os": "6.1.7601",
+    "onlineStable022": {
+      "installRc": 0,
+      "displayVersion": "1.8.0",
+      "uiReady": true,
+      "launchLine": "2026-12-25T02:13:44.308Z INFO  [m1340] [launch] version=1.8.0 channel=stable ... electron=45.1.0 chrome=156.0.8078.49",
+      "uiLine": "2026-12-25T02:13:46.023Z INFO  [m1340] [startup] ui-ready at=+1793ms"
+    },
+    "onlineCanary022": {
+      "installRc": 0,
+      "installSeconds": 14,
+      "displayVersion": "1.9.0-canary.20261224185049-1b73a93",
+      "ps72Version": "7.2.24",
+      "systemPsVersion": "2.0",
+      "gitVersion": "git version 2.56.1.windows.2",
+      "gitLastAction": "skipped-same",
+      "processesWhileRunning": 8,
+      "uiReady": true,
+      "launchLine": "2026-12-25T02:07:44.416Z INFO  [m3088] [launch] version=1.9.0 channel=stable ... electron=45.1.0",
+      "uiLine": "2026-12-25T02:07:49.231Z INFO  [m3088] [startup] ui-ready at=+4851ms",
+      "bashLine": "2026-12-25T02:07:48.549Z INFO  [m3088] [kimi-desktop] Windows Bash selected bundled=false source=system path=\"C:\\Program Files\\Git\\bin\\bash.exe\"",
+      "llmBashProbe": {
+        "result": "PASS",
+        "probeExitCode": 0,
+        "probeSeconds": 23,
+        "modelEndpointUsed": "http://192.168.0.110:8080/v1",
+        "model": "qwen3.8-flash-next-iq3_xxs",
+        "whyNot112": "192.168.0.112:8080 refused Win7 TCP at raw socket level (RST / actively refused, .NET TcpClient failed) while accepting local PC; 192.168.0.110:8080 reachable from Win7",
+        "toolCallCommand": "echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt",
+        "toolCallOutcome": "completed",
+        "toolOutputExact": true,
+        "fileOnDiskExact": true,
+        "assistant2Text": "KIMI_WIN7_BASH_FILE_OK",
+        "configRestoredByteIdentical": true
+      }
+    },
+    "isolation": {
+      "officialShaUnchanged": true,
+      "ucrtShaUnchanged": true,
+      "configShaUnchanged": true,
+      "commProcAfter": 0,
+      "finalInstalledVersion": "1.9.0-canary.20261224185049-1b73a93",
+      "finalInstalledRunning": false
+    },
+    "allOk": true
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-27",
+  "packageVersion": "0.2.3",
+  "rootCausePreviousMiss": {
+    "failedRunId": 51870006866,
+    "failedStep": "Run node tools/cli.mjs work prepare",
+    "failedPatch": "00-edition/0004-do-not-update-the-community-build-from-a-commercial-feed.patch",
+    "whyFailed": "upstream be117e0 added import stopExtraPrPreviewProcesses right after import initAutoUpdater in apps/desktop/src/main/app/lifecycle.ts, breaking the line patch import hunk context",
+    "pauseReasonAfterFailure": "previous-run-failed-and-repo-unchanged",
+    "fixCommit": "baf1a9346e00e494b6225016cf0cd2d34d4bfaaf",
+    "refactor": "retired patch 0004; added non-optional whole-module L1 alias apps/desktop/src/main/release/updater.ts -> stubs/updater.ts (identical 20-export surface across all pins, no electron-updater import, no network, initAutoUpdater inert)"
+  },
+  "localVerification": {
+    "pinsChecked": 6,
+    "patchesApplied": "18/18 on f36086c, 1.8.0, 23f733c, 1b73a93, be117e0, 5196b4b",
+    "checkStubs": "13/16/16/17/17/17 passed",
+    "overlayCheck": "28 files, 0 errors",
+    "auditStatusFindings": [],
+    "npmTest": "58 pass / 2 expected skips / 0 fail (60 total)",
+    "makeCheck": "7/7"
+  },
+  "ci": {
+    "dualTrackForceRun": { "id": 52079263021, "conclusion": "success", "gate": "success", "trackStable": "success", "trackCanary": "success" },
+    "ciPushRun": { "id": 52079262689, "series": "success", "app": "skipped" }
+  },
+  "onlineReleases": {
+    "count": 2,
+    "stable": {
+      "tag_name": "win7-1.8.1",
+      "name": "v0.2.3 (Kimi Code Desktop 1.8.1) [Stable]",
+      "prerelease": false,
+      "assetCount": 1,
+      "assetName": "kimi-code-win7-0.2.3+upstream-1.8.1-win-x64.exe",
+      "size": 334831203,
+      "sha256": "81f78c674da30e356d4f7ab93352afd1b8b58c50850a47de2454013819afd0b2",
+      "localDownloadSha256MatchesApi": true
+    },
+    "canary": {
+      "tag_name": "win7-1.9.0-canary.20261227022320-5196b4b",
+      "name": "v0.2.3 (Kimi Code Desktop 1.9.0-canary.20261227022320-5196b4b) [Canary]",
+      "prerelease": true,
+      "assetCount": 1,
+      "assetName": "kimi-code-win7-0.2.3+upstream-1.9.0.canary.20261227022320.5196b4b-win-x64.exe",
+      "size": 335800739,
+      "sha256": "f488b6a929a03aa87933ea08d1057e92e4217ba5ce514bc9c038aa06eb03f670",
+      "localDownloadSha256MatchesApi": true
+    },
+    "steadyStateGate": {
+      "include": [],
+      "stableReason": "track-release-already-up-to-date",
+      "canaryReason": "track-release-already-up-to-date"
+    }
+  },
+  "win7Verification": {
+    "host": "azusa@192.168.0.107",
+    "os": "6.1.7601",
+    "onlineStable023": {
+      "installRc": 0,
+      "displayVersion": "1.8.1",
+      "appUpdateYmlAbsent": true,
+      "processesWhileRunning": 7,
+      "uiReady": true,
+      "launchLine": "2026-12-27T08:36:35.003Z INFO  [m1656] [launch] version=1.8.1 channel=stable ... electron=45.1.0",
+      "uiLine": "2026-12-27T08:36:40.148Z INFO  [m1656] [startup] ui-ready at=+5208ms"
+    },
+    "onlineCanary023": {
+      "installRc": 0,
+      "displayVersion": "1.9.0-canary.20261227022320-5196b4b",
+      "ps72Version": "7.2.24",
+      "systemPsVersion": "2.0",
+      "gitVersion": "git version 2.56.1.windows.2",
+      "gitLastAction": "skipped-same",
+      "processesWhileRunning": 8,
+      "uiReady": true,
+      "launchLine": "2026-12-27T08:37:11.784Z INFO  [m5008] [launch] version=1.9.0 channel=stable ... electron=45.1.0",
+      "uiLine": "2026-12-27T08:37:14.620Z INFO  [m5008] [startup] ui-ready at=+2877ms",
+      "bashLine": "2026-12-27T08:37:14.059Z INFO  [m5008] [kimi-desktop] Windows Bash selected bundled=false source=system path=\"C:\\Program Files\\Git\\bin\\bash.exe\"",
+      "llmBashProbe": {
+        "result": "PASS",
+        "probeExitCode": 0,
+        "probeSeconds": 50,
+        "modelEndpointUsed": "http://192.168.0.112:8080/v1",
+        "model": "deepseek-v4.1-flash-1214",
+        "note": ".112 server now serves deepseek-v4.1-flash-1214; old qwen3.8-flash-next-iq3_s returns 404 model_not_found",
+        "toolCallCommand": "echo KIMI_WIN7_BASH_FILE_OK > bash-proof.txt && cat bash-proof.txt",
+        "toolCallOutcome": "completed",
+        "toolOutputExact": true,
+        "fileOnDiskExact": true,
+        "assistant2Text": "KIMI_WIN7_BASH_FILE_OK",
+        "configRestoredByteIdentical": true
+      }
+    },
+    "isolation": {
+      "officialShaUnchanged": true,
+      "ucrtShaUnchanged": true,
+      "configShaUnchanged": true,
+      "commProcAfter": 0,
+      "finalInstalledVersion": "1.9.0-canary.20261227022320-5196b4b",
+      "finalInstalledRunning": false
+    },
+    "allOk": true
+  }
+}

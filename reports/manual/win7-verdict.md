@@ -6,19 +6,17 @@
 
 **如何核对线上当前资产**：本 Release 对应 tag 下资产的实时名称、大小与 sha256 以 `gh api repos/yuunnn-w/kimi-code-win7/releases/tags/<tag>`（或 GitHub Release 网页）返回的 `assets[].name / size / digest` 为准（`release upload` 也会在上传后核对 GitHub 返回的 size/digest/state）。下文出现的本机或某次上传的字节数、sha256 是对应那次测量记录的存档，不是对未来 CI 重传资产的静态断言。
 
-### 双轨线上 Release 实测（2026-12-25：`0.2.2` Stable 1.8.0 + Canary 1.9.0-canary.20261224185049-1b73a93）
+### 双轨线上 Release 实测（2026-12-27：`0.2.3` Stable 1.8.1 + Canary 1.9.0-canary.20261227022320-5196b4b）
 
-- 线上当前恰好保留两份 Release（均为本仓库版本 `0.2.2` 构建，各只挂 1 个主安装包资产，无独立 Git 附件）：
-  - **Stable**：`win7-1.8.0`（`v0.2.2 (Kimi Code Desktop 1.8.0) [Stable]`，`prerelease=false`），主包 `334873909` 字节、sha256 `d0bb89b8155954c270dc4e0f89ca133480cc7c783194ba5de89b8a9bddde7688`，跟随上游最新正式版 `kimi-code-desktop@1.8.0`；旧 `0.2.1` 主包资产已自动清理。
-  - **Canary**：`win7-1.9.0-canary.20261224185049-1b73a93`（`v0.2.2 (Kimi Code Desktop 1.9.0-canary.20261224185049-1b73a93) [Canary]`，`prerelease=true`），主包 `335137035` 字节、sha256 `ed8737f34312619c8cdd571eb89224dd2348ed3389ed500e07e320fc117b9899`，跟随上游最新 canary `kimi-code-desktop@1.9.0-canary.20261224185049-1b73a93`。
-  - 两份主包均已下载实测 sha256 与 API `digest` 一致。门控稳态 `runGate` 返回 `include=[]`、两轨道 `track-release-already-up-to-date`（定时复查不会重复构建）。
-- **线上两份 `0.2.2` 包在 Win7 SP1 x64（`6.1.7601`）真机实测全部通过**（CI run `51704176140` 两轨 `build dist` 全门禁 success）：
-  - **线上 Stable `0.2.2`**：默认 `/S` 安装 `rc=0`、`DisplayVersion=1.8.0`，桌面会话启动到 `[startup] ui-ready at=+1793ms`（`launch version=1.8.0`，Electron `45.1.0`）。
-  - **线上 Canary `0.2.2`**：覆盖安装 `rc=0`、`DisplayVersion=1.9.0-canary.20261224185049-1b73a93`；PS `7.2.24` 与系统 PS `2.0` 不变、Git `2.56.1.2` `skipped-same`；启动到 `[startup] ui-ready at=+4851ms`，Bash 选择 `C:\Program Files\Git\bin\bash.exe`。**真实模型对话 + Bash 工具写文件两轮测试 `result="PASS"`**（通过内嵌 kap-server 驱动线上安装包本体，工具输出精确 `KIMI_WIN7_BASH_FILE_OK\n`、磁盘 `bash-proof.txt` 内容精确一致、第二轮回复精确为标记；使用局域网可从 Win7 连通的 `.110` 本地模型 `192.168.0.110:8080` `qwen3.8-flash-next-iq3_xxs`，`config.toml` 测完原字节恢复 sha256 一致。原 `.112:8080` 当时对 Win7 的裸 TCP 连接主动拒绝，属服务端/防火墙限制非软件问题）。
-  - 结束时社区进程清零、临时任务清理，官方 `Kimi Code.exe` sha256、`System32` UCRT sha256、`config.toml` sha256 均不变；Win7 保留线上 Canary `0.2.2`（`1b73a93`）已安装未运行。证据见 `reports/manual/win7-online-0.2.2-dual-track-verification-2026-12-25.md` 与同名 `.json`。
-- 上一轮（Stable 1.8.0 + 旧 Canary fba9543）线上两份安装包在 Win7 真机实测 `allOk=true`：Stable 包默认安装 `DisplayVersion=1.8.0`、真实模型 + Bash 工具对话通过；带运行中 Stable 进程升级 Canary 包退出码 0、旧进程清零、`DisplayVersion` 精确切换、PS/Git `skipped-same`、配置保留，模型 + Bash 对话同样通过。证据见 `reports/manual/win7-dual-track-online-verification-2026-12-23.md`。
-- 在 Win7 SP1 x64（`6.1.7601`）真机上对线上两份安装包本身实测（`allOk=true`）：Stable 包默认安装 `DisplayVersion=1.8.0`、真实模型 + Bash 工具对话通过；带运行中 Stable 进程升级线上 Canary 包，退出码 0、旧进程清零、`app.asar` 替换、`DisplayVersion=1.8.0-canary.20261223053650-fba9543`、PS/Git 默认 `skipped-same`、配置保留，Canary 包模型 + Bash 对话同样通过；官方与 `System32` 未改动。证据见 `reports/manual/win7-dual-track-online-verification-2026-12-23.md` 与 `win7-dual-track-online-verification-2026-12-23.json`。
-
+- 线上当前恰好保留两份 Release（均为本仓库版本 `0.2.3` 构建，各只挂 1 个主安装包资产，无独立 Git 附件）：
+  - **Stable**：`win7-1.8.1`（`v0.2.3 (Kimi Code Desktop 1.8.1) [Stable]`，`prerelease=false`），主包 `334831203` 字节、sha256 `81f78c674da30e356d4f7ab93352afd1b8b58c50850a47de2454013819afd0b2`，跟随上游最新正式版 `kimi-code-desktop@1.8.1`。
+  - **Canary**：`win7-1.9.0-canary.20261227022320-5196b4b`（`v0.2.3 (Kimi Code Desktop 1.9.0-canary.20261227022320-5196b4b) [Canary]`，`prerelease=true`），主包 `335800739` 字节、sha256 `f488b6a929a03aa87933ea08d1057e92e4217ba5ce514bc9c038aa06eb03f670`，跟随上游最新 canary `kimi-code-desktop@1.9.0-canary.20261227022320-5196b4b`。
+  - 两份主包均已下载实测 sha256 与 API `digest` 一致；旧 `win7-1.8.0` 与旧 Canary `1b73a93` Release 已被自动清理（git tag 保留）。门控稳态 `runGate` 返回 `include=[]`、两轨道 `track-release-already-up-to-date`。
+- **通用化改进**：退役易碎行补丁 `00-edition/0004`（上游 `be117e0` 在 `lifecycle.ts` 的 `initAutoUpdater` 旁新增 import 导致上下文失效），改为**整模块 L1 stub** 替换 `apps/desktop/src/main/release/updater.ts` → `stubs/updater.ts`（20 个导出面全版本一致；`initAutoUpdater` 等全惰性，`electron-updater` 不再进入主进程 bundle，不再依赖 `lifecycle.ts` 行上下文）。补丁序列 19 → 18，别名规则 9 非 optional + 12 optional = 21；6 个版本本地验证 `work prepare` 18/18、`check-stubs` 全过。
+- **线上两份 `0.2.3` 包在 Win7 SP1 x64（`6.1.7601`）真机实测全部通过**（CI run `52079263021` 两轨 `build dist` 全门禁 success）：
+  - **线上 Stable `0.2.3`（`1.8.1`）**：默认 `/S` 安装 `rc=0`、`DisplayVersion=1.8.1`，`resources/app-update.yml` 确认不存在，桌面会话启动到 `[startup] ui-ready at=+5208ms`（`launch version=1.8.1`，Electron `45.1.0`）。
+  - **线上 Canary `0.2.3`（`5196b4b`）**：`/S` 安装 `rc=0`、`DisplayVersion=1.9.0-canary.20261227022320-5196b4b`；PS `7.2.24` 与系统 PS `2.0` 不变、Git `2.56.1.2` `skipped-same`；启动到 `[startup] ui-ready at=+2877ms`，Bash 选择 `C:\Program Files\Git\bin\bash.exe`。**真实模型对话 + Bash 工具写文件两轮测试 `result="PASS"`**（使用用户提供的 `192.168.0.112:8080` 服务当前提供的 `deepseek-v4.1-flash-1214` 模型；工具输出精确 `KIMI_WIN7_BASH_FILE_OK\n`、磁盘 `bash-proof.txt` 精确一致、第二轮回复精确标记；`config.toml` 测完原字节恢复 sha256 一致）。
+  - 结束时社区进程清零、临时任务清理，官方 `Kimi Code.exe` sha256、`System32` UCRT sha256、`config.toml` sha256 均不变；Win7 保留线上 Canary `0.2.3`（`5196b4b`）已安装未运行。证据见 `reports/manual/win7-online-0.2.3-dual-track-verification-2026-12-27.md` 与同名 `.json`。
 ### 0.2.1 Git 决策委托与相等跳过规则（Win7 SP1 x64 `6.1.7601` 真机实测全部通过）
 
 详细证据见 `reports/manual/win7-021-delegation-verification.md` 与 `win7-021-delegation-verification.json`（同源本地包 `package-check` 670×2、`install-check`、`runcheck` 5/5、`check-bundle` 12/12，`npm test` 51/51，`make check` 7/7）：

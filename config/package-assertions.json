@@ -60,7 +60,7 @@
   "mustNotExist": [
     {
       "path": "resources/app-update.yml",
-      "why": "an update feed here means this build would poll a commercial release channel; 20-build/0006 sets publish:null and 00-edition/0004 guards initAutoUpdater"
+      "why": "an update feed here means this build would poll a commercial release channel; 20-build/0006 sets publish:null and the L1 updater stub disables initAutoUpdater"
     }
   ],
   "mustBeInArchive": [

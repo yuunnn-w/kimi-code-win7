@@ -1277,9 +1277,18 @@ test('commercial surface inventory is fully decided: 9 implemented, 3 kept uncha
   assert.equal(edition.features['feedback.upload'], false);
   assert.equal(edition.features['remoteControl'], false);
   const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
-  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 8, '8 layout-independent base commercial rules');
+  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 9, '9 layout-independent base commercial rules (incl. whole updater module stub)');
   assert.equal(aliases.replacements.filter((r) => r.optional).length, 12, '12 cross-version optional rules (4 relocated old + 4 relocated new + 3 quota-reset + 1 engine telemetry)');
-  assert.equal(aliases.replacements.length, 20);
+  assert.equal(aliases.replacements.length, 21);
+  const updaterRule = aliases.replacements.find((r) => r.upstreamPath === 'apps/desktop/src/main/release/updater.ts');
+  assert.ok(updaterRule && !updaterRule.optional && updaterRule.target === 'stubs/updater.ts', 'auto-update guard is a non-optional whole-module L1 alias on release/updater.ts');
+  assert.ok(!readFileSync('patches/series', 'utf8').includes('00-edition/0004'), 'fragile lifecycle.ts line patch 0004 is retired from the series');
+  const updaterStub = readFileSync('overlay/companion/build/stubs/updater.ts', 'utf8');
+  const updaterCode = updaterStub.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/from\s+['"]electron-updater['"]/.test(updaterCode) && !/\bfetch\s*\(/.test(updaterCode), 'updater stub performs no network and does not import electron-updater');
+  for (const name of ['UpdateState', 'ReleaseNotes', 'UpdateStatus', 'UpdateCheckResult', 'UPDATE_CHECK_TIMED_OUT', 'UPDATE_CHANNEL_UNAVAILABLE', 'UpdaterLike', 'UpdateController', 'RestartDecision', 'UpdateRestartDeps', 'StartAutoUpdaterDeps', 'updateChannelFromVersion', 'startAutoUpdater', 'fetchReleaseNotes', 'initAutoUpdater', 'getUpdateStatus', 'requestUpdateCheck', 'requestUpdateDownload', 'requestUpdateInstall', 'getUpdateAutoDownload', 'setUpdateAutoDownload']) {
+    assert.ok(new RegExp('export\\s+(?:async\\s+)?(?:function|const|interface|type|class|enum)\\s+' + name + '\\b').test(updaterStub), 'updater stub exports ' + name);
+  }
   const series = readFileSync('patches/series', 'utf8');
   assert.ok(series.includes('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
   assert.ok(existsSync('patches/00-edition/0005-keep-business-membership-revocations-from-logging-out.patch'));
@@ -1468,20 +1477,20 @@ test('relocated commercial modules activate the matching path pair per upstream 
     'apps/desktop/src/renderer/components/settings/QuotaResetHistoryPage.vue',
   ];
   const mainPinActive = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(oldSet)).map((r) => r.upstreamPath);
-  assert.equal(mainPinActive.length, 12, 'main pin f36086c activates 8 base + 4 legacy optional rules');
+  assert.equal(mainPinActive.length, 13, 'main pin f36086c activates 9 base + 4 legacy optional rules');
   assert.ok(mainPinActive.some((p) => oldSet.has(p)) && !mainPinActive.some((p) => newSet.has(p)));
 
   const stable18Active = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...oldSet, ...quotaCards]))).map((r) => r.upstreamPath);
-  assert.equal(stable18Active.length, 15, '1.8.0 activates legacy paths + 3 quota-reset rules');
+  assert.equal(stable18Active.length, 16, '1.8.0 activates 9 base + 4 legacy + 3 quota-reset rules');
 
   const layout19Base = new Set([...newSet]);
   const canary19Active = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(layout19Base)).map((r) => r.upstreamPath);
-  assert.equal(canary19Active.length, 12, '1.9.0 layout without quota-reset cards activates 8 base + 4 new optional rules');
+  assert.equal(canary19Active.length, 13, '1.9.0 layout without quota-reset cards activates 9 base + 4 new optional rules');
   const canary19Full = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards]))).map((r) => r.upstreamPath);
-  assert.equal(canary19Full.length, 15, '1.9.0 activates new paths + 3 quota-reset rules');
+  assert.equal(canary19Full.length, 16, '1.9.0 activates 9 base + 4 new + 3 quota-reset rules');
   const engineTelemetryPath = 'apps/desktop/src/engine/telemetry.ts';
   const canary1b73a93 = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards, engineTelemetryPath]))).map((r) => r.upstreamPath);
-  assert.equal(canary1b73a93.length, 16, '1b73a93 activates new paths + 3 quota-reset + engine telemetry = 16 rules');
+  assert.equal(canary1b73a93.length, 17, '1b73a93 activates 9 base + 4 new + 3 quota-reset + engine telemetry = 17 rules');
   assert.ok(canary1b73a93.includes(engineTelemetryPath));
   assert.ok(!canary19Full.includes(engineTelemetryPath), 'earlier 1.9.0 pin without engine/telemetry.ts skips its optional rule');
   assert.ok(canary19Active.includes('packages/agent-core-v2/src/features/feedback/feedbackClient.ts'));

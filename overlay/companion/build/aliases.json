@@ -42,6 +42,13 @@
       "why": "Post-relocation location of planUsage.ts (moved from packages/app-core/src/lib/planUsage.ts into apps/desktop/src/renderer/core/lib on 1.9.0). Identical export surface; optional so 1.8.0 pins skip it."
     },
     {
+      "from": "../release/updater",
+      "upstreamPath": "apps/desktop/src/main/release/updater.ts",
+      "target": "stubs/updater.ts",
+      "decision": "alias",
+      "why": "Community builds publish their own installer and must never poll the commercial update feed (resources/app-update.yml -> code.kimi.com; its installer replaces this build with the official app). Replacing the whole updater module keeps initAutoUpdater/requestUpdateCheck inert, keeps electron-updater out of the main bundle entirely, and does not depend on line context inside lifecycle.ts (the old 00-edition/0004 line patch broke when upstream added an import beside initAutoUpdater on be117e0). 20-build/0006 still sets publish:null so app-update.yml is absent."
+    },
+    {
       "from": "../diagnostics/telemetry",
       "upstreamPath": "apps/desktop/src/main/diagnostics/telemetry.ts",
       "target": "stubs/desktopTelemetry.ts",

@@ -1,7 +1,7 @@
-From 5cee18e3dbef959179c3fcfa784090365bf91fa4 Mon Sep 17 00:00:00 2001
+From 7560360f3219164d664e77191a05930ac78e83c7 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Tue, 22 Dec 2026 20:18:01 +0800
-Subject: [PATCH 14/19] 10-win7/0002: process list fallback for PowerShell 2.0
+Subject: [PATCH 13/18] 10-win7/0002: process list fallback for PowerShell 2.0
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
 
@@ -22,7 +22,7 @@ Verified: 2026-12-22 f36086c
  1 file changed, 11 insertions(+), 4 deletions(-)
 
 diff --git a/apps/desktop/src/main/terminal/processes.ts b/apps/desktop/src/main/terminal/processes.ts
-index a30cfad7..628f8362 100644
+index a30cfad75..628f83628 100644
 --- a/apps/desktop/src/main/terminal/processes.ts
 +++ b/apps/desktop/src/main/terminal/processes.ts
 @@ -75,10 +75,17 @@ export async function readTerminalProcesses(platform: NodeJS.Platform = process.

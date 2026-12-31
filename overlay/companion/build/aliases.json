@@ -42,6 +42,29 @@
       "why": "Post-relocation location of planUsage.ts (moved from packages/app-core/src/lib/planUsage.ts into apps/desktop/src/renderer/core/lib on 1.9.0). Identical export surface; optional so 1.8.0 pins skip it."
     },
     {
+      "from": "./PlanUsageCard.vue",
+      "upstreamPath": "apps/desktop/src/renderer/components/settings/PlanUsageCard.vue",
+      "target": "stubs/PlanUsageCard.ts",
+      "decision": "alias",
+      "why": "The plan-usage card renders quota/booster rows and embeds PlanUpgradeCard on 402/403 errors. With planUsage.ts stubbed it would still show an empty 'Plan usage' section whenever an account is signed in; the stub renders nothing and keeps the exposed reload()/isFreeAccountError contract inert. Present at this path on every supported pin."
+    },
+    {
+      "from": "../../features/settings/PlanUpgradeCard.vue",
+      "upstreamPath": "packages/app-components/src/settings/PlanUpgradeCard.vue",
+      "target": "stubs/PlanUpgradeCard.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Pre-1.9.0 location of the 'Free plan / Upgrade now' settings card shown when a signed-in account is on the free tier. Community builds have no plan to buy, so it renders nothing. Optional because the file moved into apps/desktop on 1.9.0 canaries."
+    },
+    {
+      "from": "../PlanUpgradeCard.vue",
+      "upstreamPath": "apps/desktop/src/renderer/features/settings/PlanUpgradeCard.vue",
+      "target": "stubs/PlanUpgradeCard.ts",
+      "decision": "alias",
+      "optional": true,
+      "why": "Post-relocation location of PlanUpgradeCard.vue (settings redesign, 23f733c+). Same 'Free plan / Upgrade now' upsell card, now rendered directly by AccountPanel whenever a signed-in account is free; renders nothing in the community edition. Optional so <= 1.8.x pins skip it."
+    },
+    {
       "from": "../release/updater",
       "upstreamPath": "apps/desktop/src/main/release/updater.ts",
       "target": "stubs/updater.ts",

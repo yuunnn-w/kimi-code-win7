@@ -52,7 +52,7 @@
       "features": [
         "plan.usage"
       ],
-      "evidence": "L1 alias rules cover both layouts of planUsage.ts (packages/app-core/src/lib/planUsage.ts on <=1.8.x pins and apps/desktop/src/renderer/core/lib/planUsage.ts on 1.9.0+ renderer-inlined pins, both optional so only the existing path activates; all exports covered plus 5 inert quota-reset helpers on pins >=1.8.0; optional L1 stubs also close useQuotaResetCards and the two quota-reset .vue files where present); the bundle contains none of limit5h, isCodeMembershipPlan or qr-sec-count"
+      "evidence": "L1 alias rules cover both layouts of planUsage.ts (packages/app-core/src/lib/planUsage.ts on <=1.8.x pins and apps/desktop/src/renderer/core/lib/planUsage.ts on 1.9.0+ renderer-inlined pins, both optional so only the existing path activates; all exports covered plus 5 inert quota-reset helpers on pins >=1.8.0); PlanUsageCard.vue is replaced by a null-rendering stub on every pin (exposing inert reload/isFreeAccountError), so no empty 'Plan usage' section appears when signed in; optional L1 stubs also close useQuotaResetCards and the two quota-reset .vue files where present; the bundle contains none of limit5h, isCodeMembershipPlan or qr-sec-count"
     },
     {
       "id": "upgrade-prompts",
@@ -69,7 +69,7 @@
       "features": [
         "plan.upgradePrompts"
       ],
-      "evidence": "L1 alias rules cover both layouts of upgrade.ts (packages/app-core/src/lib/upgrade.ts on pre-1.9.0 pins and apps/desktop/src/renderer/core/lib/upgrade.ts on 1.9.0+ pins, optional so only the existing path activates; 5/5 exports each); the renderer bundle contains no `from=kimi_code_desktop` / `www.kimi.ai`"
+      "evidence": "L1 alias rules cover both layouts of upgrade.ts (packages/app-core/src/lib/upgrade.ts on pre-1.9.0 pins and apps/desktop/src/renderer/core/lib/upgrade.ts on 1.9.0+ pins, optional so only the existing path activates; 5/5 exports each) and both layouts of the 'Free plan / Upgrade now' PlanUpgradeCard.vue (packages/app-components/src/settings on <=1.8.x, apps/desktop/src/renderer/features/settings on 23f733c+, both optional, null-rendering stub); the renderer bundle contains no `from=kimi_code_desktop` / `www.kimi.ai`"
     },
     {
       "id": "desktop-announcement",
@@ -149,7 +149,7 @@
         "update-check|checkForUpdates"
       ],
       "status": "implemented",
-      "evidence": "L1 alias replaces the whole apps/desktop/src/main/release/updater.ts module (non-optional; present with an identical 20-export surface on every supported pin) so initAutoUpdater/startAutoUpdater/requestUpdateCheck/requestUpdateDownload/requestUpdateInstall are inert and return upstream disabled/unsupported shapes, and electron-updater is kept out of the main bundle entirely. This no longer depends on lifecycle.ts line context (old 00-edition/0004 line patch was retired after be117e0 inserted an unrelated import beside initAutoUpdater). 20-build/0006 sets publish:null so the package carries no resources/app-update.yml at all - verified absent in win-unpacked after a full build; package-check asserts it. edition channels.autoUpdate=false / autoUpdateEnabled() remain available for edition callers/tests.",
+      "evidence": "L1 alias replaces the whole apps/desktop/src/main/release/updater.ts module (non-optional; present with an identical 21-export surface on every supported pin) so initAutoUpdater/startAutoUpdater/requestUpdateCheck/requestUpdateDownload/requestUpdateInstall are inert and return upstream disabled/unsupported shapes, and electron-updater is kept out of the main bundle entirely. This no longer depends on lifecycle.ts line context (old 00-edition/0004 line patch was retired after be117e0 inserted an unrelated import beside initAutoUpdater). 20-build/0006 sets publish:null so the package carries no resources/app-update.yml at all - verified absent in win-unpacked after a full build; package-check asserts it. edition channels.autoUpdate=false / autoUpdateEnabled() remain available for edition callers/tests.",
       "features": [
         "updater.automatic",
         "channels.autoUpdate"
@@ -184,7 +184,7 @@
       "features": [
         "remoteControl"
       ],
-      "evidence": "three L1 alias rules proven in a real build by edition check-bundle: packages/remote-control/src/manager.ts (leaf, not the export-* barrel -> createRemoteControlManager returns constant { enabled:false, state:'off' } and never creates an actor or socket), device-client.ts (leaf -> listDevices returns { devices: [] } locally and mutations reject with RemoteControlDeviceClientError handled by kap-server routes/remoteControl.ts; zero relay API calls), and apps/desktop/src/renderer/lib/settingsTabs.ts (remoteControl removed from SETTINGS_TABS and visibleSettingsTabs, SettingsTab union kept). Pure constants (REMOTE_CONTROL_ACCESS_HEADER) and local lock helpers stay upstream so local kap-server contracts hold. features['remoteControl']=false"
+      "evidence": "three L1 alias rules proven in a real build by edition check-bundle: packages/remote-control/src/manager.ts (leaf, not the export-* barrel -> createRemoteControlManager returns constant { enabled:false, state:'off' } and never creates an actor or socket), device-client.ts (leaf -> listDevices returns { devices: [] } locally and mutations reject with RemoteControlDeviceClientError handled by kap-server routes/remoteControl.ts; zero relay API calls), and apps/desktop/src/renderer/lib/settingsTabs.ts (remoteControl removed from SETTINGS_TABS, visibleSettingsTabs, SETTINGS_NAV_GROUPS and visibleSettingsNavGroups; SettingsTab union kept; covers both the flat 1.8.x/early-1.9.0 list and the grouped 1.9.0-canary+ nav). Pure constants (REMOTE_CONTROL_ACCESS_HEADER) and local lock helpers stay upstream so local kap-server contracts hold. features['remoteControl']=false"
     },
     {
       "id": "marketplace",

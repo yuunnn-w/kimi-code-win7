@@ -21,6 +21,15 @@
 - **L1 别名跨布局双路径映射**：`upgrade.ts` 与 `planUsage.ts` 新增 1.9.0 新路径规则（复用原 stub，导出面一致），`feedbackClient.ts` 与 `feedbackUploadClient.ts` 复用 `managedFeedback` / `managedFeedbackUpload` stub（导出面 14/14 一致；反馈上传因 presign 失败返回而拿不到对象存储预签名 URL，物理阻断附件上传）。4 组新旧路径规则全部标 `optional: true`，每条上游树上每组恰好激活一个：共 8 条恒定规则 + 11 条 optional 规则（合计 19 条），主 pin `f36086c` 激活 12 条、`1.8.0` 与 `1.9.0` 各激活 15 条并全部由 `check-stubs` 验证导出一致。
 - **定时器漏跑与日志掩盖加固**：实测 GitHub Actions 在 2026-12-24 `02:46`–`10:41 UTC` 间漏投约 7 小时 `schedule` 事件，`upstream-sync.yml` 定时改为每 20 分钟错峰 `7,27,47 * * * *`（gate 每次约 15 秒、已最新即跳过）；`upstream-sync.yml` 与 `ci.yml` 的构建日志归档 `if-no-files-found` 改为 `ignore`，避免 `work prepare` 等前置步骤失败时额外报「日志文件不存在」。新增新旧路径成对激活单测（`npm test` 58 条），`make check` 7/7 通过。
 
+## [0.2.4] - 2027-01-01
+
+### 追新上游 Stable `1.9.0` 与 Canary `1.10.0-canary`（`ff24440`）并消除两处补丁失效点
+
+- **上游 `1.9.0` 正式版（`e5169a9`）失败原因与修复**：`00-edition/0005` 的根 `package.json` hunk 以上游 `@changesets/changelog-github` 版本行作上下文，上游在 1.9.0 把它从 `0.7.0` 升到 `2.0.1`，导致 `git am --3way` 冲突、`work prepare` 失败；随后按「失败且本仓库无新提交则暂停」规则 Stable 轨道被暂停。修复：把根 `package.json` 的 `@kimi-win7/edition` 依赖登记从 `0005` 移到 `00-edition/0001`，并插在 `devDependencies` 最上方（锚定 `"devDependencies": {` 与稳定的 `@arethetypeswrong/cli`），远离会随版本变化的行；`0005` 变成纯 TS 补丁（只改 `useMainTurnLifecycle.ts` 与 `auth.ts`）。同时确认 `0005` 的函数入口守卫天然覆盖 1.9.0/1.10.0 新增的 `settleMainTurnEnd` 与辅助会话 hook 调用点，TS 两个 hunk 在新版本上 `git am --3way` 可干净合并。
+- **上游 `1.9.0-canary` 设置导航重设计导致的 stub 导出缺口**：`0f78be8` 起上游把 `settingsTabs.ts` 改成三组导航（`SETTINGS_NAV_GROUPS` / `visibleSettingsNavGroups` / `SettingsNavTab` / `SettingsNavLink` / `SettingsNavItem` / `SettingsNavGroupId` / `SettingsNavGroup`），旧 `stubs/settingsTabs.ts` 缺 7 个导出，Canary 轨道在 `check-stubs` 失败。新 stub 导出完整面并让 `SETTINGS_NAV_GROUPS` / `visibleSettingsNavGroups` 同样去掉 `remoteControl`；`visibleSettingsTabs` 通过参数个数兼容旧版 `pluginsUnsupported` 语义（1.8.x 两参数）与新版无 `plugins` 标签的单参数调用，且 `browserDisabled` 在新导航函数里生效。
+- **补齐套餐/升级卡片商业面**：新增 `stubs/PlanUsageCard.ts`（非 optional，全版本同一路径，渲染空并保留 `reload()` / `isFreeAccountError` 惰性契约）与 `stubs/PlanUpgradeCard.ts`（两条 `optional` 路径覆盖 `packages/app-components/src/settings/` 旧位置与 `apps/desktop/src/renderer/features/settings/` 新位置），关闭 1.9.0 设置重设计后 `AccountPanel` 直接展示的「Free plan / Upgrade now」卡片及空「Plan usage」区块。别名规则数变为 **10 条非 optional + 14 条 optional = 24 条**；激活数：主 pin `f36086c` 15、`1.8.0` 18、`23f733c` 18、`1b73a93+` 19。
+- **版本号**：`package.json` `0.2.3` → `0.2.4`，Stable 与 Canary 两条轨道统一重建发布 `0.2.4`。
+
 ## [0.2.3] - 2026-12-27
 
 ### 自动更新门禁从行补丁升级为整模块 L1 stub（消除补丁失效点）与追新 `5196b4b`

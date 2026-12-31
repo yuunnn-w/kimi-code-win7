@@ -1,7 +1,7 @@
-From 1e10e1d546375e949f9bb3b5c353f11710606146 Mon Sep 17 00:00:00 2001
+From dd68154e744f95d1a1170bbb021867c71c944cc2 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Wed, 23 Dec 2026 12:21:12 +0800
-Subject: [PATCH 19/19] 20-build/0011: report real upstream base and display
+Subject: [PATCH 18/18] 20-build/0011: report real upstream base and display
  versions
 
 Upstream canary tags do not rewrite apps/desktop/package.json in the git tree, so packaged builds report an older static version (1.7.2) in app.getVersion(), identity(), exe version info and Windows DisplayVersion even as upstream pins advance. Stamp extraMetadata.version with the pin base semver and pass the exact upstream tag version via KIMI_UPSTREAM_DISPLAY_VERSION for NSIS DisplayVersion. Do not stamp -canary. into app version: that flips isCanaryVersion() branches (app.setName('Kimi Code Canary'), windowsAppId .canary mismatch with shortcuts, screenshot shortcut off, PR Preview downloading unpatched builds).
@@ -20,7 +20,7 @@ Verified: 2026-12-23 f36086c
  1 file changed, 15 insertions(+), 1 deletion(-)
 
 diff --git a/apps/desktop/electron-builder.config.cjs b/apps/desktop/electron-builder.config.cjs
-index 4e042417..914990bc 100644
+index 4e0424170..914990bc3 100644
 --- a/apps/desktop/electron-builder.config.cjs
 +++ b/apps/desktop/electron-builder.config.cjs
 @@ -32,6 +32,11 @@ if (win7 && !win7KitDir) throw new Error('KIMI_WIN7_TARGET=1 requires KIMI_WIN7_

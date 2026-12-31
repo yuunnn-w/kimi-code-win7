@@ -1,8 +1,8 @@
-From f3dcaf2300e9939f4c10e4912a95e61f468203a9 Mon Sep 17 00:00:00 2001
-From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+From 39ae6303a11e993fb0b129aa51da3a6ee3e26bf2 Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Thu, 24 Dec 2026 22:21:09 +0800
-Subject: [PATCH] 00-edition/0005: keep business membership revocations from
- logging out
+Subject: [PATCH 17/18] 00-edition/0005: keep business membership revocations
+ from logging out
 
 From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
 
@@ -13,31 +13,22 @@ with no UI at all.
 
 Guard handleBusinessMembershipRevoked and the early-return modal branch with feature('account.businessMembership')
 from @kimi-win7/edition (false in this edition's manifest). Workspace errors still land in managedWorkspacesError
-and normal notice toasts. Must not grow into altering OAuth token refresh or packages/account protocol error codes.
+and normal notice toasts. On 1.9.0/1.10.0 the renderer files live under apps/desktop/src/renderer/client
+(git am --3way follows the rename) and upstream added more handleBusinessMembershipRevoked call sites
+(settleMainTurnEnd, auxiliary conversation hooks); the early return in the handler keeps every call site inert
+without editing them, while onMainNotice falls through to a normal warning toast.
+Must not grow into altering OAuth token refresh or packages/account protocol error codes.
 
 Upstream: not-required
 Topic: 00-edition
 Risk: low
 Anchors: packages/app-client/src/stores/auth.ts#handleBusinessMembershipRevoked (apps/desktop/src/renderer/client/stores/auth.ts on >=1.9.0)
-Verified: 2026-12-24 23f733c
+Verified: 2026-12-31 e5169a9
 ---
- package.json                                                | 1 +
  packages/app-client/src/composables/useMainTurnLifecycle.ts | 3 ++-
  packages/app-client/src/stores/auth.ts                      | 4 ++++
- 3 files changed, 7 insertions(+), 1 deletion(-)
+ 2 files changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/package.json b/package.json
-index 3c04f23ce..10fb642c5 100644
---- a/package.json
-+++ b/package.json
-@@ -48,6 +48,7 @@
-   "devDependencies": {
-     "@arethetypeswrong/cli": "0.18.2",
-     "@changesets/changelog-github": "0.7.0",
-+    "@kimi-win7/edition": "workspace:*",
-     "@changesets/cli": "2.30.0",
-     "@iconify-json/material-icon-theme": "^1.2.70",
-     "@iconify-json/ri": "^1.2.10",
 diff --git a/packages/app-client/src/composables/useMainTurnLifecycle.ts b/packages/app-client/src/composables/useMainTurnLifecycle.ts
 index 61da842b4..e23544b47 100644
 --- a/packages/app-client/src/composables/useMainTurnLifecycle.ts

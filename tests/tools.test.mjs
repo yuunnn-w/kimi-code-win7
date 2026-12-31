@@ -1277,9 +1277,9 @@ test('commercial surface inventory is fully decided: 9 implemented, 3 kept uncha
   assert.equal(edition.features['feedback.upload'], false);
   assert.equal(edition.features['remoteControl'], false);
   const aliases = JSON.parse(readFileSync('overlay/companion/build/aliases.json', 'utf8'));
-  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 9, '9 layout-independent base commercial rules (incl. whole updater module stub)');
-  assert.equal(aliases.replacements.filter((r) => r.optional).length, 12, '12 cross-version optional rules (4 relocated old + 4 relocated new + 3 quota-reset + 1 engine telemetry)');
-  assert.equal(aliases.replacements.length, 21);
+  assert.equal(aliases.replacements.filter((r) => !r.optional).length, 10, '10 layout-independent base commercial rules (incl. whole updater module stub and PlanUsageCard)');
+  assert.equal(aliases.replacements.filter((r) => r.optional).length, 14, '14 cross-version optional rules (4 relocated old + 4 relocated new + 2 PlanUpgradeCard paths + 3 quota-reset + 1 engine telemetry)');
+  assert.equal(aliases.replacements.length, 24);
   const updaterRule = aliases.replacements.find((r) => r.upstreamPath === 'apps/desktop/src/main/release/updater.ts');
   assert.ok(updaterRule && !updaterRule.optional && updaterRule.target === 'stubs/updater.ts', 'auto-update guard is a non-optional whole-module L1 alias on release/updater.ts');
   assert.ok(!readFileSync('patches/series', 'utf8').includes('00-edition/0004'), 'fragile lifecycle.ts line patch 0004 is retired from the series');
@@ -1454,12 +1454,14 @@ test('relocated commercial modules activate the matching path pair per upstream 
   const oldSet = new Set([
     'packages/app-core/src/lib/upgrade.ts',
     'packages/app-core/src/lib/planUsage.ts',
+    'packages/app-components/src/settings/PlanUpgradeCard.vue',
     'packages/account/src/managed-feedback.ts',
     'packages/account/src/managed-feedback-upload.ts',
   ]);
   const newSet = new Set([
     'apps/desktop/src/renderer/core/lib/upgrade.ts',
     'apps/desktop/src/renderer/core/lib/planUsage.ts',
+    'apps/desktop/src/renderer/features/settings/PlanUpgradeCard.vue',
     'packages/agent-core-v2/src/features/feedback/feedbackClient.ts',
     'packages/agent-core-v2/src/features/feedback/feedbackUploadClient.ts',
   ]);
@@ -1477,20 +1479,20 @@ test('relocated commercial modules activate the matching path pair per upstream 
     'apps/desktop/src/renderer/components/settings/QuotaResetHistoryPage.vue',
   ];
   const mainPinActive = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(oldSet)).map((r) => r.upstreamPath);
-  assert.equal(mainPinActive.length, 13, 'main pin f36086c activates 9 base + 4 legacy optional rules');
+  assert.equal(mainPinActive.length, 15, 'main pin f36086c activates 10 base + 5 legacy optional rules');
   assert.ok(mainPinActive.some((p) => oldSet.has(p)) && !mainPinActive.some((p) => newSet.has(p)));
 
   const stable18Active = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...oldSet, ...quotaCards]))).map((r) => r.upstreamPath);
-  assert.equal(stable18Active.length, 16, '1.8.0 activates 9 base + 4 legacy + 3 quota-reset rules');
+  assert.equal(stable18Active.length, 18, '1.8.0 activates 10 base + 5 legacy + 3 quota-reset rules');
 
   const layout19Base = new Set([...newSet]);
   const canary19Active = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(layout19Base)).map((r) => r.upstreamPath);
-  assert.equal(canary19Active.length, 13, '1.9.0 layout without quota-reset cards activates 9 base + 4 new optional rules');
+  assert.equal(canary19Active.length, 15, '1.9.0 layout without quota-reset cards activates 10 base + 5 new optional rules');
   const canary19Full = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards]))).map((r) => r.upstreamPath);
-  assert.equal(canary19Full.length, 16, '1.9.0 activates 9 base + 4 new + 3 quota-reset rules');
+  assert.equal(canary19Full.length, 18, '1.9.0 activates 10 base + 5 new + 3 quota-reset rules');
   const engineTelemetryPath = 'apps/desktop/src/engine/telemetry.ts';
   const canary1b73a93 = activeReplacementRules(aliases.replacements, '/fake-root', relPaths(new Set([...newSet, ...quotaCards, engineTelemetryPath]))).map((r) => r.upstreamPath);
-  assert.equal(canary1b73a93.length, 17, '1b73a93 activates 9 base + 4 new + 3 quota-reset + engine telemetry = 17 rules');
+  assert.equal(canary1b73a93.length, 19, '1b73a93 activates 10 base + 5 new + 3 quota-reset + engine telemetry = 19 rules');
   assert.ok(canary1b73a93.includes(engineTelemetryPath));
   assert.ok(!canary19Full.includes(engineTelemetryPath), 'earlier 1.9.0 pin without engine/telemetry.ts skips its optional rule');
   assert.ok(canary19Active.includes('packages/agent-core-v2/src/features/feedback/feedbackClient.ts'));
@@ -1621,15 +1623,16 @@ test('Git adaptation source pins root subdir to dot and uses nostdlib entry=0 fo
   assert.ok(src.includes("'-shared', '-static', '-nostdlib', '-Wl,--entry=0'"), 'forwarder compile uses -nostdlib and entry 0');
 });
 
-test('0001 keeps companion workspace glob and desktop deps together; 0005 stays on cross-layout files', async () => {
+test('0001 keeps companion workspace registration together; 0005 stays on cross-layout TS files', async () => {
   const p1 = await parsePatch('00-edition/0001-register-companion-packages.patch');
-  assert.ok(p1.files.includes('pnpm-workspace.yaml') && p1.files.includes('apps/desktop/package.json'), '0001 must update pnpm-workspace.yaml and apps/desktop/package.json together');
+  assert.ok(p1.files.includes('pnpm-workspace.yaml') && p1.files.includes('apps/desktop/package.json') && p1.files.includes('package.json'), '0001 must update pnpm-workspace.yaml, root package.json and apps/desktop/package.json together');
   const raw1 = readFileSync('patches/00-edition/0001-register-companion-packages.patch', 'utf8');
   assert.ok(raw1.includes('+  - companion/*'), '0001 diff adds the companion/* workspace glob');
-  assert.ok(raw1.includes('"@kimi-win7/build-plugin": "workspace:*"') && raw1.includes('"@kimi-win7/edition": "workspace:*"'), '0001 diff links companion packages into desktop');
+  assert.ok(raw1.includes('"@kimi-win7/build-plugin": "workspace:*"') && raw1.includes('"@kimi-win7/edition": "workspace:*"'), '0001 diff links companion packages into desktop and the workspace root');
+  assert.ok(/"devDependencies": \{\n\+[ \t]+"@kimi-win7\/edition": "workspace:\*",\n[ \t]+"@arethetypeswrong\/cli": "0\.18\.2",\n[ \t]+"@changesets\/changelog-github"/.test(raw1), 'root package.json insertion is anchored above @arethetypeswrong/cli, away from the version line that changes between upstream releases');
   const p5 = await parsePatch('00-edition/0005-keep-business-membership-revocations-from-logging-out.patch');
   assert.ok(!p5.files.includes('packages/app-client/package.json'), '0005 must not edit packages/app-client/package.json (deleted on 1.9.0)');
-  assert.ok(p5.files.every((f) => f.endsWith('.ts') || f === 'package.json'), '0005 touches only root package.json and auth/lifecycle TS files that merge across rename');
+  assert.ok(p5.files.every((f) => f.endsWith('.ts')), '0005 touches only auth/lifecycle TS files that merge across rename (dependency registration lives in 0001)');
 });
 
 test('release upload cleanup removes superseded versioned main installer assets only after new asset is safe', async () => {

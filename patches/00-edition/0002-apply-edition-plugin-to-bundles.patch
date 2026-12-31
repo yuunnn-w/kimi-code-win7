@@ -1,7 +1,7 @@
-From 7b38877d6d0a3bbe211dced97970f872eac43191 Mon Sep 17 00:00:00 2001
+From fc3cf2a7a84580b20cee0bc7d50eb032a04213e0 Mon Sep 17 00:00:00 2001
 From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Mon, 21 Dec 2026 20:26:11 +0800
-Subject: [PATCH 02/19] 00-edition/0002: apply the edition plugin to both
+Subject: [PATCH 02/18] 00-edition/0002: apply the edition plugin to both
  desktop bundles
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>
@@ -27,7 +27,7 @@ Verified: 2026-12-21 9d2c7ea
  2 files changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/apps/desktop/tsdown.config.ts b/apps/desktop/tsdown.config.ts
-index af80999d..b4d0d7d7 100644
+index af80999de..b4d0d7d70 100644
 --- a/apps/desktop/tsdown.config.ts
 +++ b/apps/desktop/tsdown.config.ts
 @@ -1,4 +1,6 @@
@@ -62,7 +62,7 @@ index af80999d..b4d0d7d7 100644
    deps: {
      alwaysBundle: isPreviewBundle
 diff --git a/apps/desktop/vite.renderer.config.ts b/apps/desktop/vite.renderer.config.ts
-index cf0f699d..2a5ec71c 100644
+index cf0f699da..2a5ec71cc 100644
 --- a/apps/desktop/vite.renderer.config.ts
 +++ b/apps/desktop/vite.renderer.config.ts
 @@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';

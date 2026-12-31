@@ -1,13 +1,22 @@
-From 51bbfa5a7c86705f79acbd6af2e4f0800b646daf Mon Sep 17 00:00:00 2001
-From: kimi-code-win7 patchset <patchset@kimi-code-win7.invalid>
+From 2ef413d8b2e98134089dc08f9b8f738282befd9f Mon Sep 17 00:00:00 2001
+From: Kimi Code Win7 <kimi-code-win7@invalid>
 Date: Thu, 24 Dec 2026 22:31:52 +0800
-Subject: [PATCH] 00-edition/0001: register the companion workspace packages
+Subject: [PATCH 01/18] 00-edition/0001: register the companion workspace
+ packages
 
 From: jiaXinSugar <jiaxinsugar@gmail.com>
 
 Makes the code added by overlay/ (companion/edition, companion/build,
 companion/win7) part of the workspace so upstream's own build tooling
 compiles and type-checks it, and lets apps/desktop import it.
+
+Root package.json carries @kimi-win7/edition in devDependencies so the
+legacy packages/app-client layout (<= 1.8.x) also resolves the import by
+walking up to the workspace root. The insertion sits at the top of
+devDependencies because the entries below it (for example
+@changesets/changelog-github) change between upstream releases; keeping
+the anchor away from them lets git am --3way merge across both layouts.
+apps/desktop/package.json keeps the dependency for >= 1.9.0.
 
 This is the smallest possible change: it registers packages, it does not
 move or rename anything of upstream's. If upstream reorganises packages/,
@@ -16,11 +25,12 @@ only this patch moves, never the companion code.
 Upstream: not-required
 Topic: 00-edition
 Risk: low
-Verified: 2026-12-24 23f733c
+Verified: 2026-12-31 e5169a9
 ---
  apps/desktop/package.json | 3 +++
+ package.json              | 1 +
  pnpm-workspace.yaml       | 2 ++
- 2 files changed, 5 insertions(+)
+ 3 files changed, 6 insertions(+)
 
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
 index e15f29fc8..e63d715fe 100644
@@ -36,6 +46,18 @@ index e15f29fc8..e63d715fe 100644
      "@types/yazl": "^2.4.6",
      "@vitejs/plugin-vue": "^5.2.4",
      "@xterm/addon-fit": "^0.11.0",
+diff --git a/package.json b/package.json
+index 3c04f23ce..b8ab4cd9e 100644
+--- a/package.json
++++ b/package.json
+@@ -46,6 +46,7 @@
+     "prepare": "node .husky/install.mjs"
+   },
+   "devDependencies": {
++    "@kimi-win7/edition": "workspace:*",
+     "@arethetypeswrong/cli": "0.18.2",
+     "@changesets/changelog-github": "0.7.0",
+     "@changesets/cli": "2.30.0",
 diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
 index d4ab5398a..9e0e36e55 100644
 --- a/pnpm-workspace.yaml

@@ -2110,3 +2110,24 @@ CI 的 publish 步骤之所以失败，就是因为那段逻辑有第二份、�
   - Stable `win7-1.8.1`：`v0.2.3 (Kimi Code Desktop 1.8.1) [Stable]`，资产 `kimi-code-win7-0.2.3+upstream-1.8.1-win-x64.exe`（`334831203` B，sha256 `81f78c67…`）——构建时上游刚好发布了新正式版 `1.8.1`，gate 自动追到并替换了旧 `win7-1.8.0`。
   - Canary `win7-1.9.0-canary.20261227022320-5196b4b`：`v0.2.3 (...) [Canary]`，资产 `kimi-code-win7-0.2.3+upstream-1.9.0.canary.20261227022320.5196b4b-win-x64.exe`（`335800739` B，sha256 `f488b6a9…`）；旧 `1b73a93` Release 已 prune。两包均下载实测 sha256 == API `digest`，Release 正文已同步更新（资产核对不变），`runGate` 稳态 `include=[]`。
   - **Win7 真机对线上两份 `0.2.3` 包实测全过**：Stable `0.2.3`（`1.8.1`）`/S` 装 `rc=0`、`DisplayVersion=1.8.1`、`resources/app-update.yml` 确认不存在、启动 `ui-ready at=+5208ms`；Canary `0.2.3`（`5196b4b`）`/S` 装 `rc=0`、`DisplayVersion` 精确、PS `7.2.24`/系统 PS `2.0`/Git `skipped-same`、启动 `ui-ready at=+2877ms`、Bash 选 `C:\Program Files\Git\bin\bash.exe`，**真实模型+Bash 写文件两轮 `result="PASS"`**（`.112:8080` 现在提供 `deepseek-v4.1-flash-1214`，原 `qwen3.8-flash-next-iq3_s` 已卸载会 404；临时 provider 配置测完 `finally` 原字节恢复且 sha256 一致）。官方/UCRT/config 均未变，Win7 最终留 Canary `0.2.3` 已安装未运行，临时目录/任务已清。证据：`reports/manual/win7-online-0.2.3-dual-track-verification-2026-12-27.{md,json}` 与 `win7-verdict.md`。
+
+
+## 2027-01-01/02 追新上游 Stable `1.9.0` 与 Canary `1.10.0-canary`，发布 0.2.4 双轨 Release
+
+- **本轮失败原因（两处）**：
+  1. Stable `kimi-code-desktop@1.9.0`（`e5169a94aaa857c4c0267cef7597ba9b494e8586`）：`00-edition/0005` 的根 `package.json` hunk 以上游 `@changesets/changelog-github` 版本行（`0.7.0`）作上下文，上游 1.9.0 升到 `2.0.1` → `git am --3way` 冲突，`work prepare` 失败并按「失败且本仓库无新提交则暂停」规则暂停 Stable 轨道。
+  2. Canary `kimi-code-desktop@1.9.0-canary.20261229114131-0f78be8`：上游 `settingsTabs.ts` 在设置重设计中改为三组导航，新增 7 个导出（`SettingsNavTab`/`SettingsNavLink`/`SettingsNavItem`/`SettingsNavGroupId`/`SettingsNavGroup`/`SETTINGS_NAV_GROUPS`/`visibleSettingsNavGroups`），旧 `stubs/settingsTabs.ts` 缺导出 → `check-stubs` 失败暂停 Canary。
+- **修复（提交 `4644fd9`，版本 `0.2.4`）**：
+  - 根 `package.json` 的 `@kimi-win7/edition` 依赖登记从 `0005` 挪到 `00-edition/0001`，插在 `devDependencies` 最上方（锚定 `"devDependencies": {` 与稳定的 `@arethetypeswrong/cli`，远离随版本变化的 `@changesets/changelog-github` 行）；`0005` 变为纯 TS 补丁（`auth.ts` + `useMainTurnLifecycle.ts`，函数入口守卫覆盖 1.9.0/1.10.0 新增的 `settleMainTurnEnd` 与辅助会话 hook 调用点）。全系列 18 条补丁 `git am --3way` 重排后 `patches/` 元数据由 reroll 统一（18/18 在 11 个 pin 全通过）。
+  - `stubs/settingsTabs.ts` 导出完整新导航面，`SETTINGS_NAV_GROUPS`/`visibleSettingsNavGroups` 同样去掉 `remoteControl`；`visibleSettingsTabs` 用参数个数兼容 1.8.x 两参数（`pluginsUnsupported`）与 1.9.0+ 单参数调用；新导航函数支持 `browserDisabled`（ff24440 起）。
+  - 新增 `stubs/PlanUsageCard.ts`（非 optional，全版本同一路径，空渲染并 `expose({ reload: async () => {}, isFreeAccountError: false })`）与 `stubs/PlanUpgradeCard.ts`（两条 optional 路径：`packages/app-components/src/settings/PlanUpgradeCard.vue`（<=1.8.x）与 `apps/desktop/src/renderer/features/settings/PlanUpgradeCard.vue`（23f733c+）），关闭 1.9.0 设置重设计 `AccountPanel` 的「Free plan / Upgrade now」卡片和空「Plan usage」区块。
+  - 别名规则：**10 非 optional + 14 optional = 24**；激活数：主 pin `f36086c` 15、`1.8.0` 18、`23f733c` 18、`1b73a93+` 19。
+- **本地验证**：11 个 pin（`f36086c`/`1.8.0`/`23f733c`/`1b73a93`/`be117e0`/`5196b4b`/`ad911e3`/`0f78be8`/`cae91a2`/`e5169a9`/`ff24440`）`work prepare` 18/18、overlay 0 errors、`check-stubs` 全过；`ff24440` 上本地真实 `pnpm install` + `build:renderer` + `build`（tsdown）后 `edition check-bundle` **19/19 条规则全部触发**，打包字符串断言（禁用指纹/必须字符串）满足；`npm test` 58 pass / 2 预期 skip / 0 fail，`make check` 7/7（主 pin 审计无新面）。本地构建产物已清理，`.cache/` 仅留 `upstream.git`。
+- **CI 与线上结果（2027-01-02 核对）**：
+  - 推送 `4644fd9` 的 `ci` push run `53002093734` `series` success；双轨 `force=true` run **`53002151783`**：`gate`、`track-stable`、`track-canary` 全部 success（stable 17:07:37Z、canary 17:02:24Z 完成）。
+  - 2027-01-01 定时 run **`53101460641`** 自动追到上游新 canary `kimi-code-desktop@1.10.0-canary.20270101022417-cfff8cf` 并发布、prune 掉 `ff24440` Canary Release——证明补丁修复后自动追新恢复工作，无需手动 dispatch。
+  - 线上恰好 2 份 Release（各 1 个主包资产，版本均为 `0.2.4`），下载实测 sha256 == GitHub API `digest`：
+    - Stable `win7-1.9.0`：`v0.2.4 (Kimi Code Desktop 1.9.0) [Stable]`，资产 `kimi-code-win7-0.2.4+upstream-1.9.0-win-x64.exe`（`336073784` B，sha256 `bf7a91fb5b0d6eb410f8f8cc52a98d460c8e05b65aead3f6d047b0247cfc64ad`）。
+    - Canary `win7-1.10.0-canary.20270101022417-cfff8cf`：`v0.2.4 (Kimi Code Desktop 1.10.0-canary.20270101022417-cfff8cf) [Canary]`，资产 `kimi-code-win7-0.2.4+upstream-1.10.0.canary.20270101022417.cfff8cf-win-x64.exe`（`334886458` B，sha256 `ba2484a6cab141418272c11bdd523290ed9b3598390146dd887556f7400ef48f`）。
+  - 上游当前最新正是 Stable `1.9.0` 与 Canary `cfff8cf`，两条轨道均已对齐。
+- **尚未做**：`0.2.4` 两份线上包尚未在 Win7 真机（`192.168.0.107`）做安装/启动复测（上次真机验证仍是 `0.2.3`）。下次真机可用时按既有流程验证即可。
